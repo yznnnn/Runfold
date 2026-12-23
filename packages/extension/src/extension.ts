@@ -107,11 +107,6 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
 
   resolveWebviewView(webviewView: vscode.WebviewView): void {
     this.view = webviewView;
-    void loadConfig(this.context).then(({ config }) => {
-      if (this.view === webviewView) {
-        webviewView.title = modelDisplayName(config);
-      }
-    });
     webviewView.webview.options = {
       enableScripts: true,
       localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, "dist")],
@@ -145,7 +140,6 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
     switch (message.type) {
       case "init": {
         const { config, apiKey, searchApiKey } = await loadConfig(this.context);
-        this.updateViewTitle(config);
         this.post({
           type: "init",
           config: toPublicConfig(config, apiKey, searchApiKey),
@@ -346,17 +340,10 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
     }
     const apiKey = await this.context.secrets.get(API_KEY_SECRET);
     const searchApiKey = await this.context.secrets.get(SEARCH_API_KEY_SECRET);
-    this.updateViewTitle(config);
     this.post({
       type: "config_saved",
       config: toPublicConfig(config, apiKey, searchApiKey),
     });
-  }
-
-  private updateViewTitle(config: AgentConfig): void {
-    if (this.view) {
-      this.view.title = modelDisplayName(config);
-    }
   }
 
   private getHtml(webview: vscode.Webview): string {

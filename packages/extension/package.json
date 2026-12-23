@@ -17,7 +17,7 @@
       "activitybar": [
         {
           "id": "nativeAgent",
-          "title": "Native Agent",
+          "title": "对话",
           "icon": "assets/agent.svg"
         }
       ]
@@ -26,21 +26,37 @@
       "nativeAgent": [
         {
           "id": "nativeAgent.chat",
-          "name": "Agent",
+          "name": "对话",
           "type": "webview",
-          "contextualTitle": "Native Agent POC"
+          "contextualTitle": "对话"
         }
       ]
     },
     "commands": [
       {
         "command": "nativeAgent.newSession",
-        "title": "Native Agent: 新建会话"
+        "title": "新建会话",
+        "icon": "$(add)"
       },
       {
         "command": "nativeAgent.openSettings",
-        "title": "Native Agent: 打开设置"
+        "title": "打开设置",
+        "icon": "$(settings-gear)"
       }
-    ]
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "nativeAgent.openSettings",
+          "when": "view == nativeAgent.chat",
+          "group": "navigation@1"
+        },
+        {
+          "command": "nativeAgent.newSession",
+          "when": "view == nativeAgent.chat",
+          "group": "navigation@2"
+        }
+      ]
+    }
   }
 }

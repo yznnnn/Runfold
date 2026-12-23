@@ -807,6 +807,8 @@ export function App() {
           dispatch({ type: "local_reset" });
           setAttachments([]);
           setNotice(null);
+          setSettingsOpen(false);
+          setCameraOpen(false);
           break;
         }
         case "open_settings": {
@@ -836,7 +838,10 @@ export function App() {
     }
   }, [state.messages, state.pendingApprovals]);
 
-  const openSettings = () => {
+  useEffect(() => {
+    if (!settingsOpen) {
+      return;
+    }
     const base = config ?? {
       provider: "mock" as AgentProvider,
       baseUrl: "https://api.openai.com/v1",
@@ -853,8 +858,7 @@ export function App() {
       searchProvider: base.searchProvider,
       searchApiKey: "",
     });
-    setSettingsOpen(true);
-  };
+  }, [settingsOpen, config]);
 
   const saveSettings = () => {
     vscode.postMessage({
@@ -868,14 +872,6 @@ export function App() {
         searchApiKey: draft.searchApiKey.trim() || undefined,
       },
     });
-  };
-
-  const newSession = () => {
-    dispatch({ type: "local_reset" });
-    vscode.postMessage({ type: "new_session" });
-    setAttachments([]);
-    setNotice(null);
-    setSettingsOpen(false);
   };
 
   const addFiles = async (files: File[]) => {
@@ -939,36 +935,6 @@ export function App() {
 
   return (
     <div className="agent-root">
-      <header className="agent-header">
-        <div>
-          <span className="agent-title">Native Agent</span>
-          <span className="badge">POC</span>
-        </div>
-        <div className="header-actions">
-          <button className="link-button" onClick={openSettings} title="模型设置">
-            设置
-          </button>
-          <button className="link-button" onClick={newSession} title="新建会话">
-            新会话
-          </button>
-        </div>
-      </header>
-
-      {!settingsOpen && config && (
-        <div className="meta-bar">
-          <span>
-            {config.provider === "mock" ? "Mock 模型" : config.model || "(未设置模型)"}
-            {" · "}
-            {config.searchProvider === "off" ? "联网搜索关闭" : "联网搜索 DeepSeek"}
-          </span>
-          {config.provider === "openai" && (
-            <span className={config.hasApiKey ? "status-ok" : "status-warn"}>
-              {config.hasApiKey ? "API Key 已配置" : "未配置 API Key"}
-            </span>
-          )}
-        </div>
-      )}
-
       {notice && (
         <div className={`notice notice-${notice.level}`}>
           <span>{notice.message}</span>
