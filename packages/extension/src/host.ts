@@ -14,9 +14,56 @@ import type {
 const MAX_FILE_BYTES = 512 * 1024;
 const MAX_READ_LINES = 500;
 const MAX_OUTPUT_CHARS = 128 * 1024;
+const MAX_OUTPUT_BYTES = 1024 * 1024;
+const TRUNCATED_SUFFIX = "\n…(输出已截断)";
+const OUTPUT_FALLBACK_ENCODINGS = [
+  "gb18030",
+  "gbk",
+  "big5",
+  "shift_jis",
+  "euc-kr",
+  "windows-1252",
+];
 
-function truncate(text: string, limit: number, suffix: string): string {
-  return text.length > limit ? `${text.slice(0, limit)}${suffix}` : text;
+/**
+ * 解码命令输出。Windows 下 cmd 及其子进程通常按系统代码页（中文系统为 GBK）
+ * 输出，不能直接按 UTF-8 解码，否则会出现大量乱码替换符。
+ */
+function decodeOutput(bytes: Buffer): string {
+  if (bytes.length === 0) {
+    return "";
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    // 不是合法 UTF-8，继续按常见本地编码尝试
+  }
+  const relaxedUtf8 = new TextDecoder("utf-8").decode(bytes);
+  if (!relaxedUtf8.replace(/\uFFFD+$/, "").includes("\uFFFD")) {
+    return relaxedUtf8;
+  }
+  for (const encoding of OUTPUT_FALLBACK_ENCODINGS) {
+    try {
+      const decoded = new TextDecoder(encoding).decode(bytes);
+      if (!decoded.includes("\uFFFD")) {
+        return decoded;
+      }
+    } catch {
+      // 当前运行环境不支持该编码，继续尝试下一种
+    }
+  }
+  return bytes.toString("utf8");
+}
+
+function toLimitedOutput(bytes: Buffer, byteLimitReached: boolean): string {
+  if (bytes.length === 0) {
+    return "";
+  }
+  const text = decodeOutput(bytes);
+  if (text.length > MAX_OUTPUT_CHARS) {
+    return `${text.slice(0, MAX_OUTPUT_CHARS)}${TRUNCATED_SUFFIX}`;
+  }
+  return byteLimitReached ? `${text}${TRUNCATED_SUFFIX}` : text;
 }
 
 /**
@@ -203,21 +250,42 @@ export class VsCodeAgentHost implements AgentHost {
           })
         : spawn("/bin/bash", ["-lc", command], { cwd: root, env: process.env });
 
-      let stdout = "";
-      let stderr = "";
+      const stdoutChunks: Buffer[] = [];
+      const stderrChunks: Buffer[] = [];
+      let stdoutBytes = 0;
+      let stderrBytes = 0;
+      let stdoutTruncated = false;
+      let stderrTruncated = false;
       let timedOut = false;
       let settled = false;
       let timer: NodeJS.Timeout | undefined;
 
-      const append = (current: string, chunk: Buffer): string => {
-        if (current.length >= MAX_OUTPUT_CHARS) {
-          return current;
+      const markTruncated = (stream: "stdout" | "stderr") => {
+        if (stream === "stdout") {
+          stdoutTruncated = true;
+        } else {
+          stderrTruncated = true;
         }
-        return truncate(
-          current + chunk.toString("utf8"),
-          MAX_OUTPUT_CHARS,
-          "\n…(输出已截断)",
-        );
+      };
+
+      const append = (stream: "stdout" | "stderr", chunk: Buffer) => {
+        const used = stream === "stdout" ? stdoutBytes : stderrBytes;
+        const remaining = MAX_OUTPUT_BYTES - used;
+        if (remaining <= 0) {
+          markTruncated(stream);
+          return;
+        }
+        const cut = chunk.length > remaining;
+        const slice = cut ? chunk.subarray(0, remaining) : chunk;
+        (stream === "stdout" ? stdoutChunks : stderrChunks).push(slice);
+        if (stream === "stdout") {
+          stdoutBytes += slice.length;
+        } else {
+          stderrBytes += slice.length;
+        }
+        if (cut) {
+          markTruncated(stream);
+        }
       };
 
       const finish = (exitCode: number | null) => {
@@ -228,17 +296,22 @@ export class VsCodeAgentHost implements AgentHost {
         if (timer) {
           clearTimeout(timer);
         }
-        resolve({ exitCode, stdout, stderr, timedOut });
+        resolve({
+          exitCode,
+          stdout: toLimitedOutput(Buffer.concat(stdoutChunks), stdoutTruncated),
+          stderr: toLimitedOutput(Buffer.concat(stderrChunks), stderrTruncated),
+          timedOut,
+        });
       };
 
       child.stdout.on("data", (chunk: Buffer) => {
-        stdout = append(stdout, chunk);
+        append("stdout", chunk);
       });
       child.stderr.on("data", (chunk: Buffer) => {
-        stderr = append(stderr, chunk);
+        append("stderr", chunk);
       });
       child.on("error", (error) => {
-        stderr = `${stderr}${String(error)}`;
+        append("stderr", Buffer.from(String(error), "utf8"));
         finish(null);
       });
       child.on("close", (code) => finish(code));
