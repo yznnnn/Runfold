@@ -106,6 +106,15 @@ export interface TurnMeta {
   timestamp?: number;
 }
 
+export interface ProviderBalance {
+  /** 已格式化的余额数值（保留两位小数） */
+  amount: string;
+  currency?: string;
+  available?: boolean;
+  /** 余额来源，例如 DeepSeek */
+  source?: string;
+}
+
 export type AgentEvent =
   | { type: "assistant_start"; step: number }
   | { type: "text_delta"; delta: string }
@@ -173,5 +182,6 @@ export type ExtensionToWebviewMessage =
   | { type: "approval_request"; request: ApprovalRequest }
   | { type: "approval_resolved"; requestId: string; approved: boolean }
   | { type: "config_saved"; config: PublicConfig }
+  | { type: "balance"; balance: ProviderBalance | null }
   | { type: "session_reset" }
   | { type: "notice"; level: "info" | "error"; message: string };

@@ -11,12 +11,14 @@ import {
   type ApprovalRequest,
   type ExtensionToWebviewMessage,
   type ImageAttachment,
+  type ProviderBalance,
   type PublicConfig,
   type SaveConfigInput,
   type SearchProviderId,
   type WebviewToExtensionMessage,
 } from "../../agent-core/src/index";
 import { VsCodeAgentHost } from "./host";
+import { fetchProviderBalance } from "./balance";
 
 const CONFIG_KEY = "nativeAgent.config";
 const API_KEY_SECRET = "nativeAgent.apiKey";
@@ -104,6 +106,7 @@ class NativeAgentController {
   private abortController?: AbortController;
   private busy = false;
   private runSeq = 0;
+  private balanceSeq = 0;
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -172,6 +175,9 @@ class NativeAgentController {
           config: toPublicConfig(config, apiKey, searchApiKey),
           busy: this.busy,
         });
+        if (kind === "chat") {
+          void this.refreshBalance(config, apiKey);
+        }
         break;
       }
       case "send_prompt": {
@@ -205,6 +211,22 @@ class NativeAgentController {
     }
   }
 
+  private async refreshBalance(config: AgentConfig, apiKey: string | undefined): Promise<void> {
+    const seq = ++this.balanceSeq;
+    let balance: ProviderBalance | null = null;
+    try {
+      balance = await fetchProviderBalance(config, apiKey);
+    } catch (error) {
+      this.output.appendLine(
+        `[balance] 查询余额失败：${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    if (seq !== this.balanceSeq) {
+      return;
+    }
+    this.post("chat", { type: "balance", balance });
+  }
+
   private async runPrompt(text: string, images: ImageAttachment[] = []): Promise<void> {
     if (this.busy) {
       return;
@@ -219,6 +241,8 @@ class NativeAgentController {
     this.abortController = new AbortController();
     const startedAt = Date.now();
     let modelLabel = "";
+    let activeConfig: AgentConfig | undefined;
+    let activeApiKey: string | undefined;
 
     const onEvent = (event: AgentEvent): void => {
       if (runId !== this.runSeq) {
@@ -254,6 +278,8 @@ class NativeAgentController {
 
     try {
       const { config, apiKey, searchApiKey } = await loadConfig(this.context);
+      activeConfig = config;
+      activeApiKey = apiKey;
       modelLabel = modelDisplayName(config);
       this.session.setTools(config.searchProvider === "off" ? coreTools : defaultTools);
       const searchProvider = createSearchProvider(
@@ -299,6 +325,9 @@ class NativeAgentController {
       if (runId === this.runSeq) {
         this.busy = false;
         this.abortController = undefined;
+        if (activeConfig) {
+          void this.refreshBalance(activeConfig, activeApiKey);
+        }
       }
     }
   }
@@ -369,10 +398,10 @@ class NativeAgentController {
     }
     const apiKey = await this.context.secrets.get(API_KEY_SECRET);
     const searchApiKey = await this.context.secrets.get(SEARCH_API_KEY_SECRET);
-    this.post("settings", {
-      type: "config_saved",
-      config: toPublicConfig(config, apiKey, searchApiKey),
-    });
+    const publicConfig = toPublicConfig(config, apiKey, searchApiKey);
+    this.post("settings", { type: "config_saved", config: publicConfig });
+    this.post("chat", { type: "config_saved", config: publicConfig });
+    void this.refreshBalance(config, apiKey);
   }
 
   private getHtml(webview: vscode.Webview, kind: ViewKind): string {

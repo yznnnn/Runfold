@@ -495,6 +495,41 @@ body {
   gap: 4px;
 }
 
+.composer-right {
+  flex: 1 1 auto;
+  min-width: 0;
+  justify-content: flex-end;
+}
+
+.composer-model,
+.composer-balance,
+.composer-status-sep {
+  font-size: 11px;
+  opacity: 0.65;
+  white-space: nowrap;
+}
+
+.composer-model {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-right: 2px;
+}
+
+.composer-balance {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.composer-status-sep {
+  flex: 0 0 auto;
+}
+
+.composer-balance.unavailable {
+  text-decoration: line-through;
+  opacity: 0.8;
+}
+
 .icon-button {
   width: 28px;
   height: 28px;

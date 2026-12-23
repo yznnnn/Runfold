@@ -6,6 +6,7 @@ import type {
   ApprovalRequest,
   ExtensionToWebviewMessage,
   ImageAttachment,
+  ProviderBalance,
   PublicConfig,
   SearchProviderId,
   TurnMeta,
@@ -326,6 +327,22 @@ function formatTimestamp(ms: number): string {
     `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.` +
     `${pad(date.getMilliseconds(), 3)}`
   );
+}
+
+function configModelLabel(config: PublicConfig | null): string {
+  if (!config) {
+    return "";
+  }
+  return config.provider === "mock" ? "Mock 模型" : config.model || "(未设置模型)";
+}
+
+const CURRENCY_SYMBOLS: Record<string, string> = { CNY: "¥", USD: "$" };
+
+function formatBalance(balance: ProviderBalance): string {
+  const symbol = balance.currency
+    ? (CURRENCY_SYMBOLS[balance.currency] ?? `${balance.currency} `)
+    : "";
+  return `${symbol}${balance.amount}`;
 }
 
 function truncateText(text: string, limit: number): string {
@@ -760,6 +777,7 @@ type ViewKind = "chat" | "settings";
 export function App({ mode }: { mode: ViewKind }) {
   const [state, dispatch] = useReducer(reducer, undefined, loadPersistedState);
   const [config, setConfig] = useState<PublicConfig | null>(null);
+  const [balance, setBalance] = useState<ProviderBalance | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [draft, setDraft] = useState<DraftConfig>({
     provider: "mock",
@@ -805,8 +823,15 @@ export function App({ mode }: { mode: ViewKind }) {
         }
         case "config_saved": {
           setConfig(message.config);
+          setBalance(null);
           setDraft((current) => ({ ...current, apiKey: "", searchApiKey: "" }));
-          setNotice({ level: "info", message: "设置已保存" });
+          if (mode === "settings") {
+            setNotice({ level: "info", message: "设置已保存" });
+          }
+          break;
+        }
+        case "balance": {
+          setBalance(message.balance);
           break;
         }
         case "session_reset": {
@@ -1117,6 +1142,25 @@ export function App({ mode }: { mode: ViewKind }) {
                 </button>
               </div>
               <div className="composer-right">
+                {balance && (
+                  <>
+                    <span
+                      className={`composer-balance${balance.available === false ? " unavailable" : ""}`}
+                      title={
+                        `${balance.source ? `${balance.source} ` : ""}账户余额：` +
+                        `${formatBalance(balance)}${balance.available === false ? "（不可用）" : ""}`
+                      }
+                    >
+                      余额 {formatBalance(balance)}
+                    </span>
+                    {config && <span className="composer-status-sep">·</span>}
+                  </>
+                )}
+                {config && (
+                  <span className="composer-model" title={`当前模型：${configModelLabel(config)}`}>
+                    {configModelLabel(config)}
+                  </span>
+                )}
                 {state.busy && (
                   <button
                     className="icon-button"
