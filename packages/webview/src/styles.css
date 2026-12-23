@@ -133,6 +133,25 @@ body {
   overflow-wrap: anywhere;
 }
 
+.message-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.message-images:last-child {
+  margin-bottom: 0;
+}
+
+.message-images img {
+  max-width: 140px;
+  max-height: 140px;
+  border-radius: 4px;
+  object-fit: contain;
+  background: rgba(128, 128, 128, 0.15);
+}
+
 .assistant-message {
   flex-direction: column;
   align-items: stretch;
@@ -327,9 +346,55 @@ body {
   border-color: var(--vscode-focusBorder, #007fd4);
 }
 
+.attachment-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.attachment-item {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  border-radius: 4px;
+  overflow: hidden;
+  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.35));
+  background: rgba(128, 128, 128, 0.12);
+}
+
+.attachment-item img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.attachment-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
 .composer-actions {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.composer-left,
+.composer-right {
+  display: flex;
   gap: 6px;
 }
 

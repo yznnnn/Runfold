@@ -5,8 +5,27 @@ import type {
   AgentProvider,
   ApprovalRequest,
   ExtensionToWebviewMessage,
+  ImageAttachment,
   PublicConfig,
 } from "../../agent-core/src/types";
+
+const MAX_ATTACHMENTS = 4;
+const MAX_IMAGE_FILE_BYTES = 4 * 1024 * 1024;
+
+function readImageFile(file: File): Promise<ImageAttachment> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        resolve({ dataUrl: reader.result, name: file.name || undefined });
+      } else {
+        reject(new Error("读取图片失败"));
+      }
+    };
+    reader.onerror = () => reject(new Error("读取图片失败"));
+    reader.readAsDataURL(file);
+  });
+}
 
 interface UiToolCall {
   callId: string;
@@ -20,6 +39,7 @@ interface UiUserMessage {
   id: string;
   role: "user";
   content: string;
+  images?: ImageAttachment[];
 }
 
 interface UiAssistantMessage {
@@ -42,7 +62,7 @@ interface UiState {
 }
 
 type Action =
-  | { type: "local_submit"; text: string }
+  | { type: "local_submit"; text: string; images?: ImageAttachment[] }
   | { type: "local_reset" }
   | { type: "sync_busy"; busy: boolean }
   | { type: "agent_event"; event: AgentEvent }
@@ -231,7 +251,12 @@ function reducer(state: UiState, action: Action): UiState {
         seq,
         messages: [
           ...state.messages,
-          { id: `u-${seq}`, role: "user", content: action.text },
+          {
+            id: `u-${seq}`,
+            role: "user",
+            content: action.text,
+            ...(action.images && action.images.length > 0 ? { images: action.images } : {}),
+          },
         ],
         activeAssistantId: null,
         pendingApprovals: [],
@@ -300,7 +325,20 @@ function MessageView({ message }: { message: UiMessage }) {
   if (message.role === "user") {
     return (
       <div className="message user-message">
-        <div className="bubble">{message.content}</div>
+        <div className="bubble">
+          {message.images && message.images.length > 0 && (
+            <div className="message-images">
+              {message.images.map((image, index) => (
+                <img
+                  key={`${image.name ?? "image"}-${index}`}
+                  src={image.dataUrl}
+                  alt={image.name ?? `图片 ${index + 1}`}
+                />
+              ))}
+            </div>
+          )}
+          {message.content}
+        </div>
       </div>
     );
   }
@@ -447,6 +485,8 @@ export function App() {
     null,
   );
   const [input, setInput] = useState("");
+  const [attachments, setAttachments] = useState<ImageAttachment[]>([]);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -483,6 +523,7 @@ export function App() {
         }
         case "session_reset": {
           dispatch({ type: "local_reset" });
+          setAttachments([]);
           setNotice(null);
           break;
         }
@@ -544,18 +585,59 @@ export function App() {
   const newSession = () => {
     dispatch({ type: "local_reset" });
     vscode.postMessage({ type: "new_session" });
+    setAttachments([]);
     setNotice(null);
     setSettingsOpen(false);
   };
 
-  const submit = () => {
-    const text = input.trim();
-    if (!text || state.busy) {
+  const addFiles = async (files: File[]) => {
+    const imageFiles = files.filter((file) => file.type.startsWith("image/"));
+    if (imageFiles.length === 0) {
       return;
     }
-    dispatch({ type: "local_submit", text });
-    vscode.postMessage({ type: "send_prompt", text });
+    const rejected: string[] = [];
+    const accepted: File[] = [];
+    let remaining = MAX_ATTACHMENTS - attachments.length;
+    for (const file of imageFiles) {
+      if (file.size > MAX_IMAGE_FILE_BYTES) {
+        rejected.push(
+          `${file.name || "图片"} 超过 ${Math.round(MAX_IMAGE_FILE_BYTES / 1024 / 1024)}MB 限制`,
+        );
+        continue;
+      }
+      if (remaining <= 0) {
+        rejected.push(`最多添加 ${MAX_ATTACHMENTS} 张图片`);
+        break;
+      }
+      accepted.push(file);
+      remaining -= 1;
+    }
+    const loaded: ImageAttachment[] = [];
+    for (const file of accepted) {
+      try {
+        loaded.push(await readImageFile(file));
+      } catch {
+        rejected.push(`${file.name || "图片"} 读取失败`);
+      }
+    }
+    if (loaded.length > 0) {
+      setAttachments((current) => [...current, ...loaded]);
+    }
+    if (rejected.length > 0) {
+      setNotice({ level: "error", message: rejected[0]! });
+    }
+  };
+
+  const submit = () => {
+    const text = input.trim();
+    if ((!text && attachments.length === 0) || state.busy) {
+      return;
+    }
+    const images = attachments.length > 0 ? attachments : undefined;
+    dispatch({ type: "local_submit", text, images });
+    vscode.postMessage({ type: "send_prompt", text, images });
     setInput("");
+    setAttachments([]);
   };
 
   const respondApproval = (requestId: string, approved: boolean) => {
@@ -629,35 +711,99 @@ export function App() {
             <ApprovalCard key={request.id} request={request} onRespond={respondApproval} />
           ))}
 
-          <div className="composer">
+          <div
+            className="composer"
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={(event) => {
+              event.preventDefault();
+              void addFiles(Array.from(event.dataTransfer.files));
+            }}
+          >
+            {attachments.length > 0 && (
+              <div className="attachment-list">
+                {attachments.map((image, index) => (
+                  <div className="attachment-item" key={`${image.name ?? "image"}-${index}`}>
+                    <img src={image.dataUrl} alt={image.name ?? `图片 ${index + 1}`} />
+                    <button
+                      className="attachment-remove"
+                      title="移除图片"
+                      onClick={() =>
+                        setAttachments((current) => current.filter((_, i) => i !== index))
+                      }
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
             <textarea
               value={input}
               onChange={(event) => setInput(event.target.value)}
+              onPaste={(event) => {
+                const files: File[] = [];
+                for (const item of Array.from(event.clipboardData.items)) {
+                  if (item.kind === "file" && item.type.startsWith("image/")) {
+                    const file = item.getAsFile();
+                    if (file) {
+                      files.push(file);
+                    }
+                  }
+                }
+                if (files.length > 0) {
+                  event.preventDefault();
+                  void addFiles(files);
+                }
+              }}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault();
                   submit();
                 }
               }}
-              placeholder="描述你希望 Agent 完成的任务，Enter 发送，Shift+Enter 换行"
+              placeholder="描述任务，可粘贴或拖入图片，Enter 发送，Shift+Enter 换行"
               rows={3}
             />
             <div className="composer-actions">
-              {state.busy && (
+              <div className="composer-left">
                 <button
                   className="btn secondary"
-                  onClick={() => vscode.postMessage({ type: "abort" })}
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={state.busy || attachments.length >= MAX_ATTACHMENTS}
+                  title="添加图片（也支持粘贴或拖拽）"
                 >
-                  停止
+                  添加图片
                 </button>
-              )}
-              <button
-                className="btn primary"
-                onClick={submit}
-                disabled={state.busy || input.trim().length === 0}
-              >
-                发送
-              </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  hidden
+                  onChange={(event) => {
+                    const files = Array.from(event.target.files ?? []);
+                    event.target.value = "";
+                    void addFiles(files);
+                  }}
+                />
+              </div>
+              <div className="composer-right">
+                {state.busy && (
+                  <button
+                    className="btn secondary"
+                    onClick={() => vscode.postMessage({ type: "abort" })}
+                  >
+                    停止
+                  </button>
+                )}
+                <button
+                  className="btn primary"
+                  onClick={submit}
+                  disabled={state.busy || (input.trim().length === 0 && attachments.length === 0)}
+                >
+                  发送
+                </button>
+              </div>
             </div>
           </div>
         </>

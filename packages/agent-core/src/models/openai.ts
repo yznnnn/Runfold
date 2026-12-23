@@ -7,9 +7,13 @@ import type {
   ToolSpec,
 } from "../types";
 
+type OpenAIContentPart =
+  | { type: "text"; text: string }
+  | { type: "image_url"; image_url: { url: string } };
+
 interface OpenAIRequestMessage {
   role: string;
-  content: string | null;
+  content: string | null | OpenAIContentPart[];
   tool_calls?: Array<{
     id: string;
     type: "function";
@@ -49,6 +53,16 @@ function toOpenAIMessages(messages: ChatMessage[]): OpenAIRequestMessage[] {
         tool_call_id: message.toolCallId ?? "",
         content: message.content,
       };
+    }
+    if (message.role === "user" && message.images && message.images.length > 0) {
+      const parts: OpenAIContentPart[] = [];
+      if (message.content) {
+        parts.push({ type: "text", text: message.content });
+      }
+      for (const image of message.images) {
+        parts.push({ type: "image_url", image_url: { url: image.dataUrl } });
+      }
+      return { role: "user", content: parts };
     }
     return { role: message.role, content: message.content };
   });

@@ -16,9 +16,16 @@ export interface ToolCall {
   arguments: Record<string, unknown>;
 }
 
+export interface ImageAttachment {
+  /** data:image/...;base64,... 形式的内联图片 */
+  dataUrl: string;
+  name?: string;
+}
+
 export interface ChatMessage {
   role: "system" | "user" | "assistant" | "tool";
   content: string;
+  images?: ImageAttachment[];
   toolCalls?: ToolCall[];
   toolCallId?: string;
   toolName?: string;
@@ -115,7 +122,7 @@ export interface SaveConfigInput {
 
 export type WebviewToExtensionMessage =
   | { type: "init" }
-  | { type: "send_prompt"; text: string }
+  | { type: "send_prompt"; text: string; images?: ImageAttachment[] }
   | { type: "approval_response"; requestId: string; approved: boolean }
   | { type: "abort" }
   | { type: "new_session" }

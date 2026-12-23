@@ -8,6 +8,7 @@ import {
   type AgentEvent,
   type ApprovalRequest,
   type ExtensionToWebviewMessage,
+  type ImageAttachment,
   type PublicConfig,
   type SaveConfigInput,
   type WebviewToExtensionMessage,
@@ -17,6 +18,33 @@ import { VsCodeAgentHost } from "./host";
 const CONFIG_KEY = "nativeAgent.config";
 const API_KEY_SECRET = "nativeAgent.apiKey";
 const MAX_UI_TOOL_RESULT = 12000;
+const MAX_IMAGES_PER_MESSAGE = 4;
+const MAX_IMAGE_DATA_URL_LENGTH = 8 * 1024 * 1024;
+const IMAGE_DATA_URL_PATTERN = /^data:image\/[a-z0-9.+-]+;base64,/i;
+
+function normalizeImages(raw: unknown): ImageAttachment[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const images: ImageAttachment[] = [];
+  for (const item of raw) {
+    const dataUrl = (item as { dataUrl?: unknown } | null)?.dataUrl;
+    if (typeof dataUrl !== "string" || !IMAGE_DATA_URL_PATTERN.test(dataUrl)) {
+      continue;
+    }
+    if (dataUrl.length > MAX_IMAGE_DATA_URL_LENGTH) {
+      continue;
+    }
+    const name = (item as { name?: unknown } | null)?.name;
+    images.push(
+      typeof name === "string" && name ? { dataUrl, name: name.slice(0, 120) } : { dataUrl },
+    );
+    if (images.length >= MAX_IMAGES_PER_MESSAGE) {
+      break;
+    }
+  }
+  return images;
+}
 
 const DEFAULT_CONFIG: AgentConfig = {
   provider: "mock",
@@ -105,7 +133,7 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
         break;
       }
       case "send_prompt": {
-        await this.runPrompt(message.text);
+        await this.runPrompt(message.text, normalizeImages(message.images));
         break;
       }
       case "approval_response": {
@@ -128,12 +156,12 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
     }
   }
 
-  private async runPrompt(text: string): Promise<void> {
+  private async runPrompt(text: string, images: ImageAttachment[] = []): Promise<void> {
     if (this.busy) {
       return;
     }
     const input = String(text ?? "").trim();
-    if (!input) {
+    if (!input && images.length === 0) {
       return;
     }
 
@@ -166,14 +194,18 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
       );
       const model = createModelClient(config, apiKey);
       this.output.appendLine(
-        `[run ${runId}] provider=${config.provider} model=${config.model} prompt=${JSON.stringify(input.slice(0, 120))}`,
+        `[run ${runId}] provider=${config.provider} model=${config.model} images=${images.length} prompt=${JSON.stringify(input.slice(0, 120))}`,
       );
-      await this.session.send(input, {
-        host,
-        model,
-        signal: this.abortController.signal,
-        onEvent,
-      });
+      await this.session.send(
+        input,
+        {
+          host,
+          model,
+          signal: this.abortController.signal,
+          onEvent,
+        },
+        images,
+      );
     } catch (error) {
       if (runId === this.runSeq) {
         this.post({

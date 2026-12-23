@@ -47,7 +47,9 @@ export class MockModelClient implements ModelClient {
     _tools: ToolSpec[],
     options: ModelRequestOptions,
   ): Promise<ModelResponse> {
-    const lastUser = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
+    const lastUserMessage = [...messages].reverse().find((m) => m.role === "user");
+    const lastUser = lastUserMessage?.content ?? "";
+    const imageCount = lastUserMessage?.images?.length ?? 0;
     const calls = messages.flatMap((m) =>
       m.role === "assistant" ? (m.toolCalls ?? []) : [],
     );
@@ -89,7 +91,10 @@ export class MockModelClient implements ModelClient {
     } else {
       text =
         "Mock 演示已完成。\n\n" +
-        `你刚才说：${lastUser}\n\n` +
+        `你刚才说：${lastUser || "（无文本）"}\n\n` +
+        (imageCount > 0
+          ? `收到图片附件：${imageCount} 张（Mock 模型不做视觉理解，仅用于验证附件链路）。\n\n`
+          : "") +
         "本次依次调用了 read_file、write_file、edit_file、run_command。\n" +
         "当前使用 Mock 模型，未调用真实 LLM。请在设置中切换到 OpenAI 兼容模型，并填写 Base URL、模型名与 API Key。";
     }

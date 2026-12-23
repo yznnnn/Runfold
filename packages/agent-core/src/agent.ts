@@ -2,6 +2,7 @@ import type {
   AgentEvent,
   AgentHost,
   ChatMessage,
+  ImageAttachment,
   ModelClient,
   ToolCall,
   ToolDefinition,
@@ -79,9 +80,17 @@ export class AgentSession {
     this.messages.length = 1;
   }
 
-  async send(userInput: string, params: SendParams): Promise<void> {
+  async send(
+    userInput: string,
+    params: SendParams,
+    images?: ImageAttachment[],
+  ): Promise<void> {
     const { host, model, signal, onEvent } = params;
-    this.messages.push({ role: "user", content: userInput });
+    this.messages.push({
+      role: "user",
+      content: userInput,
+      ...(images && images.length > 0 ? { images } : {}),
+    });
     const specs = this.options.tools.map((tool) => tool.spec);
 
     try {
