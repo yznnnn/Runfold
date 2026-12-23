@@ -1,3 +1,4 @@
+import { normalizeHttpUrl } from "./search";
 import type { ToolDefinition, ToolSpec } from "./types";
 
 function stringProp(description: string) {
@@ -67,11 +68,42 @@ const runCommandSpec: ToolSpec = {
   requiresApproval: true,
 };
 
+const webSearchSpec: ToolSpec = {
+  name: "web_search",
+  description:
+    "搜索互联网获取最新信息，返回若干条结果的标题、URL、摘要与发布时间。需要细读某个结果时再用 web_fetch 读取全文。",
+  parameters: {
+    type: "object",
+    properties: {
+      query: stringProp("搜索关键词或问题"),
+      count: { type: "number", description: "返回结果条数（1-8，默认 5）" },
+    },
+    required: ["query"],
+    additionalProperties: false,
+  },
+};
+
+const webFetchSpec: ToolSpec = {
+  name: "web_fetch",
+  description:
+    "抓取指定网页并返回 Markdown 正文。出于安全考虑，只能抓取用户消息或搜索结果中出现过的 URL。",
+  parameters: {
+    type: "object",
+    properties: {
+      url: stringProp("要抓取的 http/https 网页地址"),
+    },
+    required: ["url"],
+    additionalProperties: false,
+  },
+};
+
 export const defaultToolSpecs: ToolSpec[] = [
   readFileSpec,
   writeFileSpec,
   editFileSpec,
   runCommandSpec,
+  webSearchSpec,
+  webFetchSpec,
 ];
 
 function asString(value: unknown, name: string): string {
@@ -89,7 +121,7 @@ function json(value: unknown): string {
   return JSON.stringify(value, null, 2);
 }
 
-export const defaultTools: ToolDefinition[] = [
+export const coreTools: ToolDefinition[] = [
   {
     spec: readFileSpec,
     async execute(args, { host }) {
@@ -135,3 +167,44 @@ export const defaultTools: ToolDefinition[] = [
     },
   },
 ];
+
+export const webTools: ToolDefinition[] = [
+  {
+    spec: webSearchSpec,
+    async execute(args, { host, signal }) {
+      const query = asString(args.query, "query");
+      const results = await host.webSearch(query, {
+        count: asOptionalNumber(args.count),
+        signal,
+      });
+      return {
+        ok: true,
+        content: json({
+          query,
+          results: results.map((item) => ({
+            title: item.title,
+            url: item.url,
+            summary: item.summary,
+            ...(item.date ? { date: item.date } : {}),
+          })),
+        }),
+      };
+    },
+  },
+  {
+    spec: webFetchSpec,
+    async execute(args, { host, signal, knownUrls }) {
+      const url = normalizeHttpUrl(asString(args.url, "url"));
+      if (!url) {
+        throw new Error("url 必须是合法的 http/https 地址");
+      }
+      if (!knownUrls || !knownUrls.includes(url)) {
+        throw new Error("出于安全考虑，只能抓取用户消息或搜索结果中出现过的 URL");
+      }
+      const result = await host.webFetch(url, { signal });
+      return { ok: true, content: json(result) };
+    },
+  },
+];
+
+export const defaultTools: ToolDefinition[] = [...coreTools, ...webTools];

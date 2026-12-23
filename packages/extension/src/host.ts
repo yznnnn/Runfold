@@ -2,7 +2,14 @@ import * as vscode from "vscode";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { spawn } from "node:child_process";
-import type { AgentHost, ApprovalRequest, CommandResult } from "../../agent-core/src/types";
+import { normalizeHttpUrl, type SearchProvider } from "../../agent-core/src/search";
+import type {
+  AgentHost,
+  ApprovalRequest,
+  CommandResult,
+  WebFetchResult,
+  WebSearchResultItem,
+} from "../../agent-core/src/types";
 
 const MAX_FILE_BYTES = 512 * 1024;
 const MAX_READ_LINES = 500;
@@ -20,6 +27,7 @@ export class VsCodeAgentHost implements AgentHost {
   constructor(
     private readonly approvalHandler: (request: ApprovalRequest) => Promise<boolean>,
     private readonly output: vscode.OutputChannel,
+    private readonly searchProvider?: SearchProvider,
   ) {}
 
   get workspaceRoot(): string {
@@ -252,8 +260,36 @@ export class VsCodeAgentHost implements AgentHost {
     });
   }
 
+  webSearch(
+    query: string,
+    options?: { count?: number; signal?: AbortSignal },
+  ): Promise<WebSearchResultItem[]> {
+    const provider = this.requireSearchProvider();
+    this.output.appendLine(`[web_search] provider=${provider.id} query=${JSON.stringify(query.slice(0, 120))}`);
+    return provider.search(query, options);
+  }
+
+  webFetch(url: string, options?: { signal?: AbortSignal }): Promise<WebFetchResult> {
+    const provider = this.requireSearchProvider();
+    const normalized = normalizeHttpUrl(url);
+    if (!normalized) {
+      throw new Error("url 必须是合法的 http/https 地址");
+    }
+    this.output.appendLine(`[web_fetch] provider=${provider.id} url=${normalized}`);
+    return provider.fetch(normalized, options);
+  }
+
   approve(request: ApprovalRequest): Promise<boolean> {
     return this.approvalHandler(request);
+  }
+
+  private requireSearchProvider(): SearchProvider {
+    if (!this.searchProvider) {
+      throw new Error(
+        "联网搜索未启用或未配置 API Key。请在设置中开启联网搜索，并填写 DeepSeek API Key（或复用已配置的模型 API Key）。",
+      );
+    }
+    return this.searchProvider;
   }
 
   private requireRoot(): string {

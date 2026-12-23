@@ -2,7 +2,9 @@ import * as vscode from "vscode";
 import * as crypto from "node:crypto";
 import {
   AgentSession,
+  coreTools,
   createModelClient,
+  createSearchProvider,
   defaultTools,
   type AgentConfig,
   type AgentEvent,
@@ -11,12 +13,14 @@ import {
   type ImageAttachment,
   type PublicConfig,
   type SaveConfigInput,
+  type SearchProviderId,
   type WebviewToExtensionMessage,
 } from "../../agent-core/src/index";
 import { VsCodeAgentHost } from "./host";
 
 const CONFIG_KEY = "nativeAgent.config";
 const API_KEY_SECRET = "nativeAgent.apiKey";
+const SEARCH_API_KEY_SECRET = "nativeAgent.searchApiKey";
 const MAX_UI_TOOL_RESULT = 12000;
 const MAX_IMAGES_PER_MESSAGE = 4;
 const MAX_IMAGE_DATA_URL_LENGTH = 8 * 1024 * 1024;
@@ -50,11 +54,12 @@ const DEFAULT_CONFIG: AgentConfig = {
   provider: "mock",
   baseUrl: "https://api.openai.com/v1",
   model: "gpt-4o-mini",
+  searchProvider: "deepseek",
 };
 
 async function loadConfig(
   context: vscode.ExtensionContext,
-): Promise<{ config: AgentConfig; apiKey?: string }> {
+): Promise<{ config: AgentConfig; apiKey?: string; searchApiKey?: string }> {
   const stored = context.globalState.get<Partial<AgentConfig>>(CONFIG_KEY);
   const config: AgentConfig = {
     provider: stored?.provider === "openai" ? "openai" : "mock",
@@ -66,13 +71,19 @@ async function loadConfig(
       typeof stored?.model === "string" && stored.model.trim()
         ? stored.model.trim()
         : DEFAULT_CONFIG.model,
+    searchProvider: stored?.searchProvider === "off" ? "off" : "deepseek",
   };
   const apiKey = await context.secrets.get(API_KEY_SECRET);
-  return { config, apiKey };
+  const searchApiKey = await context.secrets.get(SEARCH_API_KEY_SECRET);
+  return { config, apiKey, searchApiKey };
 }
 
-function toPublicConfig(config: AgentConfig, apiKey: string | undefined): PublicConfig {
-  return { ...config, hasApiKey: Boolean(apiKey) };
+function toPublicConfig(
+  config: AgentConfig,
+  apiKey: string | undefined,
+  searchApiKey: string | undefined,
+): PublicConfig {
+  return { ...config, hasApiKey: Boolean(apiKey), hasSearchApiKey: Boolean(searchApiKey) };
 }
 
 function modelDisplayName(config: AgentConfig): string {
@@ -133,11 +144,11 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
   private async onMessage(message: WebviewToExtensionMessage): Promise<void> {
     switch (message.type) {
       case "init": {
-        const { config, apiKey } = await loadConfig(this.context);
+        const { config, apiKey, searchApiKey } = await loadConfig(this.context);
         this.updateViewTitle(config);
         this.post({
           type: "init",
-          config: toPublicConfig(config, apiKey),
+          config: toPublicConfig(config, apiKey, searchApiKey),
           busy: this.busy,
         });
         break;
@@ -161,6 +172,13 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
       }
       case "save_config": {
         await this.saveConfig(message.config);
+        break;
+      }
+      case "open_url": {
+        const url = String(message.url ?? "").trim();
+        if (/^https?:\/\//i.test(url)) {
+          await vscode.env.openExternal(vscode.Uri.parse(url));
+        }
         break;
       }
     }
@@ -214,15 +232,21 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
     };
 
     try {
-      const { config, apiKey } = await loadConfig(this.context);
+      const { config, apiKey, searchApiKey } = await loadConfig(this.context);
       modelLabel = modelDisplayName(config);
+      this.session.setTools(config.searchProvider === "off" ? coreTools : defaultTools);
+      const searchProvider = createSearchProvider(
+        config.searchProvider,
+        searchApiKey?.trim() || apiKey,
+      );
       const host = new VsCodeAgentHost(
         (request) => this.requestApproval(request),
         this.output,
+        searchProvider,
       );
       const model = createModelClient(config, apiKey);
       this.output.appendLine(
-        `[run ${runId}] provider=${config.provider} model=${config.model} images=${images.length} prompt=${JSON.stringify(input.slice(0, 120))}`,
+        `[run ${runId}] provider=${config.provider} model=${config.model} search=${config.searchProvider} images=${images.length} prompt=${JSON.stringify(input.slice(0, 120))}`,
       );
       await this.session.send(
         input,
@@ -305,18 +329,28 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
 
   private async saveConfig(input: SaveConfigInput): Promise<void> {
     const provider = input.provider === "openai" ? "openai" : "mock";
+    const searchProvider: SearchProviderId =
+      input.searchProvider === "off" ? "off" : "deepseek";
     const config: AgentConfig = {
       provider,
       baseUrl: String(input.baseUrl ?? "").trim() || DEFAULT_CONFIG.baseUrl,
       model: String(input.model ?? "").trim() || DEFAULT_CONFIG.model,
+      searchProvider,
     };
     await this.context.globalState.update(CONFIG_KEY, config);
     if (typeof input.apiKey === "string" && input.apiKey.trim()) {
       await this.context.secrets.store(API_KEY_SECRET, input.apiKey.trim());
     }
+    if (typeof input.searchApiKey === "string" && input.searchApiKey.trim()) {
+      await this.context.secrets.store(SEARCH_API_KEY_SECRET, input.searchApiKey.trim());
+    }
     const apiKey = await this.context.secrets.get(API_KEY_SECRET);
+    const searchApiKey = await this.context.secrets.get(SEARCH_API_KEY_SECRET);
     this.updateViewTitle(config);
-    this.post({ type: "config_saved", config: toPublicConfig(config, apiKey) });
+    this.post({
+      type: "config_saved",
+      config: toPublicConfig(config, apiKey, searchApiKey),
+    });
   }
 
   private updateViewTitle(config: AgentConfig): void {

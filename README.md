@@ -8,6 +8,7 @@
 
 - **极简 Agent Core**：单个 `model -> tool calls -> tool results -> 继续` 循环，零第三方运行时依赖
 - **Pi 风格四工具**：`read_file`、`write_file`、`edit_file`、`run_command`
+- **联网搜索**：`web_search`、`web_fetch` 两个只读工具，基于 DeepSeek Search / Fetch API，回答附带来源链接
 - **审批机制**：写文件与执行命令前弹出审批卡片，由用户允许或拒绝
 - **模型可选**：内置 Mock 模型可离线演示完整链路；也支持 OpenAI 兼容接口（如 DeepSeek）
 - **Webview 聊天 UI**：流式回复、工具卡片、审批卡片、模型设置面板
@@ -19,7 +20,8 @@
 packages/
   agent-core/          # 纯 TypeScript Agent Core：循环、类型、工具、模型客户端
     src/agent.ts       # AgentSession：消息循环、工具调度、审批、取消
-    src/tools.ts       # 四个工具的定义与执行
+    src/tools.ts       # 文件/命令/联网工具的定义与执行
+    src/search.ts      # SearchProvider 抽象与 DeepSeek Search API 实现
     src/models/        # Mock 与 OpenAI 兼容模型客户端
   extension/           # VS Code 扩展：Webview 面板、AgentHost 适配、审批往返
   webview/             # React Webview UI
@@ -79,6 +81,7 @@ pwsh scripts/code-server.ps1
   - Base URL：如 `https://api.deepseek.com/v1`
   - 模型：如 `deepseek-flash`
   - API Key：保存在 VS Code `SecretStorage` 中，不会写入源码或配置文件
+- **联网搜索**：设置中默认开启 `DeepSeek Search API`，搜索 API Key 留空时复用上方模型 API Key；可单独填写或选择关闭
 - 点击“新会话”可清空当前对话上下文
 
 ## 工具集
@@ -89,6 +92,8 @@ pwsh scripts/code-server.ps1
 | `write_file` | 创建或覆盖文件（完整内容） | `path`、`content` | 是 |
 | `edit_file` | 精确文本替换，`oldText` 必须唯一匹配 | `path`、`oldText`、`newText` | 是 |
 | `run_command` | 在工作区根目录执行 shell 命令 | `command`，可选 `timeoutMs` | 是 |
+| `web_search` | 搜索互联网，返回标题、URL、摘要与发布时间 | `query`，可选 `count`（默认 5） | 否 |
+| `web_fetch` | 抓取网页并返回 Markdown 正文 | `url`（仅限对话中出现过的 URL） | 否 |
 
 工具执行限制：
 
@@ -96,6 +101,7 @@ pwsh scripts/code-server.ps1
 - 读取文件默认取前 500 行，单文件上限 512KB，拒绝二进制文件
 - 命令默认超时 60 秒、最长 300 秒，输出截断至 128K 字符
 - `edit_file` 未匹配或多处匹配都会直接报错，不会修改文件
+- 网页正文截断至 12000 字符；网页内容被视为不可信外部数据，不能触发审批绕过或工具调用
 
 ## 开发命令
 

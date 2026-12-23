@@ -98,6 +98,9 @@ pwsh scripts/code-server.ps1 --install-extension .\dist\native-agent-poc.vsix --
 - 使用真实模型：点击面板右上角“设置”，选择 `OpenAI 兼容接口`，填写 Base URL、模型名与 API Key。
   - DeepSeek 示例：Base URL `https://api.deepseek.com/v1`，模型 `deepseek-flash`
   - API Key 保存在 VS Code `SecretStorage` 中，不写入源码或项目配置
+- 联网搜索：设置中默认选择 `DeepSeek Search API`，使用 DeepSeek 的 `/v1/tools/search` 与 `/v1/tools/fetch`；
+  搜索 API Key 留空时复用模型 API Key，也可单独填写或选择关闭。启用后 Agent 可使用
+  `web_search` / `web_fetch` 两个只读工具，回答附带来源链接。
 - 如果清空了 `dev-env/code-server/data/`，扩展、模型配置和 API Key 都会丢失，需要重新安装扩展并重新填写。
 
 ## Windows 下 Explorer 加载问题记录

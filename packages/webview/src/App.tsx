@@ -7,6 +7,7 @@ import type {
   ExtensionToWebviewMessage,
   ImageAttachment,
   PublicConfig,
+  SearchProviderId,
   TurnMeta,
 } from "../../agent-core/src/types";
 
@@ -330,13 +331,51 @@ function truncateText(text: string, limit: number): string {
   return text.length > limit ? `${text.slice(0, limit)}\n...(已截断)` : text;
 }
 
+function extractSources(tool: UiToolCall): Array<{ title: string; url: string }> {
+  if (tool.name !== "web_search" || tool.status !== "done" || !tool.result) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(tool.result) as { results?: unknown };
+    if (!Array.isArray(parsed.results)) {
+      return [];
+    }
+    return parsed.results.flatMap((item) => {
+      const record = item as { title?: unknown; url?: unknown };
+      if (typeof record.url !== "string" || !/^https?:\/\//i.test(record.url)) {
+        return [];
+      }
+      const title =
+        typeof record.title === "string" && record.title ? record.title : record.url;
+      return [{ title, url: record.url }];
+    });
+  } catch {
+    return [];
+  }
+}
+
 function ToolCard({ tool }: { tool: UiToolCall }) {
+  const sources = extractSources(tool);
   return (
     <div className={`tool-card status-${tool.status}`}>
       <div className="tool-head">
         <span className="tool-name">{tool.name}</span>
         <span className="tool-status">{TOOL_STATUS_TEXT[tool.status]}</span>
       </div>
+      {sources.length > 0 && (
+        <div className="tool-sources">
+          {sources.map((source, index) => (
+            <button
+              key={`${source.url}-${index}`}
+              className="source-link"
+              title={source.url}
+              onClick={() => vscode.postMessage({ type: "open_url", url: source.url })}
+            >
+              {index + 1}. {source.title}
+            </button>
+          ))}
+        </div>
+      )}
       <details className="tool-details">
         <summary>参数</summary>
         <pre>{tool.argsText}</pre>
@@ -444,6 +483,8 @@ interface DraftConfig {
   baseUrl: string;
   model: string;
   apiKey: string;
+  searchProvider: SearchProviderId;
+  searchApiKey: string;
 }
 
 function SettingsPanel({
@@ -500,9 +541,37 @@ function SettingsPanel({
           spellCheck={false}
         />
       </label>
+      <label className="field">
+        <span>联网搜索</span>
+        <select
+          value={draft.searchProvider}
+          onChange={(event) =>
+            onChange({ searchProvider: event.target.value as SearchProviderId })
+          }
+        >
+          <option value="deepseek">DeepSeek Search API</option>
+          <option value="off">关闭</option>
+        </select>
+      </label>
+      {draft.searchProvider !== "off" && (
+        <label className="field">
+          <span>搜索 API Key（可选）</span>
+          <input
+            type="password"
+            value={draft.searchApiKey}
+            onChange={(event) => onChange({ searchApiKey: event.target.value })}
+            placeholder={
+              config?.hasSearchApiKey ? "已保存，留空保持不变" : "留空则复用上方模型 API Key"
+            }
+            spellCheck={false}
+          />
+        </label>
+      )}
       <div className="settings-hint">
         Mock 模式无需 API Key，可离线验证完整 Agent 链路。OpenAI 兼容模式支持任何提供
         /chat/completions 的服务（如 OpenAI、DeepSeek、本地模型网关）。
+        联网搜索通过 DeepSeek Search / Fetch API 获取实时信息，搜索词与抓取的网页地址会发送给该服务；
+        未单独配置搜索 API Key 时复用上方模型 API Key。
       </div>
       <div className="settings-actions">
         <button className="btn primary" onClick={onSave}>
@@ -525,6 +594,8 @@ export function App() {
     baseUrl: "https://api.openai.com/v1",
     model: "gpt-4o-mini",
     apiKey: "",
+    searchProvider: "deepseek",
+    searchApiKey: "",
   });
   const [notice, setNotice] = useState<{ level: "info" | "error"; message: string } | null>(
     null,
@@ -561,7 +632,7 @@ export function App() {
         }
         case "config_saved": {
           setConfig(message.config);
-          setDraft((current) => ({ ...current, apiKey: "" }));
+          setDraft((current) => ({ ...current, apiKey: "", searchApiKey: "" }));
           setSettingsOpen(false);
           setNotice({ level: "info", message: "设置已保存" });
           break;
@@ -605,12 +676,16 @@ export function App() {
       baseUrl: "https://api.openai.com/v1",
       model: "gpt-4o-mini",
       hasApiKey: false,
+      searchProvider: "deepseek" as SearchProviderId,
+      hasSearchApiKey: false,
     };
     setDraft({
       provider: base.provider,
       baseUrl: base.baseUrl,
       model: base.model,
       apiKey: "",
+      searchProvider: base.searchProvider,
+      searchApiKey: "",
     });
     setSettingsOpen(true);
   };
@@ -623,6 +698,8 @@ export function App() {
         baseUrl: draft.baseUrl,
         model: draft.model,
         apiKey: draft.apiKey.trim() || undefined,
+        searchProvider: draft.searchProvider,
+        searchApiKey: draft.searchApiKey.trim() || undefined,
       },
     });
   };
@@ -708,7 +785,11 @@ export function App() {
 
       {!settingsOpen && config && (
         <div className="meta-bar">
-          <span>{config.provider === "mock" ? "Mock 模型" : config.model || "(未设置模型)"}</span>
+          <span>
+            {config.provider === "mock" ? "Mock 模型" : config.model || "(未设置模型)"}
+            {" · "}
+            {config.searchProvider === "off" ? "联网搜索关闭" : "联网搜索 DeepSeek"}
+          </span>
           {config.provider === "openai" && (
             <span className={config.hasApiKey ? "status-ok" : "status-warn"}>
               {config.hasApiKey ? "API Key 已配置" : "未配置 API Key"}
@@ -744,7 +825,10 @@ export function App() {
                 <p>
                   默认使用 Mock 模型离线演示完整链路：read_file、write_file、edit_file、run_command。
                 </p>
-                <p>点击右上角“设置”可切换为 OpenAI 兼容模型。</p>
+                <p>
+                  开启联网搜索后可使用 web_search、web_fetch 获取实时信息，回答会附带来源链接。
+                </p>
+                <p>点击右上角“设置”可切换为 OpenAI 兼容模型并配置联网搜索。</p>
               </div>
             )}
             {state.messages.map((message, index) => (

@@ -1,13 +1,17 @@
 export type AgentProvider = "mock" | "openai";
 
+export type SearchProviderId = "off" | "deepseek";
+
 export interface AgentConfig {
   provider: AgentProvider;
   baseUrl: string;
   model: string;
+  searchProvider: SearchProviderId;
 }
 
 export interface PublicConfig extends AgentConfig {
   hasApiKey: boolean;
+  hasSearchApiKey: boolean;
 }
 
 export interface ToolCall {
@@ -60,6 +64,22 @@ export interface CommandResult {
   timedOut: boolean;
 }
 
+export interface WebSearchResultItem {
+  title: string;
+  url: string;
+  snippet: string;
+  summary: string;
+  date?: string;
+  siteName?: string;
+}
+
+export interface WebFetchResult {
+  url: string;
+  title: string;
+  content: string;
+  truncated: boolean;
+}
+
 export interface AgentHost {
   readonly workspaceRoot: string;
   readFile(
@@ -69,6 +89,11 @@ export interface AgentHost {
   writeFile(path: string, content: string): Promise<{ path: string; bytes: number; created: boolean }>;
   editFile(path: string, oldText: string, newText: string): Promise<{ path: string; replaced: number }>;
   runCommand(command: string, options?: { timeoutMs?: number }): Promise<CommandResult>;
+  webSearch(
+    query: string,
+    options?: { count?: number; signal?: AbortSignal },
+  ): Promise<WebSearchResultItem[]>;
+  webFetch(url: string, options?: { signal?: AbortSignal }): Promise<WebFetchResult>;
   approve(request: ApprovalRequest): Promise<boolean>;
   log?(message: string): void;
 }
@@ -110,6 +135,8 @@ export interface ModelClient {
 export interface ToolContext {
   host: AgentHost;
   signal?: AbortSignal;
+  /** 当前对话中出现过的 URL（已规范化），web_fetch 只允许抓取这些地址 */
+  knownUrls?: string[];
 }
 
 export interface ToolDefinition {
@@ -125,6 +152,8 @@ export interface SaveConfigInput {
   baseUrl: string;
   model: string;
   apiKey?: string;
+  searchProvider?: SearchProviderId;
+  searchApiKey?: string;
 }
 
 export type WebviewToExtensionMessage =
@@ -133,7 +162,8 @@ export type WebviewToExtensionMessage =
   | { type: "approval_response"; requestId: string; approved: boolean }
   | { type: "abort" }
   | { type: "new_session" }
-  | { type: "save_config"; config: SaveConfigInput };
+  | { type: "save_config"; config: SaveConfigInput }
+  | { type: "open_url"; url: string };
 
 export type ExtensionToWebviewMessage =
   | { type: "init"; config: PublicConfig; busy: boolean }
