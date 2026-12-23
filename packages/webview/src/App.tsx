@@ -1,0 +1,667 @@
+import { useEffect, useReducer, useRef, useState } from "react";
+import { vscode } from "./vscodeApi";
+import type {
+  AgentEvent,
+  AgentProvider,
+  ApprovalRequest,
+  ExtensionToWebviewMessage,
+  PublicConfig,
+} from "../../agent-core/src/types";
+
+interface UiToolCall {
+  callId: string;
+  name: string;
+  argsText: string;
+  status: "running" | "done" | "error";
+  result?: string;
+}
+
+interface UiUserMessage {
+  id: string;
+  role: "user";
+  content: string;
+}
+
+interface UiAssistantMessage {
+  id: string;
+  role: "assistant";
+  content: string;
+  toolCalls: UiToolCall[];
+  streaming: boolean;
+  error?: string;
+}
+
+type UiMessage = UiUserMessage | UiAssistantMessage;
+
+interface UiState {
+  seq: number;
+  messages: UiMessage[];
+  activeAssistantId: string | null;
+  pendingApprovals: ApprovalRequest[];
+  busy: boolean;
+}
+
+type Action =
+  | { type: "local_submit"; text: string }
+  | { type: "local_reset" }
+  | { type: "sync_busy"; busy: boolean }
+  | { type: "agent_event"; event: AgentEvent }
+  | { type: "approval_request"; request: ApprovalRequest }
+  | { type: "approval_resolved"; requestId: string; approved: boolean };
+
+const INITIAL_STATE: UiState = {
+  seq: 0,
+  messages: [],
+  activeAssistantId: null,
+  pendingApprovals: [],
+  busy: false,
+};
+
+function loadPersistedState(): UiState {
+  const saved = vscode.getState() as { seq?: unknown; messages?: unknown } | undefined;
+  if (!saved || !Array.isArray(saved.messages)) {
+    return INITIAL_STATE;
+  }
+  const messages = (saved.messages as UiMessage[]).map((message) =>
+    message.role === "assistant" ? { ...message, streaming: false } : message,
+  );
+  return {
+    ...INITIAL_STATE,
+    seq: typeof saved.seq === "number" ? saved.seq : messages.length * 2,
+    messages,
+  };
+}
+
+function createAssistant(state: UiState): { state: UiState; id: string } {
+  const seq = state.seq + 1;
+  const id = `a-${seq}`;
+  const message: UiAssistantMessage = {
+    id,
+    role: "assistant",
+    content: "",
+    toolCalls: [],
+    streaming: true,
+  };
+  return {
+    state: {
+      ...state,
+      seq,
+      messages: [...state.messages, message],
+      activeAssistantId: id,
+      busy: true,
+    },
+    id,
+  };
+}
+
+function ensureActive(state: UiState): { state: UiState; id: string } {
+  if (state.activeAssistantId) {
+    return { state, id: state.activeAssistantId };
+  }
+  return createAssistant(state);
+}
+
+function updateAssistant(
+  state: UiState,
+  id: string,
+  updater: (message: UiAssistantMessage) => UiAssistantMessage,
+): UiState {
+  return {
+    ...state,
+    messages: state.messages.map((message) =>
+      message.id === id && message.role === "assistant" ? updater(message) : message,
+    ),
+  };
+}
+
+function applyAgentEvent(state: UiState, event: AgentEvent): UiState {
+  switch (event.type) {
+    case "assistant_start": {
+      return createAssistant(state).state;
+    }
+    case "text_delta": {
+      const { state: next, id } = ensureActive(state);
+      return updateAssistant(next, id, (message) => ({
+        ...message,
+        content: message.content + event.delta,
+        streaming: true,
+      }));
+    }
+    case "tool_start": {
+      const { state: next, id } = ensureActive(state);
+      return updateAssistant(next, id, (message) => {
+        const card: UiToolCall = {
+          callId: event.call.id,
+          name: event.call.name,
+          argsText: JSON.stringify(event.call.arguments, null, 2),
+          status: "running",
+        };
+        const index = message.toolCalls.findIndex((tool) => tool.callId === event.call.id);
+        const toolCalls =
+          index >= 0
+            ? message.toolCalls.map((tool, i) => (i === index ? card : tool))
+            : [...message.toolCalls, card];
+        return { ...message, toolCalls };
+      });
+    }
+    case "tool_result": {
+      const { state: next, id } = ensureActive(state);
+      return updateAssistant(next, id, (message) => {
+        const status: UiToolCall["status"] = event.ok ? "done" : "error";
+        const index = message.toolCalls.findIndex((tool) => tool.callId === event.callId);
+        const toolCalls =
+          index >= 0
+            ? message.toolCalls.map((tool, i) =>
+                i === index ? { ...tool, status, result: event.content } : tool,
+              )
+            : [
+                ...message.toolCalls,
+                {
+                  callId: event.callId,
+                  name: event.name,
+                  argsText: "（操作未执行）",
+                  status,
+                  result: event.content,
+                } satisfies UiToolCall,
+              ];
+        return { ...message, toolCalls };
+      });
+    }
+    case "done": {
+      let next = state;
+      if (state.activeAssistantId) {
+        next = updateAssistant(next, state.activeAssistantId, (message) => ({
+          ...message,
+          streaming: false,
+        }));
+      }
+      return { ...next, activeAssistantId: null, busy: false, pendingApprovals: [] };
+    }
+    case "aborted": {
+      let next = state;
+      if (state.activeAssistantId) {
+        next = updateAssistant(next, state.activeAssistantId, (message) => ({
+          ...message,
+          streaming: false,
+          content:
+            message.content || (message.toolCalls.length > 0 ? "" : "（已停止）"),
+        }));
+      }
+      return { ...next, activeAssistantId: null, busy: false, pendingApprovals: [] };
+    }
+    case "error": {
+      let next = state;
+      if (state.activeAssistantId) {
+        next = updateAssistant(next, state.activeAssistantId, (message) => ({
+          ...message,
+          streaming: false,
+          error: event.message,
+        }));
+      } else {
+        const seq = state.seq + 1;
+        next = {
+          ...state,
+          seq,
+          messages: [
+            ...state.messages,
+            {
+              id: `a-${seq}`,
+              role: "assistant",
+              content: "",
+              toolCalls: [],
+              streaming: false,
+              error: event.message,
+            },
+          ],
+        };
+      }
+      return { ...next, activeAssistantId: null, busy: false, pendingApprovals: [] };
+    }
+    default:
+      return state;
+  }
+}
+
+function reducer(state: UiState, action: Action): UiState {
+  switch (action.type) {
+    case "local_submit": {
+      const seq = state.seq + 1;
+      return {
+        ...state,
+        seq,
+        messages: [
+          ...state.messages,
+          { id: `u-${seq}`, role: "user", content: action.text },
+        ],
+        activeAssistantId: null,
+        pendingApprovals: [],
+        busy: true,
+      };
+    }
+    case "local_reset":
+      return { ...INITIAL_STATE, seq: state.seq + 1 };
+    case "sync_busy":
+      return { ...state, busy: action.busy };
+    case "approval_request":
+      return {
+        ...state,
+        busy: true,
+        pendingApprovals: [
+          ...state.pendingApprovals.filter((request) => request.id !== action.request.id),
+          action.request,
+        ],
+      };
+    case "approval_resolved":
+      return {
+        ...state,
+        pendingApprovals: state.pendingApprovals.filter(
+          (request) => request.id !== action.requestId,
+        ),
+      };
+    case "agent_event":
+      return applyAgentEvent(state, action.event);
+    default:
+      return state;
+  }
+}
+
+const TOOL_STATUS_TEXT: Record<UiToolCall["status"], string> = {
+  running: "执行中...",
+  done: "完成",
+  error: "失败",
+};
+
+function truncateText(text: string, limit: number): string {
+  return text.length > limit ? `${text.slice(0, limit)}\n...(已截断)` : text;
+}
+
+function ToolCard({ tool }: { tool: UiToolCall }) {
+  return (
+    <div className={`tool-card status-${tool.status}`}>
+      <div className="tool-head">
+        <span className="tool-name">{tool.name}</span>
+        <span className="tool-status">{TOOL_STATUS_TEXT[tool.status]}</span>
+      </div>
+      <details className="tool-details">
+        <summary>参数</summary>
+        <pre>{tool.argsText}</pre>
+      </details>
+      {tool.result !== undefined && (
+        <details className="tool-details" open={tool.status === "error"}>
+          <summary>结果</summary>
+          <pre>{truncateText(tool.result, 4000)}</pre>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function MessageView({ message }: { message: UiMessage }) {
+  if (message.role === "user") {
+    return (
+      <div className="message user-message">
+        <div className="bubble">{message.content}</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="message assistant-message">
+      {message.content.length > 0 && (
+        <div className="assistant-bubble">
+          {message.content}
+          {message.streaming && <span className="cursor" />}
+        </div>
+      )}
+      {message.streaming && message.content.length === 0 && message.toolCalls.length === 0 && (
+        <div className="thinking">思考中...</div>
+      )}
+      {message.toolCalls.length > 0 && (
+        <div className="tool-list">
+          {message.toolCalls.map((tool) => (
+            <ToolCard key={tool.callId} tool={tool} />
+          ))}
+        </div>
+      )}
+      {message.error && <div className="error-box">{message.error}</div>}
+    </div>
+  );
+}
+
+function ApprovalCard({
+  request,
+  onRespond,
+}: {
+  request: ApprovalRequest;
+  onRespond: (requestId: string, approved: boolean) => void;
+}) {
+  return (
+    <div className="approval-card">
+      <div className="approval-title">需要审批</div>
+      <div className="approval-summary">{request.summary}</div>
+      <details className="tool-details">
+        <summary>查看参数</summary>
+        <pre>{JSON.stringify(request.arguments, null, 2)}</pre>
+      </details>
+      {request.preview && <pre className="approval-preview">{request.preview}</pre>}
+      <div className="approval-actions">
+        <button className="btn primary" onClick={() => onRespond(request.id, true)}>
+          允许
+        </button>
+        <button className="btn secondary" onClick={() => onRespond(request.id, false)}>
+          拒绝
+        </button>
+      </div>
+    </div>
+  );
+}
+
+interface DraftConfig {
+  provider: AgentProvider;
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+}
+
+function SettingsPanel({
+  draft,
+  config,
+  onChange,
+  onSave,
+  onCancel,
+}: {
+  draft: DraftConfig;
+  config: PublicConfig | null;
+  onChange: (patch: Partial<DraftConfig>) => void;
+  onSave: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="settings-panel">
+      <div className="settings-title">模型设置</div>
+      <label className="field">
+        <span>Provider</span>
+        <select
+          value={draft.provider}
+          onChange={(event) => onChange({ provider: event.target.value as AgentProvider })}
+        >
+          <option value="mock">Mock（离线演示）</option>
+          <option value="openai">OpenAI 兼容接口</option>
+        </select>
+      </label>
+      <label className="field">
+        <span>Base URL</span>
+        <input
+          value={draft.baseUrl}
+          onChange={(event) => onChange({ baseUrl: event.target.value })}
+          placeholder="https://api.openai.com/v1"
+          spellCheck={false}
+        />
+      </label>
+      <label className="field">
+        <span>模型</span>
+        <input
+          value={draft.model}
+          onChange={(event) => onChange({ model: event.target.value })}
+          placeholder="gpt-4o-mini"
+          spellCheck={false}
+        />
+      </label>
+      <label className="field">
+        <span>API Key</span>
+        <input
+          type="password"
+          value={draft.apiKey}
+          onChange={(event) => onChange({ apiKey: event.target.value })}
+          placeholder={config?.hasApiKey ? "已保存，留空保持不变" : "sk-..."}
+          spellCheck={false}
+        />
+      </label>
+      <div className="settings-hint">
+        Mock 模式无需 API Key，可离线验证完整 Agent 链路。OpenAI 兼容模式支持任何提供
+        /chat/completions 的服务（如 OpenAI、DeepSeek、本地模型网关）。
+      </div>
+      <div className="settings-actions">
+        <button className="btn primary" onClick={onSave}>
+          保存
+        </button>
+        <button className="btn secondary" onClick={onCancel}>
+          取消
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function App() {
+  const [state, dispatch] = useReducer(reducer, undefined, loadPersistedState);
+  const [config, setConfig] = useState<PublicConfig | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [draft, setDraft] = useState<DraftConfig>({
+    provider: "mock",
+    baseUrl: "https://api.openai.com/v1",
+    model: "gpt-4o-mini",
+    apiKey: "",
+  });
+  const [notice, setNotice] = useState<{ level: "info" | "error"; message: string } | null>(
+    null,
+  );
+  const [input, setInput] = useState("");
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const handler = (event: MessageEvent<ExtensionToWebviewMessage>) => {
+      const message = event.data;
+      switch (message.type) {
+        case "init": {
+          setConfig(message.config);
+          dispatch({ type: "sync_busy", busy: message.busy });
+          break;
+        }
+        case "agent_event": {
+          dispatch({ type: "agent_event", event: message.event });
+          break;
+        }
+        case "approval_request": {
+          dispatch({ type: "approval_request", request: message.request });
+          break;
+        }
+        case "approval_resolved": {
+          dispatch({
+            type: "approval_resolved",
+            requestId: message.requestId,
+            approved: message.approved,
+          });
+          break;
+        }
+        case "config_saved": {
+          setConfig(message.config);
+          setDraft((current) => ({ ...current, apiKey: "" }));
+          setSettingsOpen(false);
+          setNotice({ level: "info", message: "设置已保存" });
+          break;
+        }
+        case "session_reset": {
+          dispatch({ type: "local_reset" });
+          setNotice(null);
+          break;
+        }
+        case "open_settings": {
+          setSettingsOpen(true);
+          break;
+        }
+        case "notice": {
+          setNotice({ level: message.level, message: message.message });
+          break;
+        }
+      }
+    };
+
+    window.addEventListener("message", handler);
+    vscode.postMessage({ type: "init" });
+    return () => window.removeEventListener("message", handler);
+  }, []);
+
+  useEffect(() => {
+    vscode.setState({ seq: state.seq, messages: state.messages });
+  }, [state.seq, state.messages]);
+
+  useEffect(() => {
+    const element = listRef.current;
+    if (element) {
+      element.scrollTop = element.scrollHeight;
+    }
+  }, [state.messages, state.pendingApprovals]);
+
+  const openSettings = () => {
+    const base = config ?? {
+      provider: "mock" as AgentProvider,
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-4o-mini",
+      hasApiKey: false,
+    };
+    setDraft({
+      provider: base.provider,
+      baseUrl: base.baseUrl,
+      model: base.model,
+      apiKey: "",
+    });
+    setSettingsOpen(true);
+  };
+
+  const saveSettings = () => {
+    vscode.postMessage({
+      type: "save_config",
+      config: {
+        provider: draft.provider,
+        baseUrl: draft.baseUrl,
+        model: draft.model,
+        apiKey: draft.apiKey.trim() || undefined,
+      },
+    });
+  };
+
+  const newSession = () => {
+    dispatch({ type: "local_reset" });
+    vscode.postMessage({ type: "new_session" });
+    setNotice(null);
+    setSettingsOpen(false);
+  };
+
+  const submit = () => {
+    const text = input.trim();
+    if (!text || state.busy) {
+      return;
+    }
+    dispatch({ type: "local_submit", text });
+    vscode.postMessage({ type: "send_prompt", text });
+    setInput("");
+  };
+
+  const respondApproval = (requestId: string, approved: boolean) => {
+    vscode.postMessage({ type: "approval_response", requestId, approved });
+  };
+
+  return (
+    <div className="agent-root">
+      <header className="agent-header">
+        <div>
+          <span className="agent-title">Native Agent</span>
+          <span className="badge">POC</span>
+        </div>
+        <div className="header-actions">
+          <button className="link-button" onClick={openSettings} title="模型设置">
+            设置
+          </button>
+          <button className="link-button" onClick={newSession} title="新建会话">
+            新会话
+          </button>
+        </div>
+      </header>
+
+      {!settingsOpen && config && (
+        <div className="meta-bar">
+          <span>{config.provider === "mock" ? "Mock 模型" : config.model || "(未设置模型)"}</span>
+          {config.provider === "openai" && (
+            <span className={config.hasApiKey ? "status-ok" : "status-warn"}>
+              {config.hasApiKey ? "API Key 已配置" : "未配置 API Key"}
+            </span>
+          )}
+        </div>
+      )}
+
+      {notice && (
+        <div className={`notice notice-${notice.level}`}>
+          <span>{notice.message}</span>
+          <button className="notice-close" onClick={() => setNotice(null)}>
+            关闭
+          </button>
+        </div>
+      )}
+
+      {settingsOpen ? (
+        <SettingsPanel
+          draft={draft}
+          config={config}
+          onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))}
+          onSave={saveSettings}
+          onCancel={() => setSettingsOpen(false)}
+        />
+      ) : (
+        <>
+          <div className="messages" ref={listRef}>
+            {state.messages.length === 0 && (
+              <div className="empty-state">
+                <h3>Native Agent POC</h3>
+                <p>在下方输入任务，Agent 会读取工作区、调用工具并在需要时向你申请审批。</p>
+                <p>
+                  默认使用 Mock 模型离线演示完整链路：read_file、write_file、edit_file、run_command。
+                </p>
+                <p>点击右上角“设置”可切换为 OpenAI 兼容模型。</p>
+              </div>
+            )}
+            {state.messages.map((message) => (
+              <MessageView key={message.id} message={message} />
+            ))}
+          </div>
+
+          {state.pendingApprovals.map((request) => (
+            <ApprovalCard key={request.id} request={request} onRespond={respondApproval} />
+          ))}
+
+          <div className="composer">
+            <textarea
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  submit();
+                }
+              }}
+              placeholder="描述你希望 Agent 完成的任务，Enter 发送，Shift+Enter 换行"
+              rows={3}
+            />
+            <div className="composer-actions">
+              {state.busy && (
+                <button
+                  className="btn secondary"
+                  onClick={() => vscode.postMessage({ type: "abort" })}
+                >
+                  停止
+                </button>
+              )}
+              <button
+                className="btn primary"
+                onClick={submit}
+                disabled={state.busy || input.trim().length === 0}
+              >
+                发送
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

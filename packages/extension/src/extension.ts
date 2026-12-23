@@ -1,0 +1,311 @@
+import * as vscode from "vscode";
+import * as crypto from "node:crypto";
+import {
+  AgentSession,
+  createModelClient,
+  defaultTools,
+  type AgentConfig,
+  type AgentEvent,
+  type ApprovalRequest,
+  type ExtensionToWebviewMessage,
+  type PublicConfig,
+  type SaveConfigInput,
+  type WebviewToExtensionMessage,
+} from "../../agent-core/src/index";
+import { VsCodeAgentHost } from "./host";
+
+const CONFIG_KEY = "nativeAgent.config";
+const API_KEY_SECRET = "nativeAgent.apiKey";
+const MAX_UI_TOOL_RESULT = 12000;
+
+const DEFAULT_CONFIG: AgentConfig = {
+  provider: "mock",
+  baseUrl: "https://api.openai.com/v1",
+  model: "gpt-4o-mini",
+};
+
+async function loadConfig(
+  context: vscode.ExtensionContext,
+): Promise<{ config: AgentConfig; apiKey?: string }> {
+  const stored = context.globalState.get<Partial<AgentConfig>>(CONFIG_KEY);
+  const config: AgentConfig = {
+    provider: stored?.provider === "openai" ? "openai" : "mock",
+    baseUrl:
+      typeof stored?.baseUrl === "string" && stored.baseUrl.trim()
+        ? stored.baseUrl.trim()
+        : DEFAULT_CONFIG.baseUrl,
+    model:
+      typeof stored?.model === "string" && stored.model.trim()
+        ? stored.model.trim()
+        : DEFAULT_CONFIG.model,
+  };
+  const apiKey = await context.secrets.get(API_KEY_SECRET);
+  return { config, apiKey };
+}
+
+function toPublicConfig(config: AgentConfig, apiKey: string | undefined): PublicConfig {
+  return { ...config, hasApiKey: Boolean(apiKey) };
+}
+
+class NativeAgentViewProvider implements vscode.WebviewViewProvider {
+  static readonly viewType = "nativeAgent.chat";
+
+  private view?: vscode.WebviewView;
+  private readonly session = new AgentSession({ tools: defaultTools });
+  private readonly pendingApprovals = new Map<string, (approved: boolean) => void>();
+  private abortController?: AbortController;
+  private busy = false;
+  private runSeq = 0;
+
+  constructor(
+    private readonly context: vscode.ExtensionContext,
+    private readonly output: vscode.OutputChannel,
+  ) {}
+
+  resolveWebviewView(webviewView: vscode.WebviewView): void {
+    this.view = webviewView;
+    webviewView.webview.options = {
+      enableScripts: true,
+      localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, "dist")],
+    };
+    webviewView.webview.html = this.getHtml(webviewView.webview);
+    webviewView.webview.onDidReceiveMessage((message: WebviewToExtensionMessage) => {
+      void this.onMessage(message);
+    });
+    webviewView.onDidDispose(() => {
+      if (this.view === webviewView) {
+        this.view = undefined;
+      }
+      this.abortController?.abort();
+      this.rejectAllApprovals();
+    });
+  }
+
+  resetFromCommand(): void {
+    this.resetSession();
+  }
+
+  openSettings(): void {
+    this.post({ type: "open_settings" });
+  }
+
+  private post(message: ExtensionToWebviewMessage): void {
+    this.view?.webview.postMessage(message);
+  }
+
+  private async onMessage(message: WebviewToExtensionMessage): Promise<void> {
+    switch (message.type) {
+      case "init": {
+        const { config, apiKey } = await loadConfig(this.context);
+        this.post({
+          type: "init",
+          config: toPublicConfig(config, apiKey),
+          busy: this.busy,
+        });
+        break;
+      }
+      case "send_prompt": {
+        await this.runPrompt(message.text);
+        break;
+      }
+      case "approval_response": {
+        this.resolveApproval(message.requestId, Boolean(message.approved));
+        break;
+      }
+      case "abort": {
+        this.abortController?.abort();
+        this.rejectAllApprovals();
+        break;
+      }
+      case "new_session": {
+        this.resetSession();
+        break;
+      }
+      case "save_config": {
+        await this.saveConfig(message.config);
+        break;
+      }
+    }
+  }
+
+  private async runPrompt(text: string): Promise<void> {
+    if (this.busy) {
+      return;
+    }
+    const input = String(text ?? "").trim();
+    if (!input) {
+      return;
+    }
+
+    this.busy = true;
+    const runId = ++this.runSeq;
+    this.abortController = new AbortController();
+
+    const onEvent = (event: AgentEvent): void => {
+      if (runId !== this.runSeq) {
+        return;
+      }
+      if (event.type === "tool_result" && event.content.length > MAX_UI_TOOL_RESULT) {
+        this.post({
+          type: "agent_event",
+          event: {
+            ...event,
+            content: `${event.content.slice(0, MAX_UI_TOOL_RESULT)}\n…(结果已截断)`,
+          },
+        });
+        return;
+      }
+      this.post({ type: "agent_event", event });
+    };
+
+    try {
+      const { config, apiKey } = await loadConfig(this.context);
+      const host = new VsCodeAgentHost(
+        (request) => this.requestApproval(request),
+        this.output,
+      );
+      const model = createModelClient(config, apiKey);
+      this.output.appendLine(
+        `[run ${runId}] provider=${config.provider} model=${config.model} prompt=${JSON.stringify(input.slice(0, 120))}`,
+      );
+      await this.session.send(input, {
+        host,
+        model,
+        signal: this.abortController.signal,
+        onEvent,
+      });
+    } catch (error) {
+      if (runId === this.runSeq) {
+        this.post({
+          type: "agent_event",
+          event: {
+            type: "error",
+            message: error instanceof Error ? error.message : String(error),
+          },
+        });
+      }
+    } finally {
+      if (runId === this.runSeq) {
+        this.busy = false;
+        this.abortController = undefined;
+      }
+    }
+  }
+
+  private resetSession(): void {
+    this.runSeq++;
+    this.abortController?.abort();
+    this.abortController = undefined;
+    this.rejectAllApprovals();
+    this.busy = false;
+    this.session.reset();
+    this.post({ type: "session_reset" });
+  }
+
+  private requestApproval(request: ApprovalRequest): Promise<boolean> {
+    if (!this.view) {
+      return Promise.resolve(false);
+    }
+    this.output.appendLine(
+      `[approval] id=${request.id} tool=${request.toolName} summary=${request.summary}`,
+    );
+    return new Promise<boolean>((resolve) => {
+      this.pendingApprovals.set(request.id, resolve);
+      this.post({ type: "approval_request", request });
+    });
+  }
+
+  private resolveApproval(requestId: string, approved: boolean): void {
+    const resolve = this.pendingApprovals.get(requestId);
+    if (!resolve) {
+      return;
+    }
+    this.pendingApprovals.delete(requestId);
+    resolve(approved);
+    this.post({ type: "approval_resolved", requestId, approved });
+  }
+
+  private rejectAllApprovals(): void {
+    if (this.pendingApprovals.size === 0) {
+      return;
+    }
+    const pending = [...this.pendingApprovals.entries()];
+    this.pendingApprovals.clear();
+    for (const [requestId, resolve] of pending) {
+      resolve(false);
+      this.post({ type: "approval_resolved", requestId, approved: false });
+    }
+  }
+
+  private async saveConfig(input: SaveConfigInput): Promise<void> {
+    const provider = input.provider === "openai" ? "openai" : "mock";
+    const config: AgentConfig = {
+      provider,
+      baseUrl: String(input.baseUrl ?? "").trim() || DEFAULT_CONFIG.baseUrl,
+      model: String(input.model ?? "").trim() || DEFAULT_CONFIG.model,
+    };
+    await this.context.globalState.update(CONFIG_KEY, config);
+    if (typeof input.apiKey === "string" && input.apiKey.trim()) {
+      await this.context.secrets.store(API_KEY_SECRET, input.apiKey.trim());
+    }
+    const apiKey = await this.context.secrets.get(API_KEY_SECRET);
+    this.post({ type: "config_saved", config: toPublicConfig(config, apiKey) });
+  }
+
+  private getHtml(webview: vscode.Webview): string {
+    const nonce = crypto.randomBytes(16).toString("hex");
+    const scriptUri = webview.asWebviewUri(
+      vscode.Uri.joinPath(this.context.extensionUri, "dist", "webview.js"),
+    );
+    const styleUri = webview.asWebviewUri(
+      vscode.Uri.joinPath(this.context.extensionUri, "dist", "webview.css"),
+    );
+    const csp = [
+      "default-src 'none'",
+      `img-src ${webview.cspSource} data:`,
+      `style-src ${webview.cspSource} 'unsafe-inline'`,
+      `font-src ${webview.cspSource}`,
+      `script-src 'nonce-${nonce}'`,
+    ].join("; ");
+
+    return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="${csp}" />
+  <link rel="stylesheet" href="${styleUri.toString()}" />
+  <title>Native Agent POC</title>
+</head>
+<body>
+  <div id="root"></div>
+  <script nonce="${nonce}" src="${scriptUri.toString()}"></script>
+</body>
+</html>`;
+  }
+}
+
+export function activate(context: vscode.ExtensionContext): void {
+  const output = vscode.window.createOutputChannel("Native Agent POC");
+  const provider = new NativeAgentViewProvider(context, output);
+
+  context.subscriptions.push(
+    output,
+    vscode.window.registerWebviewViewProvider(NativeAgentViewProvider.viewType, provider, {
+      webviewOptions: { retainContextWhenHidden: true },
+    }),
+    vscode.commands.registerCommand("nativeAgent.newSession", () => {
+      provider.resetFromCommand();
+    }),
+    vscode.commands.registerCommand("nativeAgent.openSettings", async () => {
+      await vscode.commands.executeCommand("nativeAgent.chat.focus").then(undefined, () => undefined);
+      provider.openSettings();
+    }),
+  );
+
+  output.appendLine("Native Agent POC activated.");
+}
+
+export function deactivate(): void {
+  // 资源通过 context.subscriptions 释放
+}

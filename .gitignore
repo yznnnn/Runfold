@@ -1,0 +1,8 @@
+# 本地实验环境（code-server 二进制与运行数据）
+tools/code-server/
+
+# 依赖与构建产物
+node_modules/
+dist/
+out/
+*.vsix

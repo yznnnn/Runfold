@@ -1,0 +1,132 @@
+export type AgentProvider = "mock" | "openai";
+
+export interface AgentConfig {
+  provider: AgentProvider;
+  baseUrl: string;
+  model: string;
+}
+
+export interface PublicConfig extends AgentConfig {
+  hasApiKey: boolean;
+}
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
+export interface ChatMessage {
+  role: "system" | "user" | "assistant" | "tool";
+  content: string;
+  toolCalls?: ToolCall[];
+  toolCallId?: string;
+  toolName?: string;
+}
+
+export interface JsonSchema {
+  type: "object";
+  properties: Record<string, unknown>;
+  required?: string[];
+  additionalProperties?: boolean;
+}
+
+export interface ToolSpec {
+  name: string;
+  description: string;
+  parameters: JsonSchema;
+  requiresApproval?: boolean;
+}
+
+export interface ApprovalRequest {
+  id: string;
+  toolName: string;
+  arguments: Record<string, unknown>;
+  summary: string;
+  preview?: string;
+}
+
+export interface CommandResult {
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  timedOut: boolean;
+}
+
+export interface AgentHost {
+  readonly workspaceRoot: string;
+  readFile(
+    path: string,
+    options?: { startLine?: number; endLine?: number },
+  ): Promise<{ content: string; totalLines: number; truncated: boolean }>;
+  writeFile(path: string, content: string): Promise<{ path: string; bytes: number; created: boolean }>;
+  editFile(path: string, oldText: string, newText: string): Promise<{ path: string; replaced: number }>;
+  runCommand(command: string, options?: { timeoutMs?: number }): Promise<CommandResult>;
+  approve(request: ApprovalRequest): Promise<boolean>;
+  log?(message: string): void;
+}
+
+export type AgentEvent =
+  | { type: "assistant_start"; step: number }
+  | { type: "text_delta"; delta: string }
+  | { type: "tool_start"; call: ToolCall }
+  | { type: "tool_result"; callId: string; name: string; ok: boolean; content: string }
+  | { type: "done"; finishReason: "completed" | "max_steps" }
+  | { type: "aborted" }
+  | { type: "error"; message: string };
+
+export interface ModelRequestOptions {
+  signal?: AbortSignal;
+  onTextDelta?: (delta: string) => void;
+}
+
+export interface ModelResponse {
+  text: string;
+  toolCalls: ToolCall[];
+}
+
+export interface ModelClient {
+  complete(
+    messages: ChatMessage[],
+    tools: ToolSpec[],
+    options: ModelRequestOptions,
+  ): Promise<ModelResponse>;
+}
+
+export interface ToolContext {
+  host: AgentHost;
+  signal?: AbortSignal;
+}
+
+export interface ToolDefinition {
+  spec: ToolSpec;
+  execute(
+    args: Record<string, unknown>,
+    ctx: ToolContext,
+  ): Promise<{ ok: boolean; content: string }>;
+}
+
+export interface SaveConfigInput {
+  provider: AgentProvider;
+  baseUrl: string;
+  model: string;
+  apiKey?: string;
+}
+
+export type WebviewToExtensionMessage =
+  | { type: "init" }
+  | { type: "send_prompt"; text: string }
+  | { type: "approval_response"; requestId: string; approved: boolean }
+  | { type: "abort" }
+  | { type: "new_session" }
+  | { type: "save_config"; config: SaveConfigInput };
+
+export type ExtensionToWebviewMessage =
+  | { type: "init"; config: PublicConfig; busy: boolean }
+  | { type: "agent_event"; event: AgentEvent }
+  | { type: "approval_request"; request: ApprovalRequest }
+  | { type: "approval_resolved"; requestId: string; approved: boolean }
+  | { type: "config_saved"; config: PublicConfig }
+  | { type: "session_reset" }
+  | { type: "open_settings" }
+  | { type: "notice"; level: "info" | "error"; message: string };

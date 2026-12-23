@@ -1,0 +1,283 @@
+import * as vscode from "vscode";
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+import { spawn } from "node:child_process";
+import type { AgentHost, ApprovalRequest, CommandResult } from "../../agent-core/src/types";
+
+const MAX_FILE_BYTES = 512 * 1024;
+const MAX_READ_LINES = 500;
+const MAX_OUTPUT_CHARS = 128 * 1024;
+
+function truncate(text: string, limit: number, suffix: string): string {
+  return text.length > limit ? `${text.slice(0, limit)}${suffix}` : text;
+}
+
+/**
+ * Extension Host 侧的 AgentHost 实现：把 Agent Core 的文件/命令/审批需求
+ * 映射到 VS Code API 与服务器本地进程。
+ */
+export class VsCodeAgentHost implements AgentHost {
+  constructor(
+    private readonly approvalHandler: (request: ApprovalRequest) => Promise<boolean>,
+    private readonly output: vscode.OutputChannel,
+  ) {}
+
+  get workspaceRoot(): string {
+    return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "";
+  }
+
+  log(message: string): void {
+    this.output.appendLine(`[${new Date().toISOString()}] ${message}`);
+  }
+
+  async readFile(
+    filePath: string,
+    options?: { startLine?: number; endLine?: number },
+  ): Promise<{ content: string; totalLines: number; truncated: boolean }> {
+    const absolute = this.resolvePath(filePath);
+    const stat = await fs.stat(absolute);
+    if (stat.isDirectory()) {
+      throw new Error(`不能读取目录：${filePath}`);
+    }
+    if (stat.size > MAX_FILE_BYTES) {
+      throw new Error(
+        `文件过大（${Math.round(stat.size / 1024)} KB），请指定行范围或让用户处理。`,
+      );
+    }
+    const raw = await fs.readFile(absolute, "utf8");
+    if (raw.includes("\u0000")) {
+      throw new Error(`看起来不是文本文件：${filePath}`);
+    }
+    const lines = raw.split(/\r?\n/);
+    const totalLines = lines.length;
+    const start = Math.max(1, Math.floor(options?.startLine ?? 1));
+    const end = Math.min(
+      totalLines,
+      Math.floor(options?.endLine ?? Math.min(totalLines, MAX_READ_LINES)),
+    );
+    if (end < start) {
+      throw new Error(`无效的行范围：${start}-${end}`);
+    }
+    return {
+      content: lines.slice(start - 1, end).join("\n"),
+      totalLines,
+      truncated: end < totalLines,
+    };
+  }
+
+  async writeFile(
+    filePath: string,
+    content: string,
+  ): Promise<{ path: string; bytes: number; created: boolean }> {
+    const root = this.requireRoot();
+    const absolute = this.resolvePath(filePath);
+    if (absolute === root) {
+      throw new Error("路径不能是工作区根目录");
+    }
+
+    let exists = false;
+    try {
+      const stat = await fs.stat(absolute);
+      if (stat.isDirectory()) {
+        throw new Error(`目标路径是目录：${filePath}`);
+      }
+      exists = true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        throw error;
+      }
+    }
+
+    const uri = vscode.Uri.file(absolute);
+    if (exists) {
+      const document = await vscode.workspace.openTextDocument(uri);
+      const edit = new vscode.WorkspaceEdit();
+      const range = new vscode.Range(
+        document.positionAt(0),
+        document.positionAt(document.getText().length),
+      );
+      edit.replace(uri, range, content);
+      const applied = await vscode.workspace.applyEdit(edit);
+      if (!applied) {
+        throw new Error("应用文件编辑失败");
+      }
+      if (document.isDirty) {
+        await document.save();
+      }
+    } else {
+      await fs.mkdir(path.dirname(absolute), { recursive: true });
+      await vscode.workspace.fs.writeFile(uri, Buffer.from(content, "utf8"));
+    }
+
+    return {
+      path: filePath,
+      bytes: Buffer.byteLength(content, "utf8"),
+      created: !exists,
+    };
+  }
+
+  async editFile(
+    filePath: string,
+    oldText: string,
+    newText: string,
+  ): Promise<{ path: string; replaced: number }> {
+    const absolute = this.resolvePath(filePath);
+    try {
+      const stat = await fs.stat(absolute);
+      if (stat.isDirectory()) {
+        throw new Error(`目标路径是目录：${filePath}`);
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        throw new Error(`文件不存在：${filePath}`);
+      }
+      throw error;
+    }
+    if (oldText.length === 0) {
+      throw new Error("oldText 不能为空");
+    }
+
+    const uri = vscode.Uri.file(absolute);
+    const document = await vscode.workspace.openTextDocument(uri);
+    const content = document.getText();
+
+    // 严格检查唯一匹配（步进 +1 以识别重叠匹配）
+    const matches: number[] = [];
+    let from = 0;
+    while (true) {
+      const index = content.indexOf(oldText, from);
+      if (index < 0) {
+        break;
+      }
+      matches.push(index);
+      if (matches.length > 1) {
+        break;
+      }
+      from = index + 1;
+    }
+
+    if (matches.length === 0) {
+      throw new Error(`oldText 未在 ${filePath} 中找到，未做任何修改`);
+    }
+    if (matches.length > 1) {
+      throw new Error(`oldText 在 ${filePath} 中匹配到多处，请提供更多上下文使其唯一匹配`);
+    }
+
+    const startIndex = matches[0]!;
+    const range = new vscode.Range(
+      document.positionAt(startIndex),
+      document.positionAt(startIndex + oldText.length),
+    );
+    const edit = new vscode.WorkspaceEdit();
+    edit.replace(uri, range, newText);
+    const applied = await vscode.workspace.applyEdit(edit);
+    if (!applied) {
+      throw new Error("应用文件编辑失败");
+    }
+    if (document.isDirty) {
+      await document.save();
+    }
+
+    return { path: filePath, replaced: 1 };
+  }
+
+  runCommand(command: string, options?: { timeoutMs?: number }): Promise<CommandResult> {
+    const root = this.requireRoot();
+    const timeoutMs = Math.min(Math.max(1000, Math.floor(options?.timeoutMs ?? 60000)), 300000);
+
+    return new Promise<CommandResult>((resolve) => {
+      const isWindows = process.platform === "win32";
+      const child = isWindows
+        ? spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", command], {
+            cwd: root,
+            env: process.env,
+            windowsHide: true,
+          })
+        : spawn("/bin/bash", ["-lc", command], { cwd: root, env: process.env });
+
+      let stdout = "";
+      let stderr = "";
+      let timedOut = false;
+      let settled = false;
+      let timer: NodeJS.Timeout | undefined;
+
+      const append = (current: string, chunk: Buffer): string => {
+        if (current.length >= MAX_OUTPUT_CHARS) {
+          return current;
+        }
+        return truncate(
+          current + chunk.toString("utf8"),
+          MAX_OUTPUT_CHARS,
+          "\n…(输出已截断)",
+        );
+      };
+
+      const finish = (exitCode: number | null) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        if (timer) {
+          clearTimeout(timer);
+        }
+        resolve({ exitCode, stdout, stderr, timedOut });
+      };
+
+      child.stdout.on("data", (chunk: Buffer) => {
+        stdout = append(stdout, chunk);
+      });
+      child.stderr.on("data", (chunk: Buffer) => {
+        stderr = append(stderr, chunk);
+      });
+      child.on("error", (error) => {
+        stderr = `${stderr}${String(error)}`;
+        finish(null);
+      });
+      child.on("close", (code) => finish(code));
+
+      timer = setTimeout(() => {
+        timedOut = true;
+        if (isWindows && child.pid) {
+          try {
+            spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], {
+              windowsHide: true,
+            });
+          } catch {
+            child.kill();
+          }
+        } else {
+          child.kill("SIGKILL");
+        }
+      }, timeoutMs);
+    });
+  }
+
+  approve(request: ApprovalRequest): Promise<boolean> {
+    return this.approvalHandler(request);
+  }
+
+  private requireRoot(): string {
+    const root = this.workspaceRoot;
+    if (!root) {
+      throw new Error("当前没有打开工作区文件夹，无法执行文件或命令工具。");
+    }
+    return path.resolve(root);
+  }
+
+  private resolvePath(relativePath: string): string {
+    const root = this.requireRoot();
+    const raw = String(relativePath ?? "").trim();
+    if (!raw) {
+      throw new Error("path 不能为空");
+    }
+    if (path.isAbsolute(raw)) {
+      throw new Error("请使用相对于工作区根目录的路径");
+    }
+    const absolute = path.resolve(root, raw);
+    const rootWithSeparator = root.endsWith(path.sep) ? root : `${root}${path.sep}`;
+    if (absolute !== root && !absolute.startsWith(rootWithSeparator)) {
+      throw new Error(`路径超出工作区：${relativePath}`);
+    }
+    return absolute;
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "name": "native-agent-poc",
+  "displayName": "Native Agent POC",
+  "description": "code-server 内嵌原生 Agent 的 POC（扩展 + Webview + 自研 Agent Core）",
+  "publisher": "poc",
+  "version": "0.0.1",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.150.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "nativeAgent",
+          "title": "Native Agent",
+          "icon": "assets/agent.svg"
+        }
+      ]
+    },
+    "views": {
+      "nativeAgent": [
+        {
+          "id": "nativeAgent.chat",
+          "name": "Agent",
+          "type": "webview",
+          "contextualTitle": "Native Agent POC"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "nativeAgent.newSession",
+        "title": "Native Agent: 新建会话"
+      },
+      {
+        "command": "nativeAgent.openSettings",
+        "title": "Native Agent: 打开设置"
+      }
+    ]
+  }
+}
