@@ -7,6 +7,7 @@ export interface AgentConfig {
   baseUrl: string;
   model: string;
   searchProvider: SearchProviderId;
+  disableCopilotChat: boolean;
 }
 
 export interface PublicConfig extends AgentConfig {
@@ -154,6 +155,7 @@ export interface SaveConfigInput {
   apiKey?: string;
   searchProvider?: SearchProviderId;
   searchApiKey?: string;
+  disableCopilotChat?: boolean;
 }
 
 export type WebviewToExtensionMessage =
@@ -172,5 +174,4 @@ export type ExtensionToWebviewMessage =
   | { type: "approval_resolved"; requestId: string; approved: boolean }
   | { type: "config_saved"; config: PublicConfig }
   | { type: "session_reset" }
-  | { type: "open_settings" }
   | { type: "notice"; level: "info" | "error"; message: string };

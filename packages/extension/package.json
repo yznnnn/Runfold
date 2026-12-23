@@ -12,11 +12,21 @@
     "Other"
   ],
   "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "contributes": {
     "viewsContainers": {
       "activitybar": [
         {
           "id": "nativeAgent",
+          "title": "设置",
+          "icon": "assets/agent.svg"
+        }
+      ],
+      "secondarySidebar": [
+        {
+          "id": "nativeAgentChat",
           "title": "对话",
           "icon": "assets/agent.svg"
         }
@@ -24,6 +34,14 @@
     },
     "views": {
       "nativeAgent": [
+        {
+          "id": "nativeAgent.settings",
+          "name": "模型设置",
+          "type": "webview",
+          "contextualTitle": "设置"
+        }
+      ],
+      "nativeAgentChat": [
         {
           "id": "nativeAgent.chat",
           "name": "对话",

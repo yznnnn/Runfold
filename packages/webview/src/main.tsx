@@ -4,5 +4,6 @@ import "./styles.css";
 
 const container = document.getElementById("root");
 if (container) {
-  createRoot(container).render(<App />);
+  const mode = container.dataset.view === "settings" ? "settings" : "chat";
+  createRoot(container).render(<App mode={mode} />);
 }

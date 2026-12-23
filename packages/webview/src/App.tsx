@@ -486,6 +486,7 @@ interface DraftConfig {
   apiKey: string;
   searchProvider: SearchProviderId;
   searchApiKey: string;
+  disableCopilotChat: boolean;
 }
 
 function SettingsPanel({
@@ -493,13 +494,11 @@ function SettingsPanel({
   config,
   onChange,
   onSave,
-  onCancel,
 }: {
   draft: DraftConfig;
   config: PublicConfig | null;
   onChange: (patch: Partial<DraftConfig>) => void;
   onSave: () => void;
-  onCancel: () => void;
 }) {
   return (
     <div className="settings-panel">
@@ -568,18 +567,24 @@ function SettingsPanel({
           />
         </label>
       )}
+      <label className="checkbox-field">
+        <input
+          type="checkbox"
+          checked={draft.disableCopilotChat}
+          onChange={(event) => onChange({ disableCopilotChat: event.target.checked })}
+        />
+        <span>禁用 GitHub Copilot Chat（右侧仅保留 Native Agent 对话）</span>
+      </label>
       <div className="settings-hint">
         Mock 模式无需 API Key，可离线验证完整 Agent 链路。OpenAI 兼容模式支持任何提供
         /chat/completions 的服务（如 OpenAI、DeepSeek、本地模型网关）。
         联网搜索通过 DeepSeek Search / Fetch API 获取实时信息，搜索词与抓取的网页地址会发送给该服务；
         未单独配置搜索 API Key 时复用上方模型 API Key。
+        勾选“禁用 GitHub Copilot Chat”会关闭 VS Code 内置 AI 功能（chat.disableAIFeatures）。
       </div>
       <div className="settings-actions">
         <button className="btn primary" onClick={onSave}>
           保存
-        </button>
-        <button className="btn secondary" onClick={onCancel}>
-          取消
         </button>
       </div>
     </div>
@@ -750,10 +755,11 @@ function CameraCapture({
   );
 }
 
-export function App() {
+type ViewKind = "chat" | "settings";
+
+export function App({ mode }: { mode: ViewKind }) {
   const [state, dispatch] = useReducer(reducer, undefined, loadPersistedState);
   const [config, setConfig] = useState<PublicConfig | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [draft, setDraft] = useState<DraftConfig>({
     provider: "mock",
@@ -762,6 +768,7 @@ export function App() {
     apiKey: "",
     searchProvider: "deepseek",
     searchApiKey: "",
+    disableCopilotChat: true,
   });
   const [notice, setNotice] = useState<{ level: "info" | "error"; message: string } | null>(
     null,
@@ -799,7 +806,6 @@ export function App() {
         case "config_saved": {
           setConfig(message.config);
           setDraft((current) => ({ ...current, apiKey: "", searchApiKey: "" }));
-          setSettingsOpen(false);
           setNotice({ level: "info", message: "设置已保存" });
           break;
         }
@@ -807,12 +813,7 @@ export function App() {
           dispatch({ type: "local_reset" });
           setAttachments([]);
           setNotice(null);
-          setSettingsOpen(false);
           setCameraOpen(false);
-          break;
-        }
-        case "open_settings": {
-          setSettingsOpen(true);
           break;
         }
         case "notice": {
@@ -828,8 +829,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    vscode.setState({ seq: state.seq, messages: state.messages });
-  }, [state.seq, state.messages]);
+    if (mode === "chat") {
+      vscode.setState({ seq: state.seq, messages: state.messages });
+    }
+  }, [mode, state.seq, state.messages]);
 
   useEffect(() => {
     const element = listRef.current;
@@ -839,7 +842,7 @@ export function App() {
   }, [state.messages, state.pendingApprovals]);
 
   useEffect(() => {
-    if (!settingsOpen) {
+    if (mode !== "settings") {
       return;
     }
     const base = config ?? {
@@ -849,6 +852,7 @@ export function App() {
       hasApiKey: false,
       searchProvider: "deepseek" as SearchProviderId,
       hasSearchApiKey: false,
+      disableCopilotChat: true,
     };
     setDraft({
       provider: base.provider,
@@ -857,8 +861,9 @@ export function App() {
       apiKey: "",
       searchProvider: base.searchProvider,
       searchApiKey: "",
+      disableCopilotChat: base.disableCopilotChat,
     });
-  }, [settingsOpen, config]);
+  }, [mode, config]);
 
   const saveSettings = () => {
     vscode.postMessage({
@@ -870,6 +875,7 @@ export function App() {
         apiKey: draft.apiKey.trim() || undefined,
         searchProvider: draft.searchProvider,
         searchApiKey: draft.searchApiKey.trim() || undefined,
+        disableCopilotChat: draft.disableCopilotChat,
       },
     });
   };
@@ -944,13 +950,12 @@ export function App() {
         </div>
       )}
 
-      {settingsOpen ? (
+      {mode === "settings" ? (
         <SettingsPanel
           draft={draft}
           config={config}
           onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))}
           onSave={saveSettings}
-          onCancel={() => setSettingsOpen(false)}
         />
       ) : (
         <>
@@ -965,7 +970,7 @@ export function App() {
                 <p>
                   开启联网搜索后可使用 web_search、web_fetch 获取实时信息，回答会附带来源链接。
                 </p>
-                <p>点击右上角“设置”可切换为 OpenAI 兼容模型并配置联网搜索。</p>
+                <p>在左侧“设置”中可切换为 OpenAI 兼容模型并配置联网搜索。</p>
               </div>
             )}
             {state.messages.map((message, index) => (
@@ -1152,7 +1157,7 @@ export function App() {
         </>
       )}
 
-      {cameraOpen && (
+      {mode === "chat" && cameraOpen && (
         <CameraCapture onCapture={handleCameraCapture} onClose={() => setCameraOpen(false)} />
       )}
     </div>

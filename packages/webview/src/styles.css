@@ -608,6 +608,24 @@ body {
   line-height: 1.5;
 }
 
+.checkbox-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.checkbox-field input[type="checkbox"] {
+  margin: 0;
+  accent-color: var(--vscode-button-background, #0e639c);
+}
+
+.checkbox-field span {
+  opacity: 0.85;
+}
+
 .settings-actions {
   display: flex;
   gap: 6px;

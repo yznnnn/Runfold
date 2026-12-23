@@ -25,6 +25,9 @@ const MAX_UI_TOOL_RESULT = 12000;
 const MAX_IMAGES_PER_MESSAGE = 4;
 const MAX_IMAGE_DATA_URL_LENGTH = 8 * 1024 * 1024;
 const IMAGE_DATA_URL_PATTERN = /^data:image\/[a-z0-9.+-]+;base64,/i;
+const CHAT_VIEW_TYPE = "nativeAgent.chat";
+const SETTINGS_VIEW_TYPE = "nativeAgent.settings";
+type ViewKind = "chat" | "settings";
 
 function normalizeImages(raw: unknown): ImageAttachment[] {
   if (!Array.isArray(raw)) {
@@ -55,7 +58,10 @@ const DEFAULT_CONFIG: AgentConfig = {
   baseUrl: "https://api.openai.com/v1",
   model: "gpt-4o-mini",
   searchProvider: "deepseek",
+  disableCopilotChat: true,
 };
+
+const DISABLE_AI_FEATURES_SETTING = "chat.disableAIFeatures";
 
 async function loadConfig(
   context: vscode.ExtensionContext,
@@ -72,6 +78,7 @@ async function loadConfig(
         ? stored.model.trim()
         : DEFAULT_CONFIG.model,
     searchProvider: stored?.searchProvider === "off" ? "off" : "deepseek",
+    disableCopilotChat: stored?.disableCopilotChat !== false,
   };
   const apiKey = await context.secrets.get(API_KEY_SECRET);
   const searchApiKey = await context.secrets.get(SEARCH_API_KEY_SECRET);
@@ -90,10 +97,8 @@ function modelDisplayName(config: AgentConfig): string {
   return config.provider === "mock" ? "Mock 模型" : config.model || "(未设置模型)";
 }
 
-class NativeAgentViewProvider implements vscode.WebviewViewProvider {
-  static readonly viewType = "nativeAgent.chat";
-
-  private view?: vscode.WebviewView;
+class NativeAgentController {
+  private readonly views = new Map<ViewKind, vscode.WebviewView>();
   private readonly session = new AgentSession({ tools: defaultTools });
   private readonly pendingApprovals = new Map<string, (approved: boolean) => void>();
   private abortController?: AbortController;
@@ -105,22 +110,24 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
     private readonly output: vscode.OutputChannel,
   ) {}
 
-  resolveWebviewView(webviewView: vscode.WebviewView): void {
-    this.view = webviewView;
+  resolveView(kind: ViewKind, webviewView: vscode.WebviewView): void {
+    this.views.set(kind, webviewView);
     webviewView.webview.options = {
       enableScripts: true,
       localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, "dist")],
     };
-    webviewView.webview.html = this.getHtml(webviewView.webview);
+    webviewView.webview.html = this.getHtml(webviewView.webview, kind);
     webviewView.webview.onDidReceiveMessage((message: WebviewToExtensionMessage) => {
-      void this.onMessage(message);
+      void this.onMessage(kind, message);
     });
     webviewView.onDidDispose(() => {
-      if (this.view === webviewView) {
-        this.view = undefined;
+      if (this.views.get(kind) === webviewView) {
+        this.views.delete(kind);
       }
-      this.abortController?.abort();
-      this.rejectAllApprovals();
+      if (kind === "chat") {
+        this.abortController?.abort();
+        this.rejectAllApprovals();
+      }
     });
   }
 
@@ -128,19 +135,39 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
     this.resetSession();
   }
 
-  openSettings(): void {
-    this.post({ type: "open_settings" });
+  async applyCopilotChatSettingOnStartup(): Promise<void> {
+    const { config } = await loadConfig(this.context);
+    await this.applyCopilotChatSetting(config.disableCopilotChat);
   }
 
-  private post(message: ExtensionToWebviewMessage): void {
-    this.view?.webview.postMessage(message);
+  private async applyCopilotChatSetting(disabled: boolean): Promise<void> {
+    const configuration = vscode.workspace.getConfiguration();
+    if (configuration.inspect<boolean>(DISABLE_AI_FEATURES_SETTING)?.globalValue === disabled) {
+      return;
+    }
+    try {
+      await configuration.update(
+        DISABLE_AI_FEATURES_SETTING,
+        disabled,
+        vscode.ConfigurationTarget.Global,
+      );
+      this.output.appendLine(`[config] ${DISABLE_AI_FEATURES_SETTING}=${disabled}`);
+    } catch (error) {
+      this.output.appendLine(
+        `[config] 更新 ${DISABLE_AI_FEATURES_SETTING} 失败：${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
-  private async onMessage(message: WebviewToExtensionMessage): Promise<void> {
+  private post(kind: ViewKind, message: ExtensionToWebviewMessage): void {
+    this.views.get(kind)?.webview.postMessage(message);
+  }
+
+  private async onMessage(kind: ViewKind, message: WebviewToExtensionMessage): Promise<void> {
     switch (message.type) {
       case "init": {
         const { config, apiKey, searchApiKey } = await loadConfig(this.context);
-        this.post({
+        this.post(kind, {
           type: "init",
           config: toPublicConfig(config, apiKey, searchApiKey),
           busy: this.busy,
@@ -213,7 +240,7 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
         };
       }
       if (outputEvent.type === "tool_result" && outputEvent.content.length > MAX_UI_TOOL_RESULT) {
-        this.post({
+        this.post("chat", {
           type: "agent_event",
           event: {
             ...outputEvent,
@@ -222,7 +249,7 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
         });
         return;
       }
-      this.post({ type: "agent_event", event: outputEvent });
+      this.post("chat", { type: "agent_event", event: outputEvent });
     };
 
     try {
@@ -255,7 +282,7 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
     } catch (error) {
       if (runId === this.runSeq) {
         const finishedAt = Date.now();
-        this.post({
+        this.post("chat", {
           type: "agent_event",
           event: {
             type: "error",
@@ -283,11 +310,11 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
     this.rejectAllApprovals();
     this.busy = false;
     this.session.reset();
-    this.post({ type: "session_reset" });
+    this.post("chat", { type: "session_reset" });
   }
 
   private requestApproval(request: ApprovalRequest): Promise<boolean> {
-    if (!this.view) {
+    if (!this.views.has("chat")) {
       return Promise.resolve(false);
     }
     this.output.appendLine(
@@ -295,7 +322,7 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
     );
     return new Promise<boolean>((resolve) => {
       this.pendingApprovals.set(request.id, resolve);
-      this.post({ type: "approval_request", request });
+      this.post("chat", { type: "approval_request", request });
     });
   }
 
@@ -306,7 +333,7 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
     }
     this.pendingApprovals.delete(requestId);
     resolve(approved);
-    this.post({ type: "approval_resolved", requestId, approved });
+    this.post("chat", { type: "approval_resolved", requestId, approved });
   }
 
   private rejectAllApprovals(): void {
@@ -317,7 +344,7 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
     this.pendingApprovals.clear();
     for (const [requestId, resolve] of pending) {
       resolve(false);
-      this.post({ type: "approval_resolved", requestId, approved: false });
+      this.post("chat", { type: "approval_resolved", requestId, approved: false });
     }
   }
 
@@ -330,8 +357,10 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
       baseUrl: String(input.baseUrl ?? "").trim() || DEFAULT_CONFIG.baseUrl,
       model: String(input.model ?? "").trim() || DEFAULT_CONFIG.model,
       searchProvider,
+      disableCopilotChat: input.disableCopilotChat !== false,
     };
     await this.context.globalState.update(CONFIG_KEY, config);
+    await this.applyCopilotChatSetting(config.disableCopilotChat);
     if (typeof input.apiKey === "string" && input.apiKey.trim()) {
       await this.context.secrets.store(API_KEY_SECRET, input.apiKey.trim());
     }
@@ -340,13 +369,13 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
     }
     const apiKey = await this.context.secrets.get(API_KEY_SECRET);
     const searchApiKey = await this.context.secrets.get(SEARCH_API_KEY_SECRET);
-    this.post({
+    this.post("settings", {
       type: "config_saved",
       config: toPublicConfig(config, apiKey, searchApiKey),
     });
   }
 
-  private getHtml(webview: vscode.Webview): string {
+  private getHtml(webview: vscode.Webview, kind: ViewKind): string {
     const nonce = crypto.randomBytes(16).toString("hex");
     const scriptUri = webview.asWebviewUri(
       vscode.Uri.joinPath(this.context.extensionUri, "dist", "webview.js"),
@@ -372,28 +401,53 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
   <title>Native Agent POC</title>
 </head>
 <body>
-  <div id="root"></div>
+  <div id="root" data-view="${kind}"></div>
   <script nonce="${nonce}" src="${scriptUri.toString()}"></script>
 </body>
 </html>`;
   }
 }
 
+class NativeAgentViewProvider implements vscode.WebviewViewProvider {
+  constructor(
+    private readonly controller: NativeAgentController,
+    private readonly kind: ViewKind,
+  ) {}
+
+  resolveWebviewView(webviewView: vscode.WebviewView): void {
+    this.controller.resolveView(this.kind, webviewView);
+  }
+}
+
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel("Native Agent POC");
-  const provider = new NativeAgentViewProvider(context, output);
+  const controller = new NativeAgentController(context, output);
+  const webviewOptions = { webviewOptions: { retainContextWhenHidden: true } };
+  void controller.applyCopilotChatSettingOnStartup().catch((error) => {
+    output.appendLine(
+      `[config] 初始化 Copilot Chat 设置失败：${error instanceof Error ? error.message : String(error)}`,
+    );
+  });
 
   context.subscriptions.push(
     output,
-    vscode.window.registerWebviewViewProvider(NativeAgentViewProvider.viewType, provider, {
-      webviewOptions: { retainContextWhenHidden: true },
-    }),
+    vscode.window.registerWebviewViewProvider(
+      CHAT_VIEW_TYPE,
+      new NativeAgentViewProvider(controller, "chat"),
+      webviewOptions,
+    ),
+    vscode.window.registerWebviewViewProvider(
+      SETTINGS_VIEW_TYPE,
+      new NativeAgentViewProvider(controller, "settings"),
+      webviewOptions,
+    ),
     vscode.commands.registerCommand("nativeAgent.newSession", () => {
-      provider.resetFromCommand();
+      controller.resetFromCommand();
     }),
     vscode.commands.registerCommand("nativeAgent.openSettings", async () => {
-      await vscode.commands.executeCommand("nativeAgent.chat.focus").then(undefined, () => undefined);
-      provider.openSettings();
+      await vscode.commands
+        .executeCommand("nativeAgent.settings.focus")
+        .then(undefined, () => undefined);
     }),
   );
 
