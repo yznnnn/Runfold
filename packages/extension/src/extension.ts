@@ -75,6 +75,10 @@ function toPublicConfig(config: AgentConfig, apiKey: string | undefined): Public
   return { ...config, hasApiKey: Boolean(apiKey) };
 }
 
+function modelDisplayName(config: AgentConfig): string {
+  return config.provider === "mock" ? "Mock 模型" : config.model || "(未设置模型)";
+}
+
 class NativeAgentViewProvider implements vscode.WebviewViewProvider {
   static readonly viewType = "nativeAgent.chat";
 
@@ -92,6 +96,11 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
 
   resolveWebviewView(webviewView: vscode.WebviewView): void {
     this.view = webviewView;
+    void loadConfig(this.context).then(({ config }) => {
+      if (this.view === webviewView) {
+        webviewView.title = modelDisplayName(config);
+      }
+    });
     webviewView.webview.options = {
       enableScripts: true,
       localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, "dist")],
@@ -125,6 +134,7 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
     switch (message.type) {
       case "init": {
         const { config, apiKey } = await loadConfig(this.context);
+        this.updateViewTitle(config);
         this.post({
           type: "init",
           config: toPublicConfig(config, apiKey),
@@ -168,26 +178,44 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
     this.busy = true;
     const runId = ++this.runSeq;
     this.abortController = new AbortController();
+    const startedAt = Date.now();
+    let modelLabel = "";
 
     const onEvent = (event: AgentEvent): void => {
       if (runId !== this.runSeq) {
         return;
       }
-      if (event.type === "tool_result" && event.content.length > MAX_UI_TOOL_RESULT) {
+      let outputEvent = event;
+      if (
+        (event.type === "done" || event.type === "aborted" || event.type === "error") &&
+        event.meta === undefined
+      ) {
+        const finishedAt = Date.now();
+        outputEvent = {
+          ...event,
+          meta: {
+            model: modelLabel || "未知模型",
+            elapsedMs: finishedAt - startedAt,
+            timestamp: finishedAt,
+          },
+        };
+      }
+      if (outputEvent.type === "tool_result" && outputEvent.content.length > MAX_UI_TOOL_RESULT) {
         this.post({
           type: "agent_event",
           event: {
-            ...event,
-            content: `${event.content.slice(0, MAX_UI_TOOL_RESULT)}\n…(结果已截断)`,
+            ...outputEvent,
+            content: `${outputEvent.content.slice(0, MAX_UI_TOOL_RESULT)}\n…(结果已截断)`,
           },
         });
         return;
       }
-      this.post({ type: "agent_event", event });
+      this.post({ type: "agent_event", event: outputEvent });
     };
 
     try {
       const { config, apiKey } = await loadConfig(this.context);
+      modelLabel = modelDisplayName(config);
       const host = new VsCodeAgentHost(
         (request) => this.requestApproval(request),
         this.output,
@@ -208,11 +236,17 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
       );
     } catch (error) {
       if (runId === this.runSeq) {
+        const finishedAt = Date.now();
         this.post({
           type: "agent_event",
           event: {
             type: "error",
             message: error instanceof Error ? error.message : String(error),
+            meta: {
+              model: modelLabel || "未知模型",
+              elapsedMs: finishedAt - startedAt,
+              timestamp: finishedAt,
+            },
           },
         });
       }
@@ -281,7 +315,14 @@ class NativeAgentViewProvider implements vscode.WebviewViewProvider {
       await this.context.secrets.store(API_KEY_SECRET, input.apiKey.trim());
     }
     const apiKey = await this.context.secrets.get(API_KEY_SECRET);
+    this.updateViewTitle(config);
     this.post({ type: "config_saved", config: toPublicConfig(config, apiKey) });
+  }
+
+  private updateViewTitle(config: AgentConfig): void {
+    if (this.view) {
+      this.view.title = modelDisplayName(config);
+    }
   }
 
   private getHtml(webview: vscode.Webview): string {

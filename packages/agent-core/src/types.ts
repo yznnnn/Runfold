@@ -73,14 +73,21 @@ export interface AgentHost {
   log?(message: string): void;
 }
 
+export interface TurnMeta {
+  model: string;
+  elapsedMs: number;
+  /** 本轮结束时的毫秒级 Unix 时间戳 */
+  timestamp?: number;
+}
+
 export type AgentEvent =
   | { type: "assistant_start"; step: number }
   | { type: "text_delta"; delta: string }
   | { type: "tool_start"; call: ToolCall }
   | { type: "tool_result"; callId: string; name: string; ok: boolean; content: string }
-  | { type: "done"; finishReason: "completed" | "max_steps" }
-  | { type: "aborted" }
-  | { type: "error"; message: string };
+  | { type: "done"; finishReason: "completed" | "max_steps"; meta?: TurnMeta }
+  | { type: "aborted"; meta?: TurnMeta }
+  | { type: "error"; message: string; meta?: TurnMeta };
 
 export interface ModelRequestOptions {
   signal?: AbortSignal;

@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from "react";
+import { Fragment, useEffect, useReducer, useRef, useState } from "react";
 import { vscode } from "./vscodeApi";
 import type {
   AgentEvent,
@@ -7,6 +7,7 @@ import type {
   ExtensionToWebviewMessage,
   ImageAttachment,
   PublicConfig,
+  TurnMeta,
 } from "../../agent-core/src/types";
 
 const MAX_ATTACHMENTS = 4;
@@ -40,6 +41,7 @@ interface UiUserMessage {
   role: "user";
   content: string;
   images?: ImageAttachment[];
+  timestamp?: number;
 }
 
 interface UiAssistantMessage {
@@ -49,6 +51,7 @@ interface UiAssistantMessage {
   toolCalls: UiToolCall[];
   streaming: boolean;
   error?: string;
+  meta?: TurnMeta;
 }
 
 type UiMessage = UiUserMessage | UiAssistantMessage;
@@ -62,7 +65,7 @@ interface UiState {
 }
 
 type Action =
-  | { type: "local_submit"; text: string; images?: ImageAttachment[] }
+  | { type: "local_submit"; text: string; images?: ImageAttachment[]; timestamp: number }
   | { type: "local_reset" }
   | { type: "sync_busy"; busy: boolean }
   | { type: "agent_event"; event: AgentEvent }
@@ -193,6 +196,7 @@ function applyAgentEvent(state: UiState, event: AgentEvent): UiState {
         next = updateAssistant(next, state.activeAssistantId, (message) => ({
           ...message,
           streaming: false,
+          ...(event.meta ? { meta: event.meta } : {}),
         }));
       }
       return { ...next, activeAssistantId: null, busy: false, pendingApprovals: [] };
@@ -205,6 +209,7 @@ function applyAgentEvent(state: UiState, event: AgentEvent): UiState {
           streaming: false,
           content:
             message.content || (message.toolCalls.length > 0 ? "" : "（已停止）"),
+          ...(event.meta ? { meta: event.meta } : {}),
         }));
       }
       return { ...next, activeAssistantId: null, busy: false, pendingApprovals: [] };
@@ -216,6 +221,7 @@ function applyAgentEvent(state: UiState, event: AgentEvent): UiState {
           ...message,
           streaming: false,
           error: event.message,
+          ...(event.meta ? { meta: event.meta } : {}),
         }));
       } else {
         const seq = state.seq + 1;
@@ -231,6 +237,7 @@ function applyAgentEvent(state: UiState, event: AgentEvent): UiState {
               toolCalls: [],
               streaming: false,
               error: event.message,
+              ...(event.meta ? { meta: event.meta } : {}),
             },
           ],
         };
@@ -255,6 +262,7 @@ function reducer(state: UiState, action: Action): UiState {
             id: `u-${seq}`,
             role: "user",
             content: action.text,
+            timestamp: action.timestamp,
             ...(action.images && action.images.length > 0 ? { images: action.images } : {}),
           },
         ],
@@ -295,6 +303,28 @@ const TOOL_STATUS_TEXT: Record<UiToolCall["status"], string> = {
   done: "完成",
   error: "失败",
 };
+
+function formatDuration(ms: number): string {
+  if (ms < 1000) {
+    return `${Math.max(0, Math.round(ms))} ms`;
+  }
+  if (ms < 60000) {
+    return `${(ms / 1000).toFixed(1)} s`;
+  }
+  const minutes = Math.floor(ms / 60000);
+  const seconds = Math.round((ms % 60000) / 1000);
+  return `${minutes} 分 ${seconds} 秒`;
+}
+
+function formatTimestamp(ms: number): string {
+  const date = new Date(ms);
+  const pad = (value: number, length = 2): string => String(value).padStart(length, "0");
+  return (
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
+    `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.` +
+    `${pad(date.getMilliseconds(), 3)}`
+  );
+}
 
 function truncateText(text: string, limit: number): string {
   return text.length > limit ? `${text.slice(0, limit)}\n...(已截断)` : text;
@@ -339,6 +369,9 @@ function MessageView({ message }: { message: UiMessage }) {
           )}
           {message.content}
         </div>
+        {message.timestamp !== undefined && (
+          <div className="user-message-time">{formatTimestamp(message.timestamp)}</div>
+        )}
       </div>
     );
   }
@@ -362,6 +395,18 @@ function MessageView({ message }: { message: UiMessage }) {
         </div>
       )}
       {message.error && <div className="error-box">{message.error}</div>}
+      {message.meta && (
+        <div className="message-meta">
+          <span className="message-meta-left">
+            <span>{message.meta.model}</span>
+            <span>·</span>
+            <span>耗时 {formatDuration(message.meta.elapsedMs)}</span>
+          </span>
+          {message.meta.timestamp !== undefined && (
+            <span className="message-meta-time">{formatTimestamp(message.meta.timestamp)}</span>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -634,7 +679,7 @@ export function App() {
       return;
     }
     const images = attachments.length > 0 ? attachments : undefined;
-    dispatch({ type: "local_submit", text, images });
+    dispatch({ type: "local_submit", text, images, timestamp: Date.now() });
     vscode.postMessage({ type: "send_prompt", text, images });
     setInput("");
     setAttachments([]);
@@ -702,8 +747,17 @@ export function App() {
                 <p>点击右上角“设置”可切换为 OpenAI 兼容模型。</p>
               </div>
             )}
-            {state.messages.map((message) => (
-              <MessageView key={message.id} message={message} />
+            {state.messages.map((message, index) => (
+              <Fragment key={message.id}>
+                {message.role === "user" && index > 0 && (
+                  <div className="turn-divider" aria-hidden="true">
+                    <span className="turn-divider-line" />
+                    <span className="turn-divider-dot" />
+                    <span className="turn-divider-line" />
+                  </div>
+                )}
+                <MessageView message={message} />
+              </Fragment>
             ))}
           </div>
 
@@ -727,11 +781,23 @@ export function App() {
                     <button
                       className="attachment-remove"
                       title="移除图片"
+                      aria-label="移除图片"
                       onClick={() =>
                         setAttachments((current) => current.filter((_, i) => i !== index))
                       }
                     >
-                      ×
+                      <svg
+                        viewBox="0 0 24 24"
+                        width="10"
+                        height="10"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="3"
+                        strokeLinecap="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M6 6l12 12M18 6L6 18" />
+                      </svg>
                     </button>
                   </div>
                 ))}
@@ -761,18 +827,33 @@ export function App() {
                   submit();
                 }
               }}
-              placeholder="描述任务，可粘贴或拖入图片，Enter 发送，Shift+Enter 换行"
-              rows={3}
+              placeholder="描述任务，可粘贴或拖入图片"
+              rows={2}
             />
             <div className="composer-actions">
               <div className="composer-left">
                 <button
-                  className="btn secondary"
+                  className="icon-button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={state.busy || attachments.length >= MAX_ATTACHMENTS}
                   title="添加图片（也支持粘贴或拖拽）"
+                  aria-label="添加图片"
                 >
-                  添加图片
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="16"
+                    height="16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect x="3" y="3" width="18" height="18" rx="3" />
+                    <circle cx="8.5" cy="8.5" r="1.5" />
+                    <path d="M21 15l-5-5L5 21" />
+                  </svg>
                 </button>
                 <input
                   ref={fileInputRef}
@@ -790,18 +871,37 @@ export function App() {
               <div className="composer-right">
                 {state.busy && (
                   <button
-                    className="btn secondary"
+                    className="icon-button"
                     onClick={() => vscode.postMessage({ type: "abort" })}
+                    title="停止"
+                    aria-label="停止"
                   >
-                    停止
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+                      <rect x="6" y="6" width="12" height="12" rx="2" />
+                    </svg>
                   </button>
                 )}
                 <button
-                  className="btn primary"
+                  className="icon-button primary"
                   onClick={submit}
                   disabled={state.busy || (input.trim().length === 0 && attachments.length === 0)}
+                  title="发送（Enter）"
+                  aria-label="发送"
                 >
-                  发送
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="16"
+                    height="16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 19V5" />
+                    <path d="M5 12l7-7 7 7" />
+                  </svg>
                 </button>
               </div>
             </div>

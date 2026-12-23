@@ -99,6 +99,67 @@ body {
   gap: 10px;
 }
 
+/* 细滚动条：常显细滑块，无轨道与箭头 */
+/* 重置 VS Code webview 默认层注入的 scrollbar-color，否则原生滚动条会接管并显示箭头 */
+.messages,
+.settings-panel,
+.composer textarea,
+.tool-details pre,
+.approval-preview {
+  scrollbar-color: auto;
+  scrollbar-width: auto;
+}
+
+.messages::-webkit-scrollbar,
+.settings-panel::-webkit-scrollbar,
+.composer textarea::-webkit-scrollbar,
+.tool-details pre::-webkit-scrollbar,
+.approval-preview::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.messages::-webkit-scrollbar-track,
+.settings-panel::-webkit-scrollbar-track,
+.composer textarea::-webkit-scrollbar-track,
+.tool-details pre::-webkit-scrollbar-track,
+.approval-preview::-webkit-scrollbar-track,
+.messages::-webkit-scrollbar-corner,
+.settings-panel::-webkit-scrollbar-corner,
+.composer textarea::-webkit-scrollbar-corner,
+.tool-details pre::-webkit-scrollbar-corner,
+.approval-preview::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.messages::-webkit-scrollbar-thumb,
+.settings-panel::-webkit-scrollbar-thumb,
+.composer textarea::-webkit-scrollbar-thumb,
+.tool-details pre::-webkit-scrollbar-thumb,
+.approval-preview::-webkit-scrollbar-thumb {
+  background: var(--vscode-scrollbarSlider-background, rgba(128, 128, 128, 0.35));
+  border-radius: 999px;
+}
+
+.messages::-webkit-scrollbar-thumb:hover,
+.settings-panel::-webkit-scrollbar-thumb:hover,
+.composer textarea::-webkit-scrollbar-thumb:hover,
+.tool-details pre::-webkit-scrollbar-thumb:hover,
+.approval-preview::-webkit-scrollbar-thumb:hover {
+  background: var(--vscode-scrollbarSlider-hoverBackground, rgba(128, 128, 128, 0.55));
+}
+
+.messages::-webkit-scrollbar-button,
+.settings-panel::-webkit-scrollbar-button,
+.composer textarea::-webkit-scrollbar-button,
+.tool-details pre::-webkit-scrollbar-button,
+.approval-preview::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+  background: transparent;
+}
+
 .empty-state {
   margin: auto 0;
   padding: 12px 4px;
@@ -115,12 +176,53 @@ body {
   margin: 4px 0;
 }
 
+.turn-divider {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 8px;
+  margin: 2px 0;
+  padding: 0 2px;
+}
+
+.turn-divider-line {
+  flex: 1 1 auto;
+  height: 1px;
+}
+
+.turn-divider-line:first-child {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 16%, transparent)
+  );
+}
+
+.turn-divider-line:last-child {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 16%, transparent),
+    transparent
+  );
+}
+
+.turn-divider-dot {
+  flex: 0 0 auto;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 32%, transparent);
+}
+
 .message {
   display: flex;
 }
 
 .user-message {
-  justify-content: flex-end;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
 }
 
 .user-message .bubble {
@@ -131,6 +233,14 @@ body {
   background: var(--vscode-input-background, rgba(128, 128, 128, 0.15));
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.user-message-time {
+  padding-right: 2px;
+  font-size: 11px;
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .message-images {
@@ -184,6 +294,27 @@ body {
   opacity: 0.6;
   font-style: italic;
   font-size: 12px;
+}
+
+.message-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  font-size: 11px;
+  opacity: 0.6;
+  overflow-wrap: anywhere;
+}
+
+.message-meta-left {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.message-meta-time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .tool-list {
@@ -321,29 +452,32 @@ body {
 }
 
 .composer {
-  padding: 8px 10px 10px;
-  border-top: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.25));
+  margin: 0 10px 12px;
+  padding: 8px 8px 6px;
+  border-radius: 14px;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-input-border, rgba(128, 128, 128, 0.35)));
+  background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background, var(--vscode-editor-background)));
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.16);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
+}
+
+.composer:focus-within {
+  border-color: var(--vscode-focusBorder, #007fd4);
 }
 
 .composer textarea {
   width: 100%;
-  min-height: 54px;
-  max-height: 180px;
-  resize: vertical;
-  padding: 6px 8px;
-  border-radius: 4px;
-  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.35));
-  background: var(--vscode-input-background);
-  color: var(--vscode-input-foreground);
+  min-height: 40px;
+  max-height: 160px;
+  resize: none;
+  padding: 4px 4px 0;
+  border: none;
+  background: transparent;
+  color: var(--vscode-input-foreground, var(--vscode-foreground));
   font: inherit;
   outline: none;
-}
-
-.composer textarea:focus {
-  border-color: var(--vscode-focusBorder, #007fd4);
 }
 
 .attachment-list {
@@ -380,8 +514,9 @@ body {
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.65);
   color: #fff;
-  font-size: 12px;
-  line-height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
 }
 
@@ -395,7 +530,44 @@ body {
 .composer-left,
 .composer-right {
   display: flex;
-  gap: 6px;
+  align-items: center;
+  gap: 4px;
+}
+
+.icon-button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--vscode-foreground);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.8;
+}
+
+.icon-button:hover:not(:disabled) {
+  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.18));
+  opacity: 1;
+}
+
+.icon-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.icon-button.primary {
+  border-radius: 50%;
+  background: var(--vscode-button-background, #0e639c);
+  color: var(--vscode-button-foreground, #fff);
+  opacity: 1;
+}
+
+.icon-button.primary:hover:not(:disabled) {
+  background: var(--vscode-button-hoverBackground, #1177bb);
 }
 
 .notice {
