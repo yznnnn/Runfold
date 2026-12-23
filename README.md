@@ -1,0 +1,145 @@
+# Code Server Native Agent POC
+
+在 code-server 中嵌入原生 Agent 的极简 POC：**标准 VS Code 扩展 + React Webview + 自研 TypeScript Agent Core**。
+
+这个项目的目标是从零学习 Agent 开发：保留最小、透明、可逐层理解的骨架，不引入 LangChain、Cline SDK 等重型框架，每次只增加一个可验证的能力。
+
+## 特性
+
+- **极简 Agent Core**：单个 `model -> tool calls -> tool results -> 继续` 循环，零第三方运行时依赖
+- **Pi 风格四工具**：`read_file`、`write_file`、`edit_file`、`run_command`
+- **审批机制**：写文件与执行命令前弹出审批卡片，由用户允许或拒绝
+- **模型可选**：内置 Mock 模型可离线演示完整链路；也支持 OpenAI 兼容接口（如 DeepSeek）
+- **Webview 聊天 UI**：流式回复、工具卡片、审批卡片、模型设置面板
+- **独立实验环境**：`dev-env/` 下的 code-server 运行时、数据与示例工作区，不影响项目源码
+
+## 目录结构
+
+```text
+packages/
+  agent-core/          # 纯 TypeScript Agent Core：循环、类型、工具、模型客户端
+    src/agent.ts       # AgentSession：消息循环、工具调度、审批、取消
+    src/tools.ts       # 四个工具的定义与执行
+    src/models/        # Mock 与 OpenAI 兼容模型客户端
+  extension/           # VS Code 扩展：Webview 面板、AgentHost 适配、审批往返
+  webview/             # React Webview UI
+scripts/
+  build.mjs            # esbuild 构建扩展与 Webview
+  package.mjs          # vsce 打包 VSIX
+  install-extension.mjs
+  code-server.ps1      # 本地 code-server 启动 / CLI 包装脚本
+dev-env/
+  code-server/         # code-server 运行时与数据（已 gitignore）
+  workspace/           # code-server 打开的示例工作区，Agent 在此读写文件
+```
+
+## 快速开始
+
+### 环境要求
+
+- Node.js 24
+- PowerShell 7（Windows）
+- code-server 4.151.0 独立包（Windows amd64）
+
+如果 `dev-env/code-server/` 为空，需要先下载 code-server 4.151.0 的 `windows-amd64.tar.gz`，解压到 `dev-env/code-server/`，确保存在：
+
+```text
+dev-env/code-server/code-server-4.151.0-windows-amd64/lib/node.exe
+dev-env/code-server/code-server-4.151.0-windows-amd64/out/node/entry.js
+```
+
+### 安装依赖与构建
+
+```powershell
+npm install
+npm run build
+npm run package
+npm run install:ext
+```
+
+`npm run install:ext` 会把 `dist/native-agent-poc.vsix` 安装到本地 code-server 的扩展目录。
+
+### 启动实验环境
+
+```powershell
+pwsh scripts/code-server.ps1
+```
+
+然后打开 http://127.0.0.1:8080/ ，在 Activity Bar 中点击 **Native Agent** 图标打开 Agent 面板。
+
+- 默认端口 `8080`，可用 `$env:CODE_SERVER_PORT = 9080` 覆盖
+- code-server 打开的工作区是 `dev-env/workspace/`
+- 服务默认监听 `127.0.0.1`，且关闭了认证，仅用于本地实验
+
+### 使用 Agent
+
+- **Mock 模式（默认）**：无需 API Key。发送任意消息会离线演示
+  `read_file -> write_file -> edit_file -> run_command`，其中后三步需要点击“允许”审批。
+- **真实模型**：点击右上角“设置”，选择 `OpenAI 兼容接口`，填写：
+  - Base URL：如 `https://api.deepseek.com/v1`
+  - 模型：如 `deepseek-flash`
+  - API Key：保存在 VS Code `SecretStorage` 中，不会写入源码或配置文件
+- 点击“新会话”可清空当前对话上下文
+
+## 工具集
+
+| 工具 | 作用 | 参数 | 需要审批 |
+| --- | --- | --- | --- |
+| `read_file` | 读取工作区文本文件，支持分段读取 | `path`，可选 `startLine` / `endLine` | 否 |
+| `write_file` | 创建或覆盖文件（完整内容） | `path`、`content` | 是 |
+| `edit_file` | 精确文本替换，`oldText` 必须唯一匹配 | `path`、`oldText`、`newText` | 是 |
+| `run_command` | 在工作区根目录执行 shell 命令 | `command`，可选 `timeoutMs` | 是 |
+
+工具执行限制：
+
+- 只允许工作区内的相对路径，越界路径会被拒绝
+- 读取文件默认取前 500 行，单文件上限 512KB，拒绝二进制文件
+- 命令默认超时 60 秒、最长 300 秒，输出截断至 128K 字符
+- `edit_file` 未匹配或多处匹配都会直接报错，不会修改文件
+
+## 开发命令
+
+```powershell
+npm run typecheck     # TypeScript 类型检查
+npm run build         # 构建扩展与 Webview 到 packages/extension/dist
+npm run watch         # 监听构建
+npm run package       # 构建并打包 dist/native-agent-poc.vsix
+npm run install:ext   # 安装 VSIX 到本地 code-server
+```
+
+修改扩展代码后，重新执行 `npm run package && npm run install:ext`，然后重启 code-server（或刷新窗口）加载新版本。
+
+code-server CLI 也可以直接通过脚本调用：
+
+```powershell
+pwsh scripts/code-server.ps1 --version
+pwsh scripts/code-server.ps1 --list-extensions --show-versions
+pwsh scripts/code-server.ps1 --install-extension .\dist\native-agent-poc.vsix --force
+```
+
+## 设计思路
+
+1. **Agent Core 与宿主解耦**：`packages/agent-core` 不依赖 `vscode`，只通过 `AgentHost` 接口访问文件、命令与审批。
+2. **单循环**：`AgentSession` 负责模型调用、工具调用、结果回写与终止条件，没有额外编排层。
+3. **工具是契约**：工具不仅提供能力，也承载权限、审批、路径安全和给模型的错误反馈。
+4. **小步演进**：一次只增加一个能运行、能验证的能力，并保持核心代码可读。
+
+## Windows 注意事项
+
+code-server 4.151 的 Windows 版会把命令行传入的文件夹路径（`C:\...`）直接放进 `?folder=`，浏览器端 `URI.parse` 会把 `C:` 误判为 URI scheme，导致 Explorer 报 `Unable to resolve resource`。
+
+[scripts/code-server.ps1](scripts/code-server.ps1) 已做兼容处理：Windows 下不传文件夹位置参数，而是把 `/C:/...` 形式的路径写入 `dev-env/code-server/data/user-data/coder.json` 的 `query.folder`，让服务端重定向出可用的 `folder` 查询参数。
+
+更完整的实验环境启动步骤、问题排查和注意事项见 [docs/dev-env.md](docs/dev-env.md)。
+
+## 已知限制与后续方向
+
+当前仍是学习型 POC，尚未实现：
+
+- 会话持久化（重启扩展进程后对话丢失）
+- 上下文 token 估算、裁剪与摘要压缩
+- Markdown 渲染、diff 预览、checkpoint 回滚
+- 细粒度审批策略（命令白名单、只读自动放行等）
+- 多工作区、多会话并发
+- Anthropic 等非 OpenAI 兼容模型协议
+- MCP / 自定义工具扩展机制

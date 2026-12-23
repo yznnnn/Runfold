@@ -1,0 +1,2 @@
+Hello from the Native Agent workspace.
+Feel free to ask the agent to read or edit this file.

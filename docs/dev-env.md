@@ -1,0 +1,191 @@
+# 本地实验环境使用说明（code-server）
+
+本文记录如何搭建、启动本地 code-server 实验环境，以及需要注意的问题（包含 Windows 下 Explorer 加载异常的排查记录）。
+
+## 目录约定
+
+```text
+dev-env/
+  code-server/
+    code-server-4.151.0-windows-amd64/   # 运行时（已 gitignore）
+    data/
+      config.yaml                        # 本地实验配置（auth: none）
+      user-data/                         # VS Code / code-server 用户数据、coder.json、SecretStorage
+      extensions/                        # 本地安装的扩展
+  workspace/                             # code-server 打开的示例工作区（Agent 操作目录）
+    hello.txt
+```
+
+- `dev-env/code-server/` 体积较大且属于本机运行时数据，**不纳入 Git**。
+- `dev-env/workspace/` 是 code-server 打开的工作区，Agent 的文件工具只能访问这个目录内的相对路径。
+- 默认情况下 Agent 不会碰到项目源码；实验产生的文件都落在 `dev-env/workspace/`。
+
+## 前置条件
+
+- Node.js 24
+- PowerShell 7（`pwsh`）
+- code-server **4.151.0** 独立包（Windows amd64）
+
+如果 `dev-env/code-server/` 为空，需要先准备运行时：
+
+1. 下载 code-server 4.151.0 的 `code-server-4.151.0-windows-amd64.tar.gz`（GitHub Releases 或镜像）。
+2. 解压到 `dev-env/code-server/`，确认以下文件存在：
+
+```text
+dev-env/code-server/code-server-4.151.0-windows-amd64/lib/node.exe
+dev-env/code-server/code-server-4.151.0-windows-amd64/out/node/entry.js
+```
+
+## 首次启动
+
+在项目根目录执行：
+
+```powershell
+npm install
+npm run build
+npm run package
+npm run install:ext
+pwsh scripts/code-server.ps1
+```
+
+然后打开 http://127.0.0.1:8080/ ，在左侧 Activity Bar 点击 **Native Agent** 图标打开 Agent 面板。
+
+如果运行时、依赖和扩展已经就绪，之后只需要：
+
+```powershell
+pwsh scripts/code-server.ps1
+```
+
+### 换端口
+
+```powershell
+$env:CODE_SERVER_PORT = "9080"
+pwsh scripts/code-server.ps1
+```
+
+### 停止服务
+
+在启动 code-server 的终端中按 `Ctrl+C`。
+
+> code-server 运行时还会向用户目录写入日志和 heartbeat（如 `%LOCALAPPDATA%\code-server`、`~/.vscode-oss-shared`）。如果在受限沙箱里启动，需要放开这些路径的写权限，否则会出现日志写入失败或存储降级提示。
+
+## 常用命令
+
+```powershell
+# 构建与打包
+npm run typecheck     # TypeScript 类型检查
+npm run build         # 构建扩展与 Webview
+npm run package       # 构建并生成 dist/native-agent-poc.vsix
+npm run install:ext   # 安装 VSIX 到 dev-env/code-server/data/extensions
+
+# 通过包装脚本调用 code-server CLI
+pwsh scripts/code-server.ps1 --version
+pwsh scripts/code-server.ps1 --list-extensions --show-versions
+pwsh scripts/code-server.ps1 --install-extension .\dist\native-agent-poc.vsix --force
+```
+
+### 开发扩展后的更新流程
+
+1. 修改 `packages/` 下代码
+2. 执行 `npm run package && npm run install:ext`
+3. 重启 `pwsh scripts/code-server.ps1`，或在浏览器里刷新窗口
+4. 验证 `pwsh scripts/code-server.ps1 --list-extensions --show-versions` 里有 `poc.native-agent-poc`
+
+## 模型配置
+
+- 默认是 **Mock 模型**：无需 API Key，发送任意消息会离线演示
+  `read_file -> write_file -> edit_file -> run_command`，其中后三步需要点击“允许”审批。
+- 使用真实模型：点击面板右上角“设置”，选择 `OpenAI 兼容接口`，填写 Base URL、模型名与 API Key。
+  - DeepSeek 示例：Base URL `https://api.deepseek.com/v1`，模型 `deepseek-flash`
+  - API Key 保存在 VS Code `SecretStorage` 中，不写入源码或项目配置
+- 如果清空了 `dev-env/code-server/data/`，扩展、模型配置和 API Key 都会丢失，需要重新安装扩展并重新填写。
+
+## Windows 下 Explorer 加载问题记录
+
+### 现象
+
+code-server 4.151.0 的 Windows 独立包启动后，出现以下异常：
+
+- Explorer 显示的根目录变成 `\Users\...`（缺少盘符）
+- 标题栏显示 `\Users\<user>\project\...`
+- 弹窗报错：
+
+```text
+Unable to open 'code-server-agent'
+Unable to resolve resource C:%5CUsers%5C<user>%5Cproject%5Ccode-server-agent
+```
+
+### 根因
+
+code-server 的服务端路由（`out/node/routes/vscode.js`）会把命令行传入的文件夹路径直接放进重定向 URL：
+
+```text
+/?folder=C%3A%5CUsers%5C<user>%5Cproject%5Ccode-server-agent
+```
+
+浏览器端 workbench 解析 `folder` 查询参数时：
+
+- 只有以 `/` 开头的值才会被当作远程路径，构造 `vscode-remote://<authority><path>`；
+- 其余值走 `URI.parse(value)`。
+
+Windows 路径 `C:\Users\...` 不以 `/` 开头，`URI.parse` 会把 `C:` 误判为 URI scheme，剩下的 `\Users\...` 变成路径，于是资源无法解析。
+
+### 规避方式（已内置于启动脚本）
+
+[`scripts/code-server.ps1`](../scripts/code-server.ps1) 在 Windows 下做了兼容：
+
+1. 不把工作区路径作为位置参数传给 code-server；
+2. 把 `/C:/Users/.../dev-env/workspace` 这种带前导 `/`、正斜杠的路径写入
+   `dev-env/code-server/data/user-data/coder.json` 的 `query.folder`；
+3. 服务端据此重定向为 `./?folder=/C%3A/Users/.../dev-env/workspace`，浏览器端正确构造远程 URI。
+
+### 如何确认生效
+
+```powershell
+curl.exe -sSI http://127.0.0.1:8080/ | Select-String -Pattern 'HTTP/|location:'
+```
+
+期望看到类似：
+
+```text
+HTTP/1.1 302 Found
+Location: ./?folder=/C%3A/Users/<user>/project/code-server-agent/dev-env/workspace
+```
+
+再检查：
+
+```powershell
+Get-Content dev-env\code-server\data\user-data\coder.json
+```
+
+应包含：
+
+```json
+{
+  "query": {
+    "folder": "/C:/Users/<user>/project/code-server-agent/dev-env/workspace"
+  }
+}
+```
+
+### 如果仍出现加载异常
+
+1. 使用干净的根地址 http://127.0.0.1:8080/ ，不要复用地址栏里带旧 `?folder=C%3A%5C...` 参数的页面。
+2. 检查 `dev-env/code-server/data/user-data/coder.json` 是否存在、`folder` 是否为 `/C:/...` 形式。
+3. 重新执行 `pwsh scripts/code-server.ps1`（脚本会重写 `coder.json`）。
+4. 确认 `dev-env/workspace` 目录存在（脚本会自动创建）。
+5. 启动日志中应出现 `Using user-data-dir ...\dev-env\code-server\data\user-data` 与 `Using config file ...`。
+6. 如果更换了 code-server 版本，需要同步修改脚本里的 `$csRoot` 目录名。
+
+## 注意事项
+
+- **仅本地使用**：启动脚本固定监听 `127.0.0.1` 且 `auth: none`，不要把它改到 `0.0.0.0` 后暴露到公网/共享网络。
+- **权限边界**：`write_file`、`edit_file`、`run_command` 需要审批；`run_command` 以运行 code-server 的用户权限执行，不要用它跑来源不明的命令。
+- **路径限制**：Agent 工具只允许访问工作区内的相对路径，`..` 或绝对路径会被拒绝。
+- **重置环境**：
+  - 只清理实验文件：删除 `dev-env/workspace/` 下自己创建的文件，保留 `hello.txt`。
+  - 重置整个 code-server 状态：停止服务后删除 `dev-env/code-server/data/`，重新启动并重新执行 `npm run install:ext` 和模型设置（API Key 也会被清除）。
+- **端口冲突**：8080 被占用时用 `$env:CODE_SERVER_PORT` 换端口。
+- **扩展未出现**：确认 `--list-extensions` 中包含 `poc.native-agent-poc`，必要时重新 `npm run install:ext` 并重启服务。
+- **日志噪声**：日志中可能看到 `File not found: ...\vsda\rust\web\vsda_bg.wasm`、`vsda.js` 等信息，当前 Windows 独立包中会出现，但不影响服务和 Agent 使用。
+- **不要提交运行时**：`dev-env/code-server/` 已被 `.gitignore` 忽略，不要把其中的数据、API Key 或扩展目录提交到版本库。
