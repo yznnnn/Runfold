@@ -99,10 +99,11 @@ pwsh scripts/code-server.ps1 --install-extension .\dist\native-agent-poc.vsix --
   - DeepSeek 示例：Base URL `https://api.deepseek.com/v1`，模型 `deepseek-flash`
   - 模型配置、API Key 与会话历史统一保存在扩展数据目录
     `dev-env/code-server/data/user-data/User/globalStorage/poc.native-agent-poc/`
-    下的 `settings.json`、`credentials.json` 与 `sessions/`，不写入源码或项目配置；其中 `credentials.json` 为明文，备份或共享数据目录时注意保护
-- 联网搜索：设置中默认选择 `DeepSeek Search API`，使用 DeepSeek 的 `/v1/tools/search` 与 `/v1/tools/fetch`；
-  搜索 API Key 留空时复用模型 API Key，也可单独填写或选择关闭。启用后 Agent 可使用
-  `web_search` / `web_fetch` 两个只读工具，回答附带来源链接。
+    下的 `settings.json`、`credentials.json`、`mcp.json`、`skills.json` 与 `sessions/`，不写入源码或项目配置；其中 `credentials.json` 为明文，备份或共享数据目录时注意保护
+- 联网搜索：左侧「能力管理」视图中的内置 `websearch` MCP 服务默认启用，无需 API Key，按中文 360 → Bing HTML → Bing RSS、非中文 Bing HTML → Bing RSS 回退；
+  启用时模型直接使用 `mcp__websearch__search`，内置 `web_search` 自动隐藏，`web_fetch` 保留用于抓取搜索结果中的链接。设置中的 DeepSeek Search API 仅在禁用内置 `websearch` 时作为内置搜索工具使用；搜索 API Key 留空时复用模型 API Key。
+- 能力管理：左侧「能力管理」视图可启停 MCP 服务器、编辑自定义 stdio MCP 配置（JSON），以及查看/启停 Skill（内置 `windows-shell`、用户技能与项目级 `.claude/skills` 等目录）。输入框输入 `/windows-shell` 可手动加载技能。`websearch` 代理可通过 `mcp.json` 的 `servers.websearch.env.SEARCH_PROXY_URL` 配置。详细设计见 [mcp-and-skills.md](mcp-and-skills.md)。
+- 评测与测试：`npm run test:websearch` 运行搜索解析离线 fixture 测试；`npm run eval:windows-skill` 运行 Windows Skill 对比评测并更新 `docs/windows-skill-eval.md`。
 - 如果清空了 `dev-env/code-server/data/`，扩展、模型配置、API Key 与会话历史都会丢失，需要重新安装扩展并重新填写。
 
 ## Windows 下 Explorer 加载问题记录
