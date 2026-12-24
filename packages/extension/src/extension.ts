@@ -23,6 +23,9 @@ import {
   type SessionTurnEndRecord,
   type TokenUsage,
   type TurnMeta,
+  type UserQuestionAnswer,
+  type UserQuestionRequest,
+  type UserQuestionResponse,
   type WebviewToExtensionMessage,
 } from "../../agent-core/src/index";
 import { describeRuntimeEnvironment, VsCodeAgentHost } from "./host";
@@ -67,6 +70,44 @@ function normalizeImages(raw: unknown): ImageAttachment[] {
     }
   }
   return images;
+}
+
+function normalizeQuestionResponse(raw: unknown): UserQuestionResponse {
+  if (!raw || typeof raw !== "object") {
+    return { status: "declined" };
+  }
+  const record = raw as Record<string, unknown>;
+  const status =
+    record.status === "answered" || record.status === "cancelled" || record.status === "declined"
+      ? record.status
+      : "declined";
+  if (status !== "answered") {
+    return { status };
+  }
+  const answers: UserQuestionAnswer[] = [];
+  if (Array.isArray(record.answers)) {
+    for (const item of record.answers) {
+      if (!item || typeof item !== "object") {
+        continue;
+      }
+      const entry = item as Record<string, unknown>;
+      const id = typeof entry.id === "string" ? entry.id.trim() : "";
+      if (!id) {
+        continue;
+      }
+      const selected = Array.isArray(entry.selected)
+        ? entry.selected.filter(
+            (value): value is string => typeof value === "string" && value.length > 0,
+          )
+        : [];
+      const custom =
+        typeof entry.custom === "string" && entry.custom.trim()
+          ? entry.custom.trim().slice(0, 2000)
+          : undefined;
+      answers.push({ id, selected, ...(custom ? { custom } : {}) });
+    }
+  }
+  return { status: "answered", answers };
 }
 
 /** 导出 HTML 时使用的主题变量，补全 Webview 中由 VS Code 注入的 --vscode-* 变量 */
@@ -236,6 +277,7 @@ interface SessionRuntime {
   abortController?: AbortController;
   activeRunPromise?: Promise<void>;
   pendingApprovals: Map<string, (approved: boolean) => void>;
+  pendingQuestions: Map<string, (response: UserQuestionResponse) => void>;
   panel?: vscode.WebviewPanel;
   panelDisposables: vscode.Disposable[];
 }
@@ -436,6 +478,7 @@ class NativeAgentController {
       busy: false,
       runSeq: 0,
       pendingApprovals: new Map(),
+      pendingQuestions: new Map(),
       panelDisposables: [],
     };
   }
@@ -567,6 +610,7 @@ class NativeAgentController {
     }
     runtime.abortController?.abort();
     this.rejectAllApprovals(runtime);
+    this.rejectAllQuestions(runtime);
     if (!runtime.busy && this.runtimes.get(runtime.sessionId) === runtime) {
       this.runtimes.delete(runtime.sessionId);
     }
@@ -605,9 +649,14 @@ class NativeAgentController {
         this.resolveApproval(runtime, message.requestId, Boolean(message.approved));
         break;
       }
+      case "answer_question": {
+        this.resolveQuestion(runtime, message.requestId, normalizeQuestionResponse(message.response));
+        break;
+      }
       case "abort": {
         runtime.abortController?.abort();
         this.rejectAllApprovals(runtime);
+        this.rejectAllQuestions(runtime);
         break;
       }
       case "get_session_details": {
@@ -982,6 +1031,7 @@ class NativeAgentController {
       );
       const host = new VsCodeAgentHost(
         (request) => this.requestApproval(runtime, request),
+        (request) => this.requestQuestion(runtime, request),
         this.output,
         searchProvider,
       );
@@ -1075,6 +1125,49 @@ class NativeAgentController {
     for (const [requestId, resolve] of pending) {
       resolve(false);
       this.postToRuntime(runtime, { type: "approval_resolved", requestId, approved: false });
+    }
+  }
+
+  private requestQuestion(
+    runtime: SessionRuntime,
+    request: UserQuestionRequest,
+  ): Promise<UserQuestionResponse> {
+    if (!runtime.panel) {
+      return Promise.resolve({ status: "cancelled" });
+    }
+    this.output.appendLine(
+      `[question] id=${request.id} session=${runtime.sessionId} questions=${request.questions.length}`,
+    );
+    return new Promise<UserQuestionResponse>((resolve) => {
+      runtime.pendingQuestions.set(request.id, resolve);
+    });
+  }
+
+  private resolveQuestion(
+    runtime: SessionRuntime,
+    requestId: string,
+    response: UserQuestionResponse,
+  ): void {
+    const resolve = runtime.pendingQuestions.get(requestId);
+    if (!resolve) {
+      return;
+    }
+    runtime.pendingQuestions.delete(requestId);
+    this.output.appendLine(
+      `[question] id=${requestId} session=${runtime.sessionId} status=${response.status}`,
+    );
+    resolve(response);
+  }
+
+  private rejectAllQuestions(runtime: SessionRuntime): void {
+    if (runtime.pendingQuestions.size === 0) {
+      return;
+    }
+    const pending = [...runtime.pendingQuestions.entries()];
+    runtime.pendingQuestions.clear();
+    for (const [requestId, resolve] of pending) {
+      this.output.appendLine(`[question] id=${requestId} session=${runtime.sessionId} status=cancelled`);
+      resolve({ status: "cancelled" });
     }
   }
 

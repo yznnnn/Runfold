@@ -8,6 +8,8 @@ import type {
   AgentHost,
   ApprovalRequest,
   CommandResult,
+  UserQuestionRequest,
+  UserQuestionResponse,
   WebFetchResult,
   WebSearchResultItem,
 } from "../../agent-core/src/types";
@@ -110,6 +112,7 @@ export function describeRuntimeEnvironment(workspaceRoot?: string): string {
 export class VsCodeAgentHost implements AgentHost {
   constructor(
     private readonly approvalHandler: (request: ApprovalRequest) => Promise<boolean>,
+    private readonly questionHandler: (request: UserQuestionRequest) => Promise<UserQuestionResponse>,
     private readonly output: vscode.OutputChannel,
     private readonly searchProvider?: SearchProvider,
   ) {}
@@ -419,6 +422,10 @@ export class VsCodeAgentHost implements AgentHost {
 
   approve(request: ApprovalRequest): Promise<boolean> {
     return this.approvalHandler(request);
+  }
+
+  askUser(request: UserQuestionRequest): Promise<UserQuestionResponse> {
+    return this.questionHandler(request);
   }
 
   private requireSearchProvider(): SearchProvider {

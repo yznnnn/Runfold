@@ -1062,6 +1062,180 @@ body {
   background: var(--vscode-button-secondaryHoverBackground, rgba(128, 128, 128, 0.35));
 }
 
+.ask-user-form {
+  display: flex;
+  flex-direction: column;
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.ask-user-question {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ask-user-question + .ask-user-question {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 12%, transparent);
+}
+
+.ask-user-question-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  line-height: 1.5;
+}
+
+.ask-user-question-index {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.55;
+}
+
+.ask-user-chip {
+  font-size: 11px;
+  opacity: 0.62;
+}
+
+.ask-user-chip::after {
+  content: "·";
+  margin-left: 4px;
+}
+
+.ask-user-question-text {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.ask-user-hint {
+  font-size: 11px;
+  opacity: 0.55;
+}
+
+.ask-user-options {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 14px;
+}
+
+.ask-user-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-left: -4px;
+  padding: 1px 4px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.ask-user-option:hover {
+  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.1));
+}
+
+.ask-user-marker {
+  flex: 0 0 auto;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 12px;
+  white-space: pre;
+  opacity: 0.7;
+}
+
+.ask-user-option.selected .ask-user-marker {
+  opacity: 1;
+}
+
+.ask-user-option.selected .ask-user-option-label {
+  font-weight: 500;
+}
+
+.ask-user-option-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.ask-user-option-label {
+  overflow-wrap: anywhere;
+}
+
+.ask-user-option-desc {
+  font-size: 11px;
+  opacity: 0.62;
+  overflow-wrap: anywhere;
+}
+
+.ask-user-custom-row {
+  align-items: center;
+  cursor: text;
+}
+
+.ask-user-custom {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--vscode-input-foreground, inherit);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+.ask-user-custom::placeholder {
+  color: inherit;
+  opacity: 0.45;
+}
+
+.ask-user-option.read-only {
+  cursor: default;
+}
+
+.ask-user-option.read-only:not(.selected) {
+  opacity: 0.68;
+}
+
+.ask-user-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0 0 14px;
+}
+
+.ask-user-actions .btn {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--vscode-textLink-foreground, #3794ff);
+  font-size: 12px;
+}
+
+.ask-user-actions .btn:hover:not(:disabled) {
+  background: transparent;
+  text-decoration: underline;
+}
+
+.ask-user-actions .btn.secondary {
+  color: inherit;
+  opacity: 0.62;
+}
+
+.ask-user-result-note {
+  margin-top: 10px;
+  padding-left: 14px;
+  font-size: 12px;
+  opacity: 0.62;
+}
+
 .composer {
   margin: 0 10px 8px;
   padding: 8px 8px 6px;

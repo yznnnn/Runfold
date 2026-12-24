@@ -61,6 +61,42 @@ export interface ApprovalRequest {
   preview?: string;
 }
 
+export interface UserQuestionOption {
+  label: string;
+  description?: string;
+}
+
+export interface UserQuestion {
+  /** 问题标识，在一次 ask_user 调用内唯一（q1、q2…） */
+  id: string;
+  /** 简短分类标签（可选） */
+  header?: string;
+  question: string;
+  options: UserQuestionOption[];
+  multiSelect?: boolean;
+  /** 是否允许自由输入自定义回答，默认 true */
+  allowCustom?: boolean;
+}
+
+export interface UserQuestionAnswer {
+  id: string;
+  selected: string[];
+  custom?: string;
+}
+
+export type UserQuestionStatus = "answered" | "declined" | "cancelled";
+
+export interface UserQuestionResponse {
+  status: UserQuestionStatus;
+  answers?: UserQuestionAnswer[];
+}
+
+export interface UserQuestionRequest {
+  /** 对应工具调用 id */
+  id: string;
+  questions: UserQuestion[];
+}
+
 export interface CommandResult {
   exitCode: number | null;
   stdout: string;
@@ -99,6 +135,7 @@ export interface AgentHost {
   ): Promise<WebSearchResultItem[]>;
   webFetch(url: string, options?: { signal?: AbortSignal }): Promise<WebFetchResult>;
   approve(request: ApprovalRequest): Promise<boolean>;
+  askUser(request: UserQuestionRequest): Promise<UserQuestionResponse>;
   log?(message: string): void;
 }
 
@@ -175,6 +212,8 @@ export interface ToolContext {
   signal?: AbortSignal;
   /** 当前对话中出现过的 URL（已规范化），web_fetch 只允许抓取这些地址 */
   knownUrls?: string[];
+  /** 本次工具调用的 id，用于需要与界面交互的工具（如 ask_user）关联请求 */
+  callId?: string;
 }
 
 export interface ToolDefinition {
@@ -206,6 +245,7 @@ export type WebviewToExtensionMessage =
   | { type: "init" }
   | { type: "send_prompt"; text: string; images?: ImageAttachment[] }
   | { type: "approval_response"; requestId: string; approved: boolean }
+  | { type: "answer_question"; requestId: string; response: UserQuestionResponse }
   | { type: "abort" }
   | { type: "new_session" }
   | { type: "open_session"; id: string }

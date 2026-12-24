@@ -1,5 +1,5 @@
 import { normalizeHttpUrl } from "./search";
-import type { ToolDefinition, ToolSpec } from "./types";
+import type { ToolDefinition, ToolSpec, UserQuestion, UserQuestionOption } from "./types";
 
 function stringProp(description: string) {
   return { type: "string", description };
@@ -69,6 +69,114 @@ const runCommandSpec: ToolSpec = {
   requiresApproval: true,
 };
 
+const askUserSpec: ToolSpec = {
+  name: "ask_user",
+  description:
+    "向用户提出一组选择题，用于澄清需求或让用户拍板某个决策。仅在无法从工作区或上下文推断、且不同选择会实质影响实现方向时使用。一次调用可包含 1-4 个相关问题，每题提供 2-4 个选项（推荐项放第一位），用户可以直接点选、输入自定义回答或跳过。用户的选择会作为工具结果返回。",
+  parameters: {
+    type: "object",
+    properties: {
+      questions: {
+        type: "array",
+        description: "要询问用户的问题列表（1-4 个）",
+        items: {
+          type: "object",
+          properties: {
+            header: {
+              type: "string",
+              description: "简短的分类标签（可选，建议不超过 12 个字符）",
+            },
+            question: { type: "string", description: "完整的问题文本" },
+            options: {
+              type: "array",
+              description: "候选选项（2-4 个），推荐项放在第一位",
+              items: {
+                type: "object",
+                properties: {
+                  label: { type: "string", description: "选项名称（简短）" },
+                  description: { type: "string", description: "选项说明或取舍（可选）" },
+                },
+                required: ["label"],
+                additionalProperties: false,
+              },
+            },
+            multiSelect: {
+              type: "boolean",
+              description: "是否允许多选，默认 false",
+            },
+            allowCustom: {
+              type: "boolean",
+              description: "是否允许自由输入自定义回答，默认 true",
+            },
+          },
+          required: ["question", "options"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ["questions"],
+    additionalProperties: false,
+  },
+};
+
+const MAX_USER_QUESTIONS = 4;
+const MIN_USER_OPTIONS = 2;
+const MAX_USER_OPTIONS = 4;
+
+function parseUserQuestions(raw: unknown): UserQuestion[] {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_USER_QUESTIONS) {
+    throw new Error(`参数 questions 必须是包含 1-${MAX_USER_QUESTIONS} 个问题的数组`);
+  }
+  return raw.map((item, index) => {
+    const record = item as Record<string, unknown> | null;
+    if (!record || typeof record !== "object" || Array.isArray(record)) {
+      throw new Error(`questions[${index}] 必须是对象`);
+    }
+    const question = typeof record.question === "string" ? record.question.trim() : "";
+    if (!question) {
+      throw new Error(`questions[${index}].question 必须是非空字符串`);
+    }
+    if (
+      !Array.isArray(record.options) ||
+      record.options.length < MIN_USER_OPTIONS ||
+      record.options.length > MAX_USER_OPTIONS
+    ) {
+      throw new Error(
+        `questions[${index}].options 必须包含 ${MIN_USER_OPTIONS}-${MAX_USER_OPTIONS} 个选项`,
+      );
+    }
+    const seen = new Set<string>();
+    const options: UserQuestionOption[] = record.options.map((option, optionIndex) => {
+      const opt = option as Record<string, unknown> | null;
+      const label = opt && typeof opt.label === "string" ? opt.label.trim() : "";
+      if (!label) {
+        throw new Error(`questions[${index}].options[${optionIndex}].label 必须是非空字符串`);
+      }
+      if (seen.has(label)) {
+        throw new Error(`questions[${index}].options 中存在重复选项：${label}`);
+      }
+      seen.add(label);
+      const description =
+        opt && typeof opt.description === "string" && opt.description.trim()
+          ? opt.description.trim()
+          : undefined;
+      return { label, ...(description ? { description } : {}) };
+    });
+    const header =
+      typeof record.header === "string" && record.header.trim()
+        ? record.header.trim().slice(0, 24)
+        : undefined;
+    return {
+      id: `q${index + 1}`,
+      ...(header ? { header } : {}),
+      question,
+      options,
+      ...(typeof record.multiSelect === "boolean" ? { multiSelect: record.multiSelect } : {}),
+      ...(typeof record.allowCustom === "boolean" ? { allowCustom: record.allowCustom } : {}),
+    };
+  });
+}
+
 const webSearchSpec: ToolSpec = {
   name: "web_search",
   description:
@@ -103,6 +211,7 @@ export const defaultToolSpecs: ToolSpec[] = [
   writeFileSpec,
   editFileSpec,
   runCommandSpec,
+  askUserSpec,
   webSearchSpec,
   webFetchSpec,
 ];
@@ -165,6 +274,41 @@ export const coreTools: ToolDefinition[] = [
         timeoutMs: asOptionalNumber(args.timeoutMs),
       });
       return { ok: result.exitCode === 0 && !result.timedOut, content: json(result) };
+    },
+  },
+  {
+    spec: askUserSpec,
+    async execute(args, { host, callId }) {
+      const questions = parseUserQuestions(args.questions);
+      const response = await host.askUser({ id: callId ?? "ask_user", questions });
+      if (response.status === "cancelled") {
+        return {
+          ok: false,
+          content: json({ status: "cancelled", message: "提问已取消。" }),
+        };
+      }
+      if (response.status === "declined") {
+        return {
+          ok: true,
+          content: json({
+            status: "declined",
+            message:
+              "用户跳过了本次提问，没有选择任何选项。请根据已有信息继续，或在回复中说明你的假设与建议。",
+          }),
+        };
+      }
+      const answerMap = new Map((response.answers ?? []).map((answer) => [answer.id, answer]));
+      const answers = questions.map((question) => {
+        const answer = answerMap.get(question.id);
+        const custom = answer?.custom?.trim();
+        return {
+          id: question.id,
+          question: question.question,
+          selected: answer?.selected ?? [],
+          ...(custom ? { custom } : {}),
+        };
+      });
+      return { ok: true, content: json({ status: "answered", answers }) };
     },
   },
 ];

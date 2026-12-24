@@ -36,7 +36,7 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 
 /**
  * 离线演示模型：不调用任何外部 API，按固定剧本依次触发
- * read_file -> write_file（需审批）-> edit_file（需审批）-> run_command（需审批）-> 总结。
+ * ask_user（等待用户选择）-> read_file -> write_file（需审批）-> edit_file（需审批）-> run_command（需审批）-> 总结。
  * 用于在未配置真实模型时验证完整 Agent 链路。
  */
 export class MockModelClient implements ModelClient {
@@ -58,7 +58,26 @@ export class MockModelClient implements ModelClient {
     let text: string;
     let pendingCall: { name: string; args: Record<string, unknown> } | undefined;
 
-    if (!hasCalled("read_file")) {
+    if (!hasCalled("ask_user")) {
+      text = "开始前先确认一下演示文件的内容风格。";
+      pendingCall = {
+        name: "ask_user",
+        args: {
+          questions: [
+            {
+              header: "演示文件",
+              question: "接下来创建的演示文件用哪种风格？",
+              options: [
+                { label: "简洁", description: "只包含一行问候语，方便快速验证" },
+                { label: "详细", description: "包含多行说明文字" },
+              ],
+              multiSelect: false,
+              allowCustom: true,
+            },
+          ],
+        },
+      };
+    } else if (!hasCalled("read_file")) {
       text = "我先读取 package.json 的前 20 行，确认项目结构。";
       pendingCall = {
         name: "read_file",
@@ -95,7 +114,7 @@ export class MockModelClient implements ModelClient {
         (imageCount > 0
           ? `收到图片附件：${imageCount} 张（Mock 模型不做视觉理解，仅用于验证附件链路）。\n\n`
           : "") +
-        "本次依次调用了 read_file、write_file、edit_file、run_command。\n" +
+        "本次依次调用了 ask_user、read_file、write_file、edit_file、run_command。\n" +
         "当前使用 Mock 模型，未调用真实 LLM。请在设置中切换到 OpenAI 兼容模型，并填写 Base URL、模型名与 API Key。";
     }
 
