@@ -90,6 +90,12 @@ export function describeRuntimeEnvironment(workspaceRoot?: string): string {
     const shellName = path.basename(process.env.ComSpec || "cmd.exe");
     lines.push(
       `- run_command 通过 ${shellName}（cmd 语法）执行，不是 bash/Ubuntu shell：没有 ls、cat、grep、head、tail、find、rm、cp 等 Unix 命令；请改用 dir、type、findstr、more、copy、del 等 cmd 命令，或直接使用 read_file 等文件工具。`,
+      `- Windows 命令注意事项：`,
+      `  - 新版 Windows（11 24H2 起，Build 26000+）已移除 wmic；查询系统信息请用 PowerShell 的 Get-CimInstance（如 Get-CimInstance Win32_Processor、Win32_OperatingSystem）。`,
+      `  - cmd 不识别反斜杠转义 \\"，不要在一行 powershell -Command 里嵌套双引号、中文标签或管道 |：引号会被提前闭合，后半段被 cmd 当作独立命令执行。`,
+      `  - 复杂 PowerShell 逻辑先用 write_file 写成 .ps1，再执行 powershell -NoProfile -ExecutionPolicy Bypass -File 脚本名.ps1；chcp 65001 只改控制台代码页，不能解决脚本文件编码。`,
+      `  - Windows PowerShell 5.1 默认按系统 ANSI（中文 GBK）读取无 BOM 的 .ps1，含中文会乱码或语法报错：脚本尽量只用英文/ASCII；需要中文时用 powershell -NoProfile -Command "$s=[IO.File]::ReadAllText('脚本名.ps1',[Text.Encoding]::UTF8); Invoke-Expression $s" 显式按 UTF-8 读取。`,
+      `  - 不确定命令是否存在时先用 where 探测再执行，不要在同一 Step 并行发出多条同类命令重复失败。`,
     );
   } else {
     lines.push("- run_command 通过 /bin/bash -lc 执行（bash 语法）。");
