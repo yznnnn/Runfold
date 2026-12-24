@@ -274,9 +274,10 @@ export class VsCodeAgentHost implements AgentHost {
     return new Promise<CommandResult>((resolve) => {
       const isWindows = process.platform === "win32";
       const child = isWindows
-        ? spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", command], {
+        ? spawn(command, {
             cwd: root,
             env: process.env,
+            shell: true,
             windowsHide: true,
           })
         : spawn("/bin/bash", ["-lc", command], { cwd: root, env: process.env });
@@ -289,7 +290,9 @@ export class VsCodeAgentHost implements AgentHost {
       let stderrTruncated = false;
       let timedOut = false;
       let settled = false;
+      let exitCode: number | null = null;
       let timer: NodeJS.Timeout | undefined;
+      let graceTimer: NodeJS.Timeout | undefined;
 
       const markTruncated = (stream: "stdout" | "stderr") => {
         if (stream === "stdout") {
@@ -327,6 +330,9 @@ export class VsCodeAgentHost implements AgentHost {
         if (timer) {
           clearTimeout(timer);
         }
+        if (graceTimer) {
+          clearTimeout(graceTimer);
+        }
         resolve({
           exitCode,
           stdout: toLimitedOutput(Buffer.concat(stdoutChunks), stdoutTruncated),
@@ -345,21 +351,43 @@ export class VsCodeAgentHost implements AgentHost {
         append("stderr", Buffer.from(String(error), "utf8"));
         finish(null);
       });
-      child.on("close", (code) => finish(code));
+      child.on("close", (code) => {
+        finish(code ?? exitCode);
+      });
+      // 后台启动的子进程（如 start /b）可能继承 stdout/stderr 管道，
+      // 导致 shell 已退出但 close 事件一直不触发；命令结束后短暂等待输出排空即收尾。
+      child.on("exit", (code) => {
+        exitCode = code;
+        if (settled) {
+          return;
+        }
+        graceTimer = setTimeout(() => {
+          child.stdout.destroy();
+          child.stderr.destroy();
+          finish(exitCode);
+        }, 300);
+      });
 
       timer = setTimeout(() => {
         timedOut = true;
         if (isWindows && child.pid) {
           try {
-            spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], {
+            const killer = spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], {
               windowsHide: true,
             });
+            killer.on("error", () => child.kill());
           } catch {
             child.kill();
           }
         } else {
           child.kill("SIGKILL");
         }
+        // 兜底：即使进程树未清理成功或管道未关闭，超时后也保证返回
+        setTimeout(() => {
+          child.stdout.destroy();
+          child.stderr.destroy();
+          finish(exitCode);
+        }, 1500);
       }, timeoutMs);
     });
   }
