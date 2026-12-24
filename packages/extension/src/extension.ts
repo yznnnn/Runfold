@@ -46,7 +46,7 @@ import { SessionStore, type LoadedSession } from "./session-store";
 import { SkillManager } from "./skills/manager";
 import { isSafeFileId } from "./storage";
 import { BrowserManager } from "./browser/manager";
-import { BrowserPanelManager } from "./browser/panel";
+import { BROWSER_VIEW_TYPE, BrowserPanelManager } from "./browser/panel";
 import { BrowserSettingsStore } from "./browser/settings";
 import { createBrowserTools } from "./browser/tools";
 
@@ -397,6 +397,12 @@ class NativeAgentController {
       log,
       onUserClose: (sessionId) => {
         void this.handleBrowserPanelClosedByUser(sessionId);
+      },
+      onVisibilityChange: (sessionId, visible) => {
+        this.browserManager.setStreamingActive(sessionId, visible);
+      },
+      onFrameAck: (sessionId, seq) => {
+        this.browserManager.ackFrame(sessionId, seq);
       },
     });
     this.browserManager = new BrowserManager({
@@ -887,6 +893,10 @@ class NativeAgentController {
 
   private async handleBrowserPanelClosedByUser(sessionId: string): Promise<void> {
     await this.browserManager.closeSession(sessionId, "closed");
+  }
+
+  reviveBrowserPanel(panel: vscode.WebviewPanel, sessionId: string): void {
+    this.browserPanelManager.revive(panel, sessionId);
   }
 
   private async setBrowserEnabled(enabled: boolean): Promise<void> {
@@ -2114,6 +2124,16 @@ export function activate(context: vscode.ExtensionContext): void {
           return;
         }
         await controller.reviveSessionPanel(panel, sessionId);
+      },
+    }),
+    vscode.window.registerWebviewPanelSerializer(BROWSER_VIEW_TYPE, {
+      deserializeWebviewPanel: async (panel, state) => {
+        const sessionId = (state as { sessionId?: unknown } | undefined)?.sessionId;
+        if (typeof sessionId !== "string" || !isSafeFileId(sessionId)) {
+          panel.dispose();
+          return;
+        }
+        controller.reviveBrowserPanel(panel, sessionId);
       },
     }),
     vscode.commands.registerCommand("nativeAgent.newSession", () => {

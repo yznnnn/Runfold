@@ -12,6 +12,8 @@ interface PanelRecord {
   panel: vscode.WebviewPanel;
   disposables: vscode.Disposable[];
   ready: boolean;
+  visible: boolean;
+  streaming: boolean;
   suppressClose: boolean;
 }
 
@@ -19,6 +21,9 @@ export interface BrowserPanelManagerOptions {
   extensionUri: vscode.Uri;
   log: (line: string) => void;
   onUserClose: (sessionId: string) => void;
+  /** 面板可见且就绪时请求开启连续画面，隐藏或关闭时暂停 */
+  onVisibilityChange?: (sessionId: string, visible: boolean) => void;
+  onFrameAck?: (sessionId: string, seq: number) => void;
 }
 
 /**
@@ -50,35 +55,25 @@ export class BrowserPanelManager {
         localResourceRoots: [vscode.Uri.joinPath(this.options.extensionUri, "dist")],
       },
     );
-    panel.iconPath = vscode.Uri.joinPath(this.options.extensionUri, "assets", "agent.svg");
-    const record: PanelRecord = { panel, disposables: [], ready: false, suppressClose: false };
-    panel.webview.html = this.buildHtml(panel.webview);
-    record.disposables.push(
-      panel.webview.onDidReceiveMessage((message: BrowserPanelCommand) => {
-        this.handleCommand(sessionId, record, message);
-      }),
-    );
-    record.disposables.push(
-      panel.onDidDispose(() => {
-        if (this.panels.get(sessionId) !== record) {
-          return;
-        }
-        this.panels.delete(sessionId);
-        this.clearCache(sessionId);
-        for (const disposable of record.disposables.splice(0)) {
-          try {
-            disposable.dispose();
-          } catch {
-            // 忽略释放异常
-          }
-        }
-        if (!record.suppressClose && !this.disposing) {
-          this.options.log(`[browser-panel] 用户关闭浏览器标签页 session=${sessionId}`);
-          this.options.onUserClose(sessionId);
-        }
-      }),
-    );
-    this.panels.set(sessionId, record);
+    this.attachPanel(sessionId, panel);
+  }
+
+  /** 恢复扩展重载后由 VS Code 重新创建的投影面板；浏览器上下文会在下次工具调用时按需重建 */
+  revive(panel: vscode.WebviewPanel, sessionId: string): void {
+    const existing = this.panels.get(sessionId);
+    if (existing && existing.panel !== panel) {
+      panel.dispose();
+      return;
+    }
+    if (!this.stateCache.has(sessionId)) {
+      this.stateCache.set(sessionId, {
+        type: "state",
+        url: "",
+        title: "",
+        status: "idle",
+      });
+    }
+    this.attachPanel(sessionId, panel);
   }
 
   handleEvent(sessionId: string, event: BrowserPanelEvent): void {
@@ -114,6 +109,9 @@ export class BrowserPanelManager {
       return;
     }
     record.suppressClose = true;
+    record.visible = false;
+    record.ready = false;
+    this.syncStreaming(sessionId, record);
     this.panels.delete(sessionId);
     for (const disposable of record.disposables.splice(0)) {
       try {
@@ -143,6 +141,64 @@ export class BrowserPanelManager {
     this.actionCache.clear();
   }
 
+  private attachPanel(sessionId: string, panel: vscode.WebviewPanel): void {
+    const record: PanelRecord = {
+      panel,
+      disposables: [],
+      ready: false,
+      visible: panel.visible,
+      streaming: false,
+      suppressClose: false,
+    };
+    panel.iconPath = vscode.Uri.joinPath(this.options.extensionUri, "assets", "agent.svg");
+    panel.webview.options = {
+      enableScripts: true,
+      localResourceRoots: [vscode.Uri.joinPath(this.options.extensionUri, "dist")],
+    };
+    panel.webview.html = this.buildHtml(panel.webview, sessionId);
+    record.disposables.push(
+      panel.webview.onDidReceiveMessage((message: BrowserPanelCommand) => {
+        this.handleCommand(sessionId, record, message);
+      }),
+    );
+    record.disposables.push(
+      panel.onDidChangeViewState((event) => {
+        if (this.panels.get(sessionId) !== record) {
+          return;
+        }
+        const visible = event.webviewPanel.visible;
+        if (record.visible !== visible) {
+          record.visible = visible;
+          this.syncStreaming(sessionId, record);
+        }
+      }),
+    );
+    record.disposables.push(
+      panel.onDidDispose(() => {
+        if (this.panels.get(sessionId) !== record) {
+          return;
+        }
+        record.visible = false;
+        record.ready = false;
+        this.syncStreaming(sessionId, record);
+        this.panels.delete(sessionId);
+        this.clearCache(sessionId);
+        for (const disposable of record.disposables.splice(0)) {
+          try {
+            disposable.dispose();
+          } catch {
+            // 忽略释放异常
+          }
+        }
+        if (!record.suppressClose && !this.disposing) {
+          this.options.log(`[browser-panel] 用户关闭浏览器标签页 session=${sessionId}`);
+          this.options.onUserClose(sessionId);
+        }
+      }),
+    );
+    this.panels.set(sessionId, record);
+  }
+
   private handleCommand(sessionId: string, record: PanelRecord, message: BrowserPanelCommand): void {
     if (!message || typeof message !== "object") {
       return;
@@ -151,9 +207,14 @@ export class BrowserPanelManager {
       case "ready": {
         record.ready = true;
         this.flushCache(sessionId, record);
+        record.visible = record.panel.visible;
+        this.syncStreaming(sessionId, record);
         break;
       }
       case "frame_ack": {
+        if (typeof message.seq === "number") {
+          this.options.onFrameAck?.(sessionId, message.seq);
+        }
         break;
       }
       default: {
@@ -161,6 +222,15 @@ export class BrowserPanelManager {
         break;
       }
     }
+  }
+
+  private syncStreaming(sessionId: string, record: PanelRecord): void {
+    const desired = record.ready && record.visible && !this.disposing;
+    if (record.streaming === desired) {
+      return;
+    }
+    record.streaming = desired;
+    this.options.onVisibilityChange?.(sessionId, desired);
   }
 
   private flushCache(sessionId: string, record: PanelRecord): void {
@@ -184,7 +254,7 @@ export class BrowserPanelManager {
     this.actionCache.delete(sessionId);
   }
 
-  private buildHtml(webview: vscode.Webview): string {
+  private buildHtml(webview: vscode.Webview, sessionId: string): string {
     const nonce = crypto.randomBytes(16).toString("hex");
     const scriptUri = webview.asWebviewUri(
       vscode.Uri.joinPath(this.options.extensionUri, "dist", "browser.js"),
@@ -198,6 +268,7 @@ export class BrowserPanelManager {
       `style-src ${webview.cspSource} 'unsafe-inline'`,
       `script-src 'nonce-${nonce}'`,
     ].join("; ");
+    const safeSessionId = sessionId.replace(/[^A-Za-z0-9_-]/g, "");
     return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -208,7 +279,7 @@ export class BrowserPanelManager {
   <title>浏览器</title>
 </head>
 <body>
-  <div id="root" data-view="browser"></div>
+  <div id="root" data-view="browser" data-session-id="${safeSessionId}"></div>
   <script nonce="${nonce}" src="${scriptUri.toString()}"></script>
 </body>
 </html>`;
