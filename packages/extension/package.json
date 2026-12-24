@@ -55,6 +55,11 @@
         "icon": "$(add)"
       },
       {
+        "command": "nativeAgent.openBrowser",
+        "title": "打开浏览器",
+        "icon": "$(globe)"
+      },
+      {
         "command": "nativeAgent.openSettings",
         "title": "打开设置",
         "icon": "$(settings-gear)"
@@ -74,6 +79,11 @@
           "command": "nativeAgent.newSession",
           "when": "view == nativeAgent.history",
           "group": "navigation@1"
+        },
+        {
+          "command": "nativeAgent.openBrowser",
+          "when": "view == nativeAgent.history",
+          "group": "navigation@2"
         }
       ],
       "explorer/context": [

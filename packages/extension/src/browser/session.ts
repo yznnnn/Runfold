@@ -167,6 +167,7 @@ export class BrowserSession {
   private readonly screencast: PageScreencast;
   private page: Page;
   private viewport: { width: number; height: number };
+  private inputQueue: Promise<void> = Promise.resolve();
   private creatingPage = false;
   private frameSeq = 0;
   private closed = false;
@@ -431,6 +432,106 @@ export class BrowserSession {
       }
       this.clearRefs();
       return { url: this.page.url() };
+    });
+  }
+
+  async goForward(): Promise<{ url: string }> {
+    this.assertNoPendingDialog();
+    return this.trackAction("forward", "前进下一页", undefined, async () => {
+      const response = await this.page
+        .goForward({ waitUntil: "domcontentloaded", timeout: NAVIGATION_TIMEOUT_MS })
+        .catch(() => null);
+      if (!response) {
+        throw new Error("没有可前进的下一页历史记录");
+      }
+      this.clearRefs();
+      return { url: this.page.url() };
+    });
+  }
+
+  async reload(): Promise<{ url: string }> {
+    this.assertNoPendingDialog();
+    return this.trackAction("reload", "刷新页面", undefined, async () => {
+      await this.page.reload({ waitUntil: "domcontentloaded", timeout: NAVIGATION_TIMEOUT_MS });
+      this.clearRefs();
+      return { url: this.page.url() };
+    });
+  }
+
+  /** 人工接管：鼠标按下/抬起/移动（坐标相对页面视口 CSS 像素） */
+  inputMouse(
+    action: "move" | "down" | "up",
+    x: number,
+    y: number,
+    button: "left" | "middle" | "right" = "left",
+    clickCount = 1,
+  ): void {
+    if (this.closed || !Number.isFinite(x) || !Number.isFinite(y)) {
+      return;
+    }
+    const px = x;
+    const py = y;
+    const count = Math.min(3, Math.max(1, Math.floor(clickCount)));
+    this.enqueueInput(async () => {
+      await this.page.mouse.move(px, py);
+      if (action === "down") {
+        await this.page.mouse.down({ button, clickCount: count });
+      } else if (action === "up") {
+        await this.page.mouse.up({ button, clickCount: count });
+      }
+    });
+  }
+
+  inputWheel(deltaX: number, deltaY: number, x: number, y: number): void {
+    if (
+      this.closed ||
+      !Number.isFinite(x) ||
+      !Number.isFinite(y) ||
+      !Number.isFinite(deltaX) ||
+      !Number.isFinite(deltaY)
+    ) {
+      return;
+    }
+    const px = x;
+    const py = y;
+    const dx = Math.max(-2000, Math.min(2000, deltaX));
+    const dy = Math.max(-2000, Math.min(2000, deltaY));
+    this.enqueueInput(async () => {
+      await this.page.mouse.move(px, py);
+      await this.page.mouse.wheel(dx, dy);
+    });
+  }
+
+  inputKey(key: string, modifiers: string[] = []): void {
+    if (this.closed || !key || key.length > 40) {
+      return;
+    }
+    const allowed = new Set(["Alt", "Control", "Meta", "Shift"]);
+    const combo = [...modifiers.filter((item) => allowed.has(item)).slice(0, 3), key].join("+");
+    this.enqueueInput(async () => {
+      await this.page.keyboard.press(combo);
+    });
+  }
+
+  inputText(text: string): void {
+    if (this.closed || !text) {
+      return;
+    }
+    this.enqueueInput(async () => {
+      await this.page.keyboard.insertText(text);
+    });
+  }
+
+  private enqueueInput(task: () => Promise<void>): void {
+    this.inputQueue = this.inputQueue.then(async () => {
+      if (this.closed) {
+        return;
+      }
+      try {
+        await task();
+      } catch (error) {
+        this.log?.(`[browser:${this.id}] 人工输入注入失败：${errorMessage(error)}`);
+      }
     });
   }
 

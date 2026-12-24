@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { BrowserPanelEvent, BrowserStatus } from "../../../extension/src/browser/protocol";
+import { ArrowLeft, ArrowRight, Hand, RotateCw } from "lucide-react";
+import type {
+  BrowserModifierKey,
+  BrowserMouseButton,
+  BrowserPanelEvent,
+  BrowserStatus,
+} from "../../../extension/src/browser/protocol";
 import { browserApi, onBrowserPanelEvent } from "./browserApi";
 
 type DisplayStatus = BrowserStatus | "waiting" | "closed";
@@ -39,6 +45,7 @@ const STATUS_LABEL: Record<DisplayStatus, string> = {
 
 const MIN_CONTAINER_SIDE = 40;
 const RESIZE_DEBOUNCE_MS = 150;
+const MOUSE_MOVE_THROTTLE_MS = 16;
 
 function closeBitmap(source: CanvasImageSource | null): void {
   if (!source || !("close" in source)) {
@@ -97,15 +104,30 @@ async function decodeBase64Jpeg(base64: string): Promise<CanvasImageSource> {
   }
 }
 
+function pointerButton(button: number): BrowserMouseButton {
+  if (button === 1) {
+    return "middle";
+  }
+  if (button === 2) {
+    return "right";
+  }
+  return "left";
+}
+
 export function BrowserView() {
   const [info, setInfo] = useState<UiState>({ url: "", title: "", status: "waiting" });
   const [action, setAction] = useState<ActionState | null>(null);
   const [dims, setDims] = useState({ width: 0, height: 0 });
   const [frameSize, setFrameSize] = useState<FrameSize | null>(null);
   const [hasFrame, setHasFrame] = useState(false);
+  const [address, setAddress] = useState("");
+  const [takeover, setTakeover] = useState(false);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+  const addressInputRef = useRef<HTMLInputElement | null>(null);
+  const hiddenInputRef = useRef<HTMLTextAreaElement | null>(null);
   const bitmapRef = useRef<CanvasImageSource | null>(null);
   const pendingFrameRef = useRef<PendingFrame | null>(null);
   const decodingRef = useRef(false);
@@ -116,6 +138,10 @@ export function BrowserView() {
   const actionSeqRef = useRef(0);
   const actionTimerRef = useRef<number | undefined>(undefined);
   const schedulePumpRef = useRef<() => void>(() => undefined);
+  const composingRef = useRef(false);
+  const pointerDownRef = useRef(false);
+  const lastMoveAtRef = useRef(0);
+  const clickStateRef = useRef({ time: 0, x: 0, y: 0, count: 0 });
 
   const drawBitmap = useCallback(() => {
     const canvas = canvasRef.current;
@@ -234,6 +260,9 @@ export function BrowserView() {
             status: event.status,
             ...(event.error ? { error: event.error } : {}),
           });
+          if (document.activeElement !== addressInputRef.current) {
+            setAddress(event.url === "about:blank" ? "" : event.url);
+          }
           break;
         }
         case "frame": {
@@ -271,7 +300,8 @@ export function BrowserView() {
           frameSizeRef.current = null;
           setFrameSize(null);
           setHasFrame(false);
-          setInfo({ url: "", title: "", status: "closed" });
+          setInfo({ url: "", title: "", status: "closed", error: undefined });
+          setAddress("");
           setAction(null);
           const canvas = canvasRef.current;
           if (canvas) {
@@ -355,6 +385,233 @@ export function BrowserView() {
     };
   }, [drawBitmap]);
 
+  useEffect(() => {
+    const input = hiddenInputRef.current;
+    if (!input) {
+      return;
+    }
+    if (takeover) {
+      input.value = "";
+      input.focus();
+    } else {
+      input.blur();
+      input.value = "";
+      composingRef.current = false;
+      pointerDownRef.current = false;
+    }
+  }, [takeover]);
+
+  const mapPointer = useCallback(
+    (clientX: number, clientY: number): { x: number; y: number } | null => {
+      const stage = stageRef.current;
+      if (!stage) {
+        return null;
+      }
+      const rect = stage.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) {
+        return null;
+      }
+      const logical = frameSizeRef.current;
+      const logicalWidth = logical && logical.width > 0 ? logical.width : rect.width;
+      const logicalHeight = logical && logical.height > 0 ? logical.height : rect.height;
+      const scale = Math.min(rect.width / logicalWidth, rect.height / logicalHeight);
+      if (scale <= 0) {
+        return null;
+      }
+      const drawWidth = logicalWidth * scale;
+      const drawHeight = logicalHeight * scale;
+      const offsetX = (rect.width - drawWidth) / 2;
+      const offsetY = (rect.height - drawHeight) / 2;
+      const x = (clientX - rect.left - offsetX) / scale;
+      const y = (clientY - rect.top - offsetY) / scale;
+      return {
+        x: Math.max(0, Math.min(logicalWidth, x)),
+        y: Math.max(0, Math.min(logicalHeight, y)),
+      };
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const overlay = overlayRef.current;
+    if (!overlay) {
+      return;
+    }
+    const onWheel = (event: WheelEvent) => {
+      if (!takeover) {
+        return;
+      }
+      event.preventDefault();
+      const mapped = mapPointer(event.clientX, event.clientY);
+      if (!mapped) {
+        return;
+      }
+      browserApi.postMessage({
+        type: "wheel",
+        deltaX: event.deltaX,
+        deltaY: event.deltaY,
+        x: mapped.x,
+        y: mapped.y,
+      });
+    };
+    overlay.addEventListener("wheel", onWheel, { passive: false });
+    return () => overlay.removeEventListener("wheel", onWheel);
+  }, [takeover, mapPointer]);
+
+  const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!takeover) {
+      return;
+    }
+    event.preventDefault();
+    hiddenInputRef.current?.focus();
+    const mapped = mapPointer(event.clientX, event.clientY);
+    if (!mapped) {
+      return;
+    }
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // 指针捕获失败不影响后续事件
+    }
+    pointerDownRef.current = true;
+    const button = pointerButton(event.button);
+    const now = performance.now();
+    const previous = clickStateRef.current;
+    const clickCount =
+      button === "left" &&
+      now - previous.time < 400 &&
+      Math.hypot(mapped.x - previous.x, mapped.y - previous.y) < 6
+        ? Math.min(3, previous.count + 1)
+        : 1;
+    clickStateRef.current = { time: now, x: mapped.x, y: mapped.y, count: clickCount };
+    browserApi.postMessage({
+      type: "mouse",
+      action: "move",
+      x: mapped.x,
+      y: mapped.y,
+      button,
+      clickCount,
+    });
+    browserApi.postMessage({
+      type: "mouse",
+      action: "down",
+      x: mapped.x,
+      y: mapped.y,
+      button,
+      clickCount,
+    });
+  };
+
+  const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!takeover) {
+      return;
+    }
+    const now = performance.now();
+    if (!pointerDownRef.current && now - lastMoveAtRef.current < MOUSE_MOVE_THROTTLE_MS) {
+      return;
+    }
+    lastMoveAtRef.current = now;
+    const mapped = mapPointer(event.clientX, event.clientY);
+    if (!mapped) {
+      return;
+    }
+    browserApi.postMessage({
+      type: "mouse",
+      action: "move",
+      x: mapped.x,
+      y: mapped.y,
+      button: pointerButton(event.button),
+      clickCount: 1,
+    });
+  };
+
+  const handlePointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!takeover) {
+      return;
+    }
+    event.preventDefault();
+    pointerDownRef.current = false;
+    const mapped = mapPointer(event.clientX, event.clientY);
+    if (!mapped) {
+      return;
+    }
+    browserApi.postMessage({
+      type: "mouse",
+      action: "up",
+      x: mapped.x,
+      y: mapped.y,
+      button: pointerButton(event.button),
+      clickCount: Math.max(1, clickStateRef.current.count),
+    });
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      // 忽略释放指针捕获失败
+    }
+  };
+
+  const handleHiddenKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!takeover) {
+      return;
+    }
+    const native = event.nativeEvent;
+    if (native.isComposing || composingRef.current || event.key === "Process" || native.keyCode === 229) {
+      return;
+    }
+    if (["Shift", "Control", "Alt", "Meta"].includes(event.key)) {
+      return;
+    }
+    const modifiers: BrowserModifierKey[] = [];
+    if (event.altKey) modifiers.push("Alt");
+    if (event.ctrlKey) modifiers.push("Control");
+    if (event.metaKey) modifiers.push("Meta");
+    if (event.shiftKey) modifiers.push("Shift");
+    const printable = event.key.length === 1;
+    const onlyShift = modifiers.every((modifier) => modifier === "Shift");
+    if (printable && onlyShift) {
+      // 普通字符交给隐藏 textarea 的 input 事件统一转发文本
+      return;
+    }
+    event.preventDefault();
+    browserApi.postMessage({ type: "key", key: event.key, modifiers });
+  };
+
+  const handleHiddenInput = (event: React.FormEvent<HTMLTextAreaElement>) => {
+    if (!takeover || composingRef.current) {
+      return;
+    }
+    if ((event.nativeEvent as InputEvent).isComposing) {
+      return;
+    }
+    const target = event.currentTarget;
+    const text = target.value;
+    target.value = "";
+    if (text) {
+      browserApi.postMessage({ type: "text", text });
+    }
+  };
+
+  const handleCompositionEnd = (event: React.CompositionEvent<HTMLTextAreaElement>) => {
+    composingRef.current = false;
+    const target = event.currentTarget;
+    const text = target.value;
+    target.value = "";
+    if (takeover && text) {
+      browserApi.postMessage({ type: "text", text });
+    }
+  };
+
+  const handlePaste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    if (!takeover) {
+      return;
+    }
+    event.preventDefault();
+    const text = event.clipboardData.getData("text");
+    if (text) {
+      browserApi.postMessage({ type: "text", text });
+    }
+  };
+
   const marker =
     action &&
     action.x !== undefined &&
@@ -385,7 +642,70 @@ export function BrowserView() {
             {info.url || "尚未打开页面"}
           </div>
         </div>
+        {takeover && <span className="browser-badge status-takeover">手动接管</span>}
         <span className={`browser-badge status-${info.status}`}>{STATUS_LABEL[info.status]}</span>
+      </div>
+      <div className="browser-toolbar">
+        <button
+          type="button"
+          className="browser-nav-btn"
+          title="后退"
+          aria-label="后退"
+          onClick={() => browserApi.postMessage({ type: "back" })}
+        >
+          <ArrowLeft size={14} />
+        </button>
+        <button
+          type="button"
+          className="browser-nav-btn"
+          title="前进"
+          aria-label="前进"
+          onClick={() => browserApi.postMessage({ type: "forward" })}
+        >
+          <ArrowRight size={14} />
+        </button>
+        <button
+          type="button"
+          className="browser-nav-btn"
+          title="刷新"
+          aria-label="刷新页面"
+          onClick={() => browserApi.postMessage({ type: "reload" })}
+        >
+          <RotateCw size={14} />
+        </button>
+        <form
+          className="browser-address-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const target = address.trim();
+            if (!target) {
+              return;
+            }
+            browserApi.postMessage({ type: "navigate", url: target });
+            addressInputRef.current?.blur();
+          }}
+        >
+          <input
+            ref={addressInputRef}
+            className="browser-address"
+            value={address}
+            onChange={(event) => setAddress(event.target.value)}
+            onFocus={(event) => event.currentTarget.select()}
+            placeholder="输入网址后回车，如 example.com"
+            spellCheck={false}
+            aria-label="地址栏"
+          />
+        </form>
+        <button
+          type="button"
+          className={`browser-takeover-btn${takeover ? " active" : ""}`}
+          title={takeover ? "交还控制权" : "人工接管鼠标和键盘"}
+          aria-label={takeover ? "交还控制权" : "人工接管"}
+          onClick={() => setTakeover((value) => !value)}
+        >
+          <Hand size={13} />
+          <span>{takeover ? "交还" : "接管"}</span>
+        </button>
       </div>
       <div className="browser-stage" ref={stageRef}>
         <canvas className="browser-canvas" ref={canvasRef} />
@@ -408,6 +728,35 @@ export function BrowserView() {
             <span className="browser-action-label">{action.label}</span>
           </div>
         )}
+        <div
+          ref={overlayRef}
+          className={`browser-interaction-layer${takeover ? " active" : ""}`}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          onContextMenu={(event) => {
+            if (takeover) {
+              event.preventDefault();
+            }
+          }}
+        />
+        <textarea
+          ref={hiddenInputRef}
+          className="browser-takeover-input"
+          aria-hidden="true"
+          tabIndex={-1}
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          onKeyDown={handleHiddenKeyDown}
+          onInput={handleHiddenInput}
+          onCompositionStart={() => {
+            composingRef.current = true;
+          }}
+          onCompositionEnd={handleCompositionEnd}
+          onPaste={handlePaste}
+        />
       </div>
     </div>
   );

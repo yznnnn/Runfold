@@ -9,6 +9,8 @@ export type BrowserActionKind =
   | "wait"
   | "screenshot"
   | "back"
+  | "forward"
+  | "reload"
   | "tabs"
   | "dialog";
 
@@ -27,10 +29,27 @@ export type BrowserPanelEvent =
     }
   | { type: "closed" };
 
+export type BrowserMouseButton = "left" | "middle" | "right";
+
+export type BrowserModifierKey = "Alt" | "Control" | "Meta" | "Shift";
+
 export type BrowserPanelCommand =
   | { type: "ready" }
   | { type: "frame_ack"; seq: number }
   | { type: "resize"; width: number; height: number }
   | { type: "navigate"; url: string }
   | { type: "back" }
-  | { type: "reload" };
+  | { type: "forward" }
+  | { type: "reload" }
+  | { type: "takeover"; enabled: boolean }
+  | {
+      type: "mouse";
+      action: "move" | "down" | "up";
+      x: number;
+      y: number;
+      button?: BrowserMouseButton;
+      clickCount?: number;
+    }
+  | { type: "wheel"; deltaX: number; deltaY: number; x: number; y: number }
+  | { type: "key"; key: string; modifiers?: BrowserModifierKey[] }
+  | { type: "text"; text: string };

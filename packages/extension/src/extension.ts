@@ -49,6 +49,7 @@ import { BrowserManager } from "./browser/manager";
 import { BROWSER_VIEW_TYPE, BrowserPanelManager } from "./browser/panel";
 import { BrowserSettingsStore } from "./browser/settings";
 import { createBrowserTools } from "./browser/tools";
+import type { BrowserPanelCommand } from "./browser/protocol";
 
 const MAX_UI_TOOL_RESULT = 12000;
 const MAX_IMAGES_PER_MESSAGE = 4;
@@ -295,6 +296,22 @@ function modelDisplayName(config: AgentConfig): string {
   return config.provider === "mock" ? "Mock 模型" : config.model || "(未设置模型)";
 }
 
+/** 地址栏输入规范化：没有协议时本地地址默认 http，其余默认 https */
+function normalizeBrowserAddress(raw: string): string {
+  const input = String(raw ?? "").trim();
+  if (!input) {
+    throw new Error("请输入网址");
+  }
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(input)) {
+    return input;
+  }
+  const isLocal =
+    /^(localhost(?::\d+)?(?:\/|$)|127\.|0\.0\.0\.0|\[::1\]|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(
+      input,
+    );
+  return `${isLocal ? "http" : "https"}://${input}`;
+}
+
 interface BuildingToolCall {
   id: string;
   name: string;
@@ -403,6 +420,9 @@ class NativeAgentController {
       },
       onResize: (sessionId, width, height) => {
         this.browserManager.setViewport(sessionId, width, height);
+      },
+      onCommand: (sessionId, command) => {
+        void this.handleBrowserPanelCommand(sessionId, command);
       },
     });
     this.browserManager = new BrowserManager({
@@ -897,6 +917,92 @@ class NativeAgentController {
 
   reviveBrowserPanel(panel: vscode.WebviewPanel, sessionId: string): void {
     this.browserPanelManager.revive(panel, sessionId);
+  }
+
+  /** 打开一个不依赖 Agent 会话的独立手动浏览器标签页 */
+  async openManualBrowser(): Promise<void> {
+    await this.ensureInitialized();
+    if (!this.browserEnabled) {
+      void vscode.window.showWarningMessage("请先在“能力管理”中启用浏览器控制，再打开浏览器。");
+      return;
+    }
+    const sessionId = `manual-${crypto.randomBytes(6).toString("hex")}`;
+    this.output.appendLine(`[browser] 打开手动浏览器 ${sessionId}`);
+    this.browserPanelManager.show(sessionId, vscode.ViewColumn.Active);
+  }
+
+  private async handleBrowserPanelCommand(
+    sessionId: string,
+    command: BrowserPanelCommand,
+  ): Promise<void> {
+    switch (command.type) {
+      case "navigate": {
+        try {
+          const target = normalizeBrowserAddress(command.url);
+          const session = await this.browserManager.getOrCreateSession(sessionId);
+          await session.navigate(target);
+        } catch (error) {
+          await this.reportBrowserPanelError(sessionId, error);
+        }
+        break;
+      }
+      case "back":
+      case "forward":
+      case "reload": {
+        const session = this.browserManager.getExistingSession(sessionId);
+        if (!session) {
+          return;
+        }
+        try {
+          if (command.type === "back") {
+            await session.back();
+          } else if (command.type === "forward") {
+            await session.goForward();
+          } else {
+            await session.reload();
+          }
+        } catch (error) {
+          await this.reportBrowserPanelError(sessionId, error);
+        }
+        break;
+      }
+      case "mouse": {
+        const session = this.browserManager.getExistingSession(sessionId);
+        session?.inputMouse(command.action, command.x, command.y, command.button, command.clickCount);
+        break;
+      }
+      case "wheel": {
+        const session = this.browserManager.getExistingSession(sessionId);
+        session?.inputWheel(command.deltaX, command.deltaY, command.x, command.y);
+        break;
+      }
+      case "key": {
+        const session = this.browserManager.getExistingSession(sessionId);
+        session?.inputKey(command.key, command.modifiers ?? []);
+        break;
+      }
+      case "text": {
+        const session = this.browserManager.getExistingSession(sessionId);
+        session?.inputText(command.text);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  private async reportBrowserPanelError(sessionId: string, error: unknown): Promise<void> {
+    const message = error instanceof Error ? error.message : String(error);
+    this.output.appendLine(`[browser] 手动浏览操作失败 session=${sessionId}：${message}`);
+    const session = this.browserManager.getExistingSession(sessionId);
+    const info = session ? await session.getInfo().catch(() => ({ url: "", title: "" })) : { url: "", title: "" };
+    this.browserPanelManager.handleEvent(sessionId, {
+      type: "state",
+      url: info.url,
+      title: info.title,
+      status: "error",
+      error: message,
+    });
   }
 
   private async setBrowserEnabled(enabled: boolean): Promise<void> {
@@ -2138,6 +2244,9 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand("nativeAgent.newSession", () => {
       void controller.createNewSession();
+    }),
+    vscode.commands.registerCommand("nativeAgent.openBrowser", () => {
+      void controller.openManualBrowser();
     }),
     vscode.commands.registerCommand("nativeAgent.addFileContext", (uri?: vscode.Uri) => {
       void controller.addFileContext(uri);

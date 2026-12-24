@@ -25,6 +25,8 @@ export interface BrowserPanelManagerOptions {
   onVisibilityChange?: (sessionId: string, visible: boolean) => void;
   /** 投影容器尺寸变化，用于驱动浏览器视口自适应 */
   onResize?: (sessionId: string, width: number, height: number) => void;
+  /** 手动浏览与人工接管指令（导航、前进后退、鼠标/键盘/滚轮输入等） */
+  onCommand?: (sessionId: string, command: BrowserPanelCommand) => void;
 }
 
 /**
@@ -230,7 +232,7 @@ export class BrowserPanelManager {
         break;
       }
       default: {
-        // navigate / back / reload 为后续手动浏览预留，首期不处理
+        this.options.onCommand?.(sessionId, message);
         break;
       }
     }
