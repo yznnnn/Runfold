@@ -11,6 +11,7 @@
     "package": "node scripts/build.mjs && node scripts/package.mjs",
     "install:ext": "node scripts/install-extension.mjs",
     "test:websearch": "node --test packages/extension/test/websearch-fixtures.test.mjs",
+    "test:browser": "node --test packages/extension/test/browser-security.test.mjs",
     "eval:windows-skill": "node scripts/eval-windows-skill.mjs --mode both --markdown docs/windows-skill-eval.md"
   },
   "devDependencies": {
@@ -31,5 +32,8 @@
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
     "typescript": "^7.1.2"
+  },
+  "dependencies": {
+    "playwright-core": "1.66.1"
   }
 }
