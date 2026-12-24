@@ -31,6 +31,8 @@ export interface ChatMessage {
   role: "system" | "user" | "assistant" | "tool";
   content: string;
   images?: ImageAttachment[];
+  /** assistant 的思考内容（DeepSeek reasoning_content），带工具调用时需原样回传 */
+  reasoning?: string;
   toolCalls?: ToolCall[];
   toolCallId?: string;
   toolName?: string;
@@ -106,6 +108,14 @@ export interface TurnMeta {
   timestamp?: number;
 }
 
+export interface TokenUsage {
+  promptTokens: number;
+  completionTokens: number;
+  reasoningTokens?: number;
+  cachedTokens?: number;
+  totalTokens?: number;
+}
+
 export interface ProviderBalance {
   /** 已格式化的余额数值（保留两位小数） */
   amount: string;
@@ -115,9 +125,15 @@ export interface ProviderBalance {
   source?: string;
 }
 
+/**
+ * Turn / Step 事件流：一次 send() 对应一个 turn；assistant_start 开启一个 step，
+ * reasoning/text/tool 事件属于当前 step；done/aborted/error 结束当前 turn。
+ */
 export type AgentEvent =
   | { type: "assistant_start"; step: number }
+  | { type: "reasoning_delta"; delta: string }
   | { type: "text_delta"; delta: string }
+  | { type: "step_usage"; usage: TokenUsage }
   | { type: "tool_start"; call: ToolCall }
   | { type: "tool_result"; callId: string; name: string; ok: boolean; content: string }
   | { type: "done"; finishReason: "completed" | "max_steps"; meta?: TurnMeta }
@@ -126,11 +142,14 @@ export type AgentEvent =
 
 export interface ModelRequestOptions {
   signal?: AbortSignal;
+  onReasoningDelta?: (delta: string) => void;
   onTextDelta?: (delta: string) => void;
 }
 
 export interface ModelResponse {
   text: string;
+  reasoning?: string;
+  usage?: TokenUsage;
   toolCalls: ToolCall[];
 }
 

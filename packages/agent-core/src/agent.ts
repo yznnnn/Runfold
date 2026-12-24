@@ -177,22 +177,33 @@ export class AgentSession {
         onEvent({ type: "assistant_start", step });
 
         let streamedText = "";
+        let streamedReasoning = "";
         const response = await model.complete([...this.messages], specs, {
           signal,
+          onReasoningDelta: (delta) => {
+            streamedReasoning += delta;
+            onEvent({ type: "reasoning_delta", delta });
+          },
           onTextDelta: (delta) => {
             streamedText += delta;
             onEvent({ type: "text_delta", delta });
           },
         });
 
+        if (response.usage) {
+          onEvent({ type: "step_usage", usage: response.usage });
+        }
+
         if (signal?.aborted) {
           onEvent({ type: "aborted" });
           return;
         }
 
+        const reasoning = streamedReasoning || response.reasoning || "";
         const assistantMessage: ChatMessage = {
           role: "assistant",
           content: response.text || streamedText,
+          ...(reasoning ? { reasoning } : {}),
           ...(response.toolCalls.length > 0 ? { toolCalls: response.toolCalls } : {}),
         };
         this.messages.push(assistantMessage);

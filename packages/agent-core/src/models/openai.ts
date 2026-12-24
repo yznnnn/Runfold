@@ -3,9 +3,43 @@ import type {
   ModelClient,
   ModelRequestOptions,
   ModelResponse,
+  TokenUsage,
   ToolCall,
   ToolSpec,
 } from "../types";
+
+function parseUsage(raw: unknown): TokenUsage | undefined {
+  if (!raw || typeof raw !== "object") {
+    return undefined;
+  }
+  const record = raw as Record<string, unknown>;
+  const num = (value: unknown): number | undefined =>
+    typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  const promptTokens = num(record.prompt_tokens);
+  const completionTokens = num(record.completion_tokens);
+  const totalTokens = num(record.total_tokens);
+  if (promptTokens === undefined && completionTokens === undefined && totalTokens === undefined) {
+    return undefined;
+  }
+  const completionDetails =
+    record.completion_tokens_details && typeof record.completion_tokens_details === "object"
+      ? (record.completion_tokens_details as Record<string, unknown>)
+      : {};
+  const promptDetails =
+    record.prompt_tokens_details && typeof record.prompt_tokens_details === "object"
+      ? (record.prompt_tokens_details as Record<string, unknown>)
+      : {};
+  const reasoningTokens = num(completionDetails.reasoning_tokens);
+  const cachedTokens =
+    num(record.prompt_cache_hit_tokens) ?? num(promptDetails.cached_tokens);
+  return {
+    promptTokens: promptTokens ?? 0,
+    completionTokens: completionTokens ?? 0,
+    ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
+    ...(cachedTokens !== undefined ? { cachedTokens } : {}),
+    ...(totalTokens !== undefined ? { totalTokens } : {}),
+  };
+}
 
 type OpenAIContentPart =
   | { type: "text"; text: string }
@@ -14,6 +48,7 @@ type OpenAIContentPart =
 interface OpenAIRequestMessage {
   role: string;
   content: string | null | OpenAIContentPart[];
+  reasoning_content?: string;
   tool_calls?: Array<{
     id: string;
     type: "function";
@@ -31,10 +66,12 @@ interface PartialToolCall {
 function toOpenAIMessages(messages: ChatMessage[]): OpenAIRequestMessage[] {
   return messages.map((message) => {
     if (message.role === "assistant") {
+      const reasoning = message.reasoning ? { reasoning_content: message.reasoning } : {};
       if (message.toolCalls && message.toolCalls.length > 0) {
         return {
           role: "assistant",
           content: message.content || null,
+          ...reasoning,
           tool_calls: message.toolCalls.map((call) => ({
             id: call.id,
             type: "function",
@@ -45,7 +82,7 @@ function toOpenAIMessages(messages: ChatMessage[]): OpenAIRequestMessage[] {
           })),
         };
       }
-      return { role: "assistant", content: message.content };
+      return { role: "assistant", content: message.content, ...reasoning };
     }
     if (message.role === "tool") {
       return {
@@ -107,6 +144,7 @@ export class OpenAICompatibleModelClient implements ModelClient {
       model: this.options.model,
       messages: toOpenAIMessages(messages),
       stream: true,
+      stream_options: { include_usage: true },
     };
     if (tools.length > 0) {
       body.tools = tools.map((tool) => ({
@@ -165,6 +203,8 @@ export class OpenAICompatibleModelClient implements ModelClient {
     const decoder = new TextDecoder();
     let buffer = "";
     let text = "";
+    let reasoning = "";
+    let usage: TokenUsage | undefined;
     let finished = false;
     const partials = new Map<number, PartialToolCall>();
 
@@ -178,18 +218,29 @@ export class OpenAICompatibleModelClient implements ModelClient {
       } catch {
         return;
       }
-      const choices = (parsed as { choices?: unknown }).choices;
+      const payload = parsed as { usage?: unknown; choices?: unknown };
+      const parsedUsage = parseUsage(payload.usage);
+      if (parsedUsage) {
+        usage = parsedUsage;
+      }
+      const choices = payload.choices;
       if (!Array.isArray(choices) || choices.length === 0) {
         return;
       }
       const delta = (choices[0] as { delta?: unknown }).delta as
         | {
             content?: unknown;
+            reasoning_content?: unknown;
             tool_calls?: unknown;
           }
         | undefined;
       if (!delta) {
         return;
+      }
+
+      if (typeof delta.reasoning_content === "string" && delta.reasoning_content.length > 0) {
+        reasoning += delta.reasoning_content;
+        requestOptions.onReasoningDelta?.(delta.reasoning_content);
       }
 
       if (typeof delta.content === "string" && delta.content.length > 0) {
@@ -268,7 +319,12 @@ export class OpenAICompatibleModelClient implements ModelClient {
       }))
       .filter((call) => call.name.length > 0);
 
-    return { text, toolCalls };
+    return {
+      text,
+      reasoning: reasoning || undefined,
+      ...(usage ? { usage } : {}),
+      toolCalls,
+    };
   }
 
   private async readNonStreamResponse(
@@ -276,9 +332,11 @@ export class OpenAICompatibleModelClient implements ModelClient {
     requestOptions: ModelRequestOptions,
   ): Promise<ModelResponse> {
     const payload = (await response.json()) as {
+      usage?: unknown;
       choices?: Array<{
         message?: {
           content?: string | null;
+          reasoning_content?: string | null;
           tool_calls?: Array<{
             id?: string;
             function?: { name?: string; arguments?: string };
@@ -287,7 +345,13 @@ export class OpenAICompatibleModelClient implements ModelClient {
       }>;
     };
     const message = payload.choices?.[0]?.message;
+    const usage = parseUsage(payload.usage);
     const text = typeof message?.content === "string" ? message.content : "";
+    const reasoning =
+      typeof message?.reasoning_content === "string" ? message.reasoning_content : "";
+    if (reasoning) {
+      requestOptions.onReasoningDelta?.(reasoning);
+    }
     if (text) {
       requestOptions.onTextDelta?.(text);
     }
@@ -298,6 +362,11 @@ export class OpenAICompatibleModelClient implements ModelClient {
         arguments: parseArgs(call.function?.arguments),
       }))
       .filter((call) => call.name.length > 0);
-    return { text, toolCalls };
+    return {
+      text,
+      reasoning: reasoning || undefined,
+      ...(usage ? { usage } : {}),
+      toolCalls,
+    };
   }
 }
