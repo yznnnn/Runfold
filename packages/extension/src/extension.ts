@@ -412,6 +412,9 @@ class NativeAgentController {
     const styleUri = webview.asWebviewUri(
       vscode.Uri.joinPath(this.context.extensionUri, "dist", "webview.css"),
     );
+    const katexStyleUri = webview.asWebviewUri(
+      vscode.Uri.joinPath(this.context.extensionUri, "dist", "katex.min.css"),
+    );
     const csp = [
       "default-src 'none'",
       `img-src ${webview.cspSource} data:`,
@@ -426,6 +429,7 @@ class NativeAgentController {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="${csp}" />
+  <link rel="stylesheet" href="${katexStyleUri.toString()}" />
   <link rel="stylesheet" href="${styleUri.toString()}" />
   <title>Native Agent POC</title>
 </head>

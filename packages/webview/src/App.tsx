@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useReducer, useRef, useState } from "react";
+import { MarkdownView } from "./MarkdownView";
 import { vscode } from "./vscodeApi";
 import type {
   AgentEvent,
@@ -437,7 +438,7 @@ function MessageView({ message }: { message: UiMessage }) {
     <div className="message assistant-message">
       {message.content.length > 0 && (
         <div className="assistant-bubble">
-          {message.content}
+          <MarkdownView content={message.content} />
           {message.streaming && <span className="cursor" />}
         </div>
       )}
@@ -797,8 +798,32 @@ export function App({ mode }: { mode: ViewKind }) {
   const listRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    let pendingDelta = "";
+    let frame = 0;
+    const flushDeltas = () => {
+      if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+      if (!pendingDelta) {
+        return;
+      }
+      const delta = pendingDelta;
+      pendingDelta = "";
+      dispatch({ type: "agent_event", event: { type: "text_delta", delta } });
+    };
+
     const handler = (event: MessageEvent<ExtensionToWebviewMessage>) => {
       const message = event.data;
+      if (message.type === "agent_event" && message.event.type === "text_delta") {
+        pendingDelta += message.event.delta;
+        if (!frame) {
+          frame = requestAnimationFrame(flushDeltas);
+        }
+        return;
+      }
+      // 其余消息先冲刷已缓冲的流式文本，保证事件顺序
+      flushDeltas();
       switch (message.type) {
         case "init": {
           setConfig(message.config);
@@ -850,7 +875,12 @@ export function App({ mode }: { mode: ViewKind }) {
 
     window.addEventListener("message", handler);
     vscode.postMessage({ type: "init" });
-    return () => window.removeEventListener("message", handler);
+    return () => {
+      if (frame) {
+        cancelAnimationFrame(frame);
+      }
+      window.removeEventListener("message", handler);
+    };
   }, []);
 
   useEffect(() => {

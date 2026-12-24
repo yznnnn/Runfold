@@ -12,6 +12,13 @@ if (!watch) {
 }
 fs.mkdirSync(distDir, { recursive: true });
 
+function copyKatexAssets() {
+  const katexDist = path.join(root, "node_modules", "katex", "dist");
+  fs.copyFileSync(path.join(katexDist, "katex.min.css"), path.join(distDir, "katex.min.css"));
+  fs.cpSync(path.join(katexDist, "fonts"), path.join(distDir, "fonts"), { recursive: true });
+}
+copyKatexAssets();
+
 /** @type {import("esbuild").BuildOptions} */
 const extensionOptions = {
   entryPoints: [path.join(root, "packages/extension/src/extension.ts")],
