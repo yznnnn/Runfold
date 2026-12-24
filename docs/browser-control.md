@@ -2,7 +2,7 @@
 
 本文记录 code-server 原生 Agent 的浏览器控制方案：使用内置工具驱动无头浏览器，并将浏览器画面实时投射到 code-server 的编辑器标签页中，让用户可以看到 Agent 的每一步操作。联网搜索不在本文范围内（见 [mcp-and-skills.md](./mcp-and-skills.md)）。
 
-当前状态：Phase 1 与 Phase 2（连续画面投影、页面查找、标签页、控制台/网络日志、对话框处理、投影面板恢复）均已实现并在本地 code-server（Windows + 无头 Edge）验证通过；`executablePath` 配置 / Chromium 下载引导与 Phase 3 待实施。
+当前状态：Phase 1、Phase 2（连续画面投影、页面查找、标签页、控制台/网络日志、对话框处理、投影面板恢复）以及 Phase 2.5 低延迟投影与自适应视口均已实现，并在本地 code-server（Windows + 无头 Edge）验证通过；`executablePath` 配置 / Chromium 下载引导与人工接管（Phase 3）待实施。
 
 ## 一、目标与非目标
 
@@ -148,7 +148,7 @@
 
 ### 页面与上下文配置
 
-- `headless: true`，固定视口，默认 `1280x720`（后续可在配置中调整）。
+- `headless: true`，默认视口 `1280x720`；投影面板打开后跟随容器尺寸自适应调整（宽 `360–1400`、高 `240–1000`）。
 - 按平台探测系统浏览器可执行文件（当前 Windows 优先 Edge，其次 Chrome），把探测到的路径作为 `executablePath` 传给 `chromium.launch`。
 - 上下文默认隔离：`acceptDownloads: false`，不授予额外权限（剪贴板、定位等），不加载任何用户持久化 profile 或 cookie。
 - 默认语言沿用系统或 `zh-CN`，不设置自定义 User-Agent。
@@ -208,14 +208,15 @@
 
 当前实现以连续画面为主、动作截图兜底：
 
-1. **连续画面（已实现）**：投影面板可见且 Webview 就绪时，通过 Playwright 的 CDP 会话开启 `Page.startScreencast`（`format: "jpeg"`、`quality: 60`、`maxWidth: 1280`、`maxHeight: 720`），最高 10fps（最小间隔 100ms）；收到 `Page.screencastFrame` 后派发帧事件，收到前端 `frame_ack` 后再发送 `Page.screencastFrameAck`；1200ms 未收到 ack 时自动确认，避免画面卡死。
+1. **连续画面（已实现，低延迟模式）**：投影面板可见且 Webview 就绪时，通过 Playwright 的 CDP 会话开启 `Page.startScreencast`（`format: "jpeg"`、`quality: 55`、`maxWidth: 1400`、`maxHeight: 1000`），最高 25fps（最小间隔 40ms）；收到 `Page.screencastFrame` 后立即发送 `Page.screencastFrameAck`，不等待前端确认。
 2. **动作截图兜底**：连续画面未运行时（面板尚未就绪、隐藏或启动失败），每次动作后仍截取一帧 JPEG 并更新缓存，保证打开面板即可看到当前页面。
 
 帧流控制：
 
-- 上一帧未确认前不再派发新帧；低于帧率间隔的帧直接丢弃并立即 ack。
+- 扩展按 `maxFps` 限速，低于帧率间隔的帧直接丢弃并立即 ack；Webview 侧采用 latest-wins，解码期间到达的新帧覆盖待绘制槽位，始终优先绘制最新画面。
 - 面板不可见（标签页切走或最小化）或关闭时调用 `Page.stopScreencast` 暂停推流；恢复可见后重新开启并推送新帧。
-- 帧通过 data URL 传输；`width` / `height` 取自 CDP 元数据（回退到视口尺寸），用于动作坐标换算。
+- 帧事件传输原始 base64 JPEG（不含 `data:` 前缀）；Webview 用 `Blob + createImageBitmap`（回退 `Image`）解码，在 `requestAnimationFrame` 中绘制 Canvas，图像数据不进入 React state。
+- `width` / `height` 取自 CDP 元数据（回退到视口尺寸），用于动作坐标换算；连续画面未运行时由动作截图帧提供相同字段。
 - 投影推流失败不影响工具执行结果。
 
 ### 消息协议
@@ -330,7 +331,7 @@ type BrowserPanelCommand =
 
 ### Phase 2：流畅投影与工具补齐（已实现）
 
-- CDP `Page.startScreencast` 连续画面（最高 10fps）、帧确认与背压丢弃、标签不可见时暂停推流。
+- CDP `Page.startScreencast` 连续画面（初始最高 10fps，后在 Phase 2.5 优化为 25fps）、帧确认与背压丢弃、标签不可见时暂停推流。
 - 增加 `browser_find`、`browser_tabs`、`browser_console_messages`、`browser_network_requests`、`browser_handle_dialog`。
 - 面板恢复/序列化（WebviewPanelSerializer）、多标签页投影切换与页面弹窗自动纳入标签页列表。
 - 验收标准：连续操作观感接近实时；大页面可通过 `browser_find` 定位节点。
@@ -373,11 +374,11 @@ type BrowserPanelCommand =
 
 已确定的实现参数：
 
-- 默认视口 `1280×720`，无头模式；`browser.json` 存放浏览器能力开关。
+- 默认视口 `1280×720`，无头模式；投影面板可见时自适应容器尺寸（宽 `360–1400`、高 `240–1000`）；`browser.json` 存放浏览器能力开关。
 - 快照字符上限 16000、节点上限 240、文本行上限 100；查找匹配默认 20、上限 50。
 - 上下文空闲超时 15 分钟；关闭浏览器标签页即关闭对应 `BrowserContext`。
 - `browser_type` 采用覆盖填充（`fill`）；交互类工具会话内首次调用审批一次；`browser_tabs` 的 `new` / `close` 需要审批。
-- 连续画面最高 10fps、JPEG 质量 60、最大 1280×720；等待 `frame_ack` 超时 1200ms。
+- 连续画面最高 25fps（最小间隔 40ms）、JPEG 质量 55、最大 1400×1000；立即确认 CDP 帧，Webview latest-wins。
 - 控制台保留最近 100 条，网络请求保留最近 120 条。
 
 后续可再决定：
@@ -386,3 +387,42 @@ type BrowserPanelCommand =
 - 是否将浏览器能力开关同时放入模型设置页，或仅保留在能力管理视图。
 - `executablePath` 的配置入口与 Chromium 下载引导方式。
 - 对话框交互是否需要支持 `beforeunload` 等特殊类型，以及更细的日志过滤/单请求详情查看。
+
+## 十五、低延迟投影与自适应视口
+
+实现状态：已完成并验证（2026-12-25）。
+
+### 自适应视口
+
+目标：浏览器视口跟随投影容器尺寸变化，让网页按容器宽度真实响应式重排，画布铺满容器而不是固定 `1280×720` 等比缩放留白。
+
+- Webview 在画面区域使用 `ResizeObserver` 监听容器 CSS 尺寸，首次得到有效尺寸立即上报，后续变化防抖 150ms 上报（宽高变化小于 2px 忽略，0 或过小尺寸忽略）。
+- 新增 Webview → 扩展消息 `{ type: "resize", width, height }`；`BrowserPanelManager` 转发给 `BrowserManager.setViewport(sessionId, width, height)`。
+- `BrowserManager` 记录每个会话期望视口：若会话尚未创建，则在 `getOrCreateSession` 创建 `BrowserContext` 时作为初始 viewport；若会话已存在，则调用 `BrowserSession.setViewportSize()`。
+- 视口尺寸限制：宽 `360–1400`，高 `240–1000`；超出时夹取，画布按比例缩放并居中。
+- `BrowserSession` 保存当前视口，`page.setViewportSize()` 应用当前活动页；切换标签页与新建标签页时自动应用；面板恢复后首次上报的尺寸也会写入期望视口，供下次会话创建使用。
+- 视口变化触发页面重排后旧 ref 可能失效，继续操作前重新调用 `browser_snapshot`；`browser_take_screenshot` 返回当前视口尺寸的截图。
+- 投影帧尺寸元数据取 CDP 元数据（回退到视口尺寸），画布与动作光圈都按该逻辑尺寸换算；自适应后两者一致，无留白且点击叠加仍对齐。
+
+### 低延迟投影优化
+
+当前 10fps + 全链路 ack 串行 + base64 data URL + `<img>` 解码会产生约 100–200ms 的整体观感延迟。改造为“立即确认 + 最新帧优先（latest-wins）”：
+
+1. **取消全链路 ack 串行**：`PageScreencast` 收到 CDP 帧后立即发送 `Page.screencastFrameAck`，不再等待 Webview 的 `frame_ack` 才放行下一帧；`frame_ack` 消息保留协议兼容但不再阻塞画面。旧帧允许丢失，始终优先显示最新帧。
+2. **提高帧率上限**：默认最高帧率从 10fps 提升到 25fps（最小间隔 40ms），上限可由 `maxFps` 配置。
+3. **帧数据减重**：帧事件改为传输原始 base64 JPEG（不含 `data:` 前缀），避免 data URL 拼接与解析；CDP 最大宽度提升到 1400、最大高度提升到 1000，与视口上限对齐，避免大容器下二次缩放。
+4. **Webview 高效解码与渲染**：
+   - 使用 ref 保存最新待绘制帧，Webview 正在解码时新帧只覆盖“待绘制槽位”，旧帧直接丢弃（latest-wins）；
+   - 用 `Blob + createImageBitmap`（不可用时回退 `Image + object URL`）解码，在 `requestAnimationFrame` 中直接绘制到 Canvas；
+   - 图像数据不进入 React state，只在帧尺寸变化时更新尺寸状态；动作光圈、状态栏仍由 React 渲染；
+   - 释放旧 `ImageBitmap`，避免内存持续增长。
+5. **自适应尺寸协同**：容器变小 → 视口与帧像素变少 → 编码与传输成本更低；容器变大时在视口上限内提升清晰度。
+6. **取舍**：immediate-ack + latest-wins 在本地/良好网络下延迟最低，但高帧率与较大画布会增加 CPU 与带宽；弱网场景可后续增加基于 Webview 绘制耗时/丢帧率的自适应帧率与画质回退。
+
+预期效果：本地环境下投影延迟从约 100–200ms 降至约 30–80ms 量级（实际需通过时间戳埋点验证），页面随容器尺寸实时响应式重排。
+
+### 验证结果
+
+- 后端探针：会话创建前设置 `600×900` 视口生效；运行中调整到 `800×500` 后页面 `window.innerWidth/innerHeight` 同步变为 `800×500`；超限尺寸 `3000×2000` 夹取为 `1400×1000`；新标签页继承当前视口；连续画面在 900ms 内收到 13 帧（50ms 一次的页面更新），帧尺寸与视口一致。
+- code-server 端到端：模型调用 `browser_navigate` / `browser_click` / `browser_snapshot`，页面自报尺寸 `523×955` 与投影容器尺寸 `523×955` 完全一致（此前为固定 `1280×720`）；画布左上角像素为页面背景色 `#edf7ff`，无留白；模型回合结束后对画布连续 10 次采样得到 10 个不同画面，画面更新流畅。
+- 后续可选：增加帧时间戳埋点量化各段耗时，并根据 Webview 绘制耗时/丢帧率实现自适应帧率与弱网回退。
