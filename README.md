@@ -7,7 +7,7 @@
 ## 特性
 
 - **极简 Agent Core**：单个 `model -> tool calls -> tool results -> 继续` 循环，零第三方运行时依赖
-- **Pi 风格四工具**：`read_file`、`write_file`、`edit_file`、`run_command`
+- **Pi 风格文件/命令工具**：`read_file`、`write_file`、`edit_file`、`run_command`，外加只读代码检索 `search_files`（文件名 glob + 内容正则）
 - **联网搜索**：`web_search`、`web_fetch` 两个只读工具，基于 DeepSeek Search / Fetch API，回答附带来源链接
 - **审批机制**：写文件与执行命令前弹出审批卡片，由用户允许或拒绝
 - **模型可选**：内置 Mock 模型可离线演示完整链路；也支持 OpenAI 兼容接口（如 DeepSeek）
@@ -93,6 +93,7 @@ pwsh scripts/code-server.ps1
 | 工具 | 作用 | 参数 | 需要审批 |
 | --- | --- | --- | --- |
 | `read_file` | 读取工作区文本文件，支持分段读取 | `path`，可选 `startLine` / `endLine` | 否 |
+| `search_files` | 按文件名 glob 与内容正则检索代码，返回 `路径:行号: 内容`；只传 `glob` 时返回文件列表；跳过 `node_modules`、`.git` 与二进制文件 | `glob`、`pattern` 至少一个，可选 `path` / `caseSensitive` / `maxResults` | 否 |
 | `write_file` | 创建或覆盖文件（完整内容） | `path`、`content` | 是 |
 | `edit_file` | 精确文本替换，`oldText` 必须唯一匹配 | `path`、`oldText`、`newText` | 是 |
 | `run_command` | 在工作区根目录执行 shell 命令 | `command`，可选 `timeoutMs` | 是 |
@@ -105,6 +106,7 @@ pwsh scripts/code-server.ps1
 - 读取文件默认取前 500 行，单文件上限 512KB，拒绝二进制文件
 - 命令默认超时 60 秒、最长 300 秒，输出截断至 128K 字符
 - `edit_file` 未匹配或多处匹配都会直接报错，不会修改文件
+- `search_files` 内容检索单文件上限 1MB、最多扫描 20000 个文件，默认最多返回 100 条（上限 500 条），超出时标记截断
 - 网页正文截断至 12000 字符；网页内容被视为不可信外部数据，不能触发审批绕过或工具调用
 
 ## 开发命令

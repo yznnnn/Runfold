@@ -1,5 +1,11 @@
 import { normalizeHttpUrl } from "./search";
-import type { ToolDefinition, ToolSpec, UserQuestion, UserQuestionOption } from "./types";
+import type {
+  SearchFilesResult,
+  ToolDefinition,
+  ToolSpec,
+  UserQuestion,
+  UserQuestionOption,
+} from "./types";
 
 function stringProp(description: string) {
   return { type: "string", description };
@@ -69,6 +75,23 @@ const runCommandSpec: ToolSpec = {
     additionalProperties: false,
   },
   requiresApproval: true,
+};
+
+const searchFilesSpec: ToolSpec = {
+  name: "search_files",
+  description:
+    "在工作区内按文件名或文件内容检索代码（只读，无需审批）。用 glob 匹配文件路径（支持 *、?、**、{a,b}；不含 / 时匹配文件名，如 *.ts）；用 pattern 按 JavaScript 正则逐行匹配内容，返回 `路径:行号: 内容`；只传 glob 时返回匹配的文件列表。至少提供 glob 或 pattern 之一，自动跳过 node_modules、.git 与二进制文件。",
+  parameters: {
+    type: "object",
+    properties: {
+      pattern: stringProp("逐行匹配的内容正则（JavaScript 正则语法）；与 glob 至少提供一个"),
+      glob: stringProp("匹配文件路径的 glob，如 **/*.ts、src/**/*.{ts,tsx}、*.json；与 pattern 至少提供一个"),
+      path: stringProp("搜索起始目录或文件（相对于工作区根目录，可选，默认整个工作区）"),
+      caseSensitive: { type: "boolean", description: "内容匹配是否区分大小写，默认 false" },
+      maxResults: { type: "number", description: "最多返回的文件数或匹配条数（默认 100，上限 500）" },
+    },
+    additionalProperties: false,
+  },
 };
 
 const askUserSpec: ToolSpec = {
@@ -213,6 +236,7 @@ export const defaultToolSpecs: ToolSpec[] = [
   writeFileSpec,
   editFileSpec,
   runCommandSpec,
+  searchFilesSpec,
   askUserSpec,
   webSearchSpec,
   webFetchSpec,
@@ -231,6 +255,32 @@ function asOptionalNumber(value: unknown): number | undefined {
 
 function json(value: unknown): string {
   return JSON.stringify(value, null, 2);
+}
+
+const MAX_SEARCH_RESULTS = 500;
+
+/** 把检索结果格式化为紧凑的纯文本，比 JSON 更省 token 也更易读 */
+function formatSearchResult(result: SearchFilesResult, hasPattern: boolean): string {
+  const lines: string[] = [];
+  if (hasPattern) {
+    if (result.matches.length === 0) {
+      return "未找到匹配的内容。";
+    }
+    lines.push(`匹配结果（${result.matches.length} 条）：`);
+    for (const match of result.matches) {
+      lines.push(`${match.path}:${match.line}: ${match.text}`);
+    }
+  } else {
+    if (result.files.length === 0) {
+      return "未找到匹配的文件。";
+    }
+    lines.push(`匹配文件（${result.files.length} 个）：`);
+    lines.push(...result.files);
+  }
+  if (result.truncated) {
+    lines.push("（结果已达上限，已截断。请缩小 path/glob 范围、提供更精确的 pattern 或增大 maxResults。）");
+  }
+  return lines.join("\n");
 }
 
 export const coreTools: ToolDefinition[] = [
@@ -292,6 +342,38 @@ export const coreTools: ToolDefinition[] = [
         timeoutMs: asOptionalNumber(args.timeoutMs),
       });
       return { ok: result.exitCode === 0 && !result.timedOut, content: json(result) };
+    },
+  },
+  {
+    spec: searchFilesSpec,
+    async execute(args, { host }) {
+      const pattern = typeof args.pattern === "string" ? args.pattern : "";
+      const glob = typeof args.glob === "string" ? args.glob.trim() : "";
+      if (!pattern && !glob) {
+        throw new Error("至少需要提供 pattern（内容正则）或 glob（文件路径通配）之一");
+      }
+      if (pattern) {
+        try {
+          new RegExp(pattern, args.caseSensitive === true ? "" : "i");
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          throw new Error(`pattern 不是合法的正则表达式：${reason}`);
+        }
+      }
+      const rawMax = asOptionalNumber(args.maxResults);
+      const maxResults =
+        rawMax === undefined
+          ? undefined
+          : Math.min(MAX_SEARCH_RESULTS, Math.max(1, Math.floor(rawMax)));
+      const rootPath = typeof args.path === "string" && args.path.trim() ? args.path.trim() : undefined;
+      const result = await host.searchFiles({
+        ...(pattern ? { pattern } : {}),
+        ...(glob ? { glob } : {}),
+        ...(rootPath ? { path: rootPath } : {}),
+        caseSensitive: args.caseSensitive === true,
+        ...(maxResults !== undefined ? { maxResults } : {}),
+      });
+      return { ok: true, content: formatSearchResult(result, Boolean(pattern)) };
     },
   },
   {

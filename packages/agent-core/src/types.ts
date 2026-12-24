@@ -152,6 +152,34 @@ export interface ReadImageResult {
   attachment: ImageAttachment;
 }
 
+export interface SearchFilesOptions {
+  /** 内容正则（逐行匹配）；与 glob 至少提供一个 */
+  pattern?: string;
+  /** 文件路径 glob（支持 *、?、**、{a,b}；不含 / 时匹配文件名） */
+  glob?: string;
+  /** 搜索起始目录或文件（工作区相对路径，默认整个工作区） */
+  path?: string;
+  caseSensitive?: boolean;
+  /** 最多返回的文件数或匹配条数 */
+  maxResults?: number;
+}
+
+export interface SearchFileMatch {
+  /** 工作区相对路径，使用 / 分隔 */
+  path: string;
+  /** 行号（从 1 开始） */
+  line: number;
+  text: string;
+}
+
+export interface SearchFilesResult {
+  /** 仅按 glob 列文件时返回的匹配文件路径 */
+  files: string[];
+  /** 内容匹配结果（提供 pattern 时返回） */
+  matches: SearchFileMatch[];
+  truncated: boolean;
+}
+
 export interface AgentHost {
   readonly workspaceRoot: string;
   readFile(
@@ -163,6 +191,7 @@ export interface AgentHost {
   writeFile(path: string, content: string): Promise<{ path: string; bytes: number; created: boolean }>;
   editFile(path: string, oldText: string, newText: string): Promise<{ path: string; replaced: number }>;
   runCommand(command: string, options?: { timeoutMs?: number }): Promise<CommandResult>;
+  searchFiles(options: SearchFilesOptions): Promise<SearchFilesResult>;
   webSearch(
     query: string,
     options?: { count?: number; signal?: AbortSignal },
