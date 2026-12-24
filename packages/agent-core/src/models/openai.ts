@@ -86,6 +86,8 @@ export interface OpenAICompatibleOptions {
   baseUrl: string;
   apiKey?: string;
   model: string;
+  /** 调试日志回调：由宿主在开启调试开关时注入，用于输出实际发送的提示词 */
+  debug?: (line: string) => void;
 }
 
 /**
@@ -116,6 +118,16 @@ export class OpenAICompatibleModelClient implements ModelClient {
         },
       }));
       body.tool_choice = "auto";
+    }
+
+    if (this.options.debug) {
+      const system = messages.find((message) => message.role === "system");
+      const systemText = typeof system?.content === "string" ? system.content : "";
+      this.options.debug(
+        `[model request] model=${this.options.model} messages=${messages.length} tools=${tools.length} roles=${messages
+          .map((message) => message.role)
+          .join(",")} systemChars=${systemText.length}\n----- system prompt -----\n${systemText}\n----- end system prompt -----`,
+      );
     }
 
     const headers: Record<string, string> = {

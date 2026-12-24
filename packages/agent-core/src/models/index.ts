@@ -2,7 +2,11 @@ import type { AgentConfig, ModelClient } from "../types";
 import { MockModelClient } from "./mock";
 import { OpenAICompatibleModelClient } from "./openai";
 
-export function createModelClient(config: AgentConfig, apiKey?: string): ModelClient {
+export function createModelClient(
+  config: AgentConfig,
+  apiKey?: string,
+  debug?: (line: string) => void,
+): ModelClient {
   if (config.provider === "mock") {
     return new MockModelClient();
   }
@@ -10,6 +14,7 @@ export function createModelClient(config: AgentConfig, apiKey?: string): ModelCl
     baseUrl: config.baseUrl,
     apiKey,
     model: config.model,
+    debug,
   });
 }
 

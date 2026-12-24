@@ -297,7 +297,12 @@ class NativeAgentController {
         this.output,
         searchProvider,
       );
-      const model = createModelClient(config, apiKey);
+      const debugPrompt = process.env.NATIVE_AGENT_DEBUG_PROMPT === "1";
+      const model = createModelClient(
+        config,
+        apiKey,
+        debugPrompt ? (line) => this.output.appendLine(line) : undefined,
+      );
       this.output.appendLine(
         `[run ${runId}] provider=${config.provider} model=${config.model} search=${config.searchProvider} images=${images.length} prompt=${JSON.stringify(input.slice(0, 120))}`,
       );
@@ -490,7 +495,11 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
 
-  output.appendLine("Native Agent POC activated.");
+  output.appendLine(
+    process.env.NATIVE_AGENT_DEBUG_PROMPT === "1"
+      ? "Native Agent POC activated. [debug] NATIVE_AGENT_DEBUG_PROMPT=1：每次模型请求将输出系统提示词。"
+      : "Native Agent POC activated.",
+  );
 }
 
 export function deactivate(): void {
