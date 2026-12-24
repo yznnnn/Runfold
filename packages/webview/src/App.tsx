@@ -601,6 +601,26 @@ function extractSources(tool: UiToolCall): Array<{ title: string; url: string }>
   }
 }
 
+/** 将消息区域 DOM 序列化为可独立打开的 HTML 片段，去除交互状态并补全来源链接 */
+function buildExportBody(container: HTMLElement): string {
+  const clone = container.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll(".cursor, .thinking").forEach((element) => element.remove());
+  clone.querySelectorAll<HTMLButtonElement>(".source-link").forEach((button) => {
+    const url = button.getAttribute("title") ?? "";
+    if (!/^https?:\/\//i.test(url)) {
+      return;
+    }
+    const link = document.createElement("a");
+    link.className = button.className;
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = button.textContent;
+    button.replaceWith(link);
+  });
+  return `<div class="export-page"><div class="messages">${clone.innerHTML}</div></div>`;
+}
+
 function FoldChevron() {
   return <ChevronDown className="fold-chevron" size={12} strokeWidth={1.75} aria-hidden="true" />;
 }
@@ -1354,6 +1374,14 @@ export function App({ mode }: { mode: ViewKind }) {
     vscode.postMessage({ type: "approval_response", requestId, approved });
   };
 
+  const exportConversation = () => {
+    const container = listRef.current;
+    if (!container || state.messages.length === 0) {
+      return;
+    }
+    vscode.postMessage({ type: "export_html", bodyHtml: buildExportBody(container) });
+  };
+
   const sessionUsage = summarizeSessionUsage(state.messages);
 
   return (
@@ -1542,6 +1570,29 @@ export function App({ mode }: { mode: ViewKind }) {
                   >
                     <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
                     <circle cx="12" cy="13" r="3.5" />
+                  </svg>
+                </button>
+                <button
+                  className="icon-button"
+                  onClick={exportConversation}
+                  disabled={state.messages.length === 0}
+                  title="导出对话为 HTML"
+                  aria-label="导出对话为 HTML"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="16"
+                    height="16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 4v11" />
+                    <path d="M7 11l5 5 5-5" />
+                    <path d="M5 19h14" />
                   </svg>
                 </button>
               </div>

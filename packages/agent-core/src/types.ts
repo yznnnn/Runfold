@@ -193,6 +193,7 @@ export type WebviewToExtensionMessage =
   | { type: "abort" }
   | { type: "new_session" }
   | { type: "save_config"; config: SaveConfigInput }
+  | { type: "export_html"; bodyHtml: string }
   | { type: "open_url"; url: string };
 
 export type ExtensionToWebviewMessage =
