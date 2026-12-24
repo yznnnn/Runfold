@@ -33,6 +33,24 @@ export interface ImageAttachment {
   height?: number;
 }
 
+export interface FileContextItem {
+  kind: "file";
+  /** 工作区相对路径，使用 / 分隔 */
+  path: string;
+}
+
+export interface SelectionContextItem {
+  kind: "selection";
+  /** 工作区相对路径，使用 / 分隔 */
+  path: string;
+  /** 选区起始行（从 1 开始，包含） */
+  startLine: number;
+  /** 选区结束行（从 1 开始，包含） */
+  endLine: number;
+}
+
+export type ChatContextItem = FileContextItem | SelectionContextItem;
+
 export interface ChatMessage {
   role: "system" | "user" | "assistant" | "tool";
   content: string;
@@ -265,7 +283,12 @@ export interface SessionDetails {
 
 export type WebviewToExtensionMessage =
   | { type: "init" }
-  | { type: "send_prompt"; text: string; images?: ImageAttachment[] }
+  | {
+      type: "send_prompt";
+      text: string;
+      images?: ImageAttachment[];
+      contexts?: ChatContextItem[];
+    }
   | { type: "normalize_image_response"; requestId: string; image?: ImageAttachment; error?: string }
   | { type: "approval_response"; requestId: string; approved: boolean }
   | { type: "answer_question"; requestId: string; response: UserQuestionResponse }
@@ -295,6 +318,7 @@ export type ExtensionToWebviewMessage =
   | { type: "session_loaded"; sessionId: string | null; events: SessionReplayEvent[] }
   | { type: "session_details"; details: SessionDetails }
   | { type: "notice"; level: "info" | "error"; message: string }
+  | { type: "context_added"; context: ChatContextItem }
   | {
       type: "normalize_image_request";
       requestId: string;

@@ -1,4 +1,4 @@
-import type { ImageAttachment, TokenUsage, TurnMeta } from "./types";
+import type { ChatContextItem, ImageAttachment, TokenUsage, TurnMeta } from "./types";
 
 export const SESSION_SCHEMA_VERSION = 2;
 
@@ -24,6 +24,8 @@ export interface SessionUserRecord {
   ts: number;
   content: string;
   images?: PersistedUserImage[];
+  /** 用户通过右键菜单/快捷键附加的文件或选区引用 */
+  contexts?: ChatContextItem[];
 }
 
 export interface SessionToolCallRecord {
@@ -116,6 +118,7 @@ export interface SessionReplayUserRecord {
   ts: number;
   content: string;
   images?: ImageAttachment[];
+  contexts?: ChatContextItem[];
 }
 
 export type SessionReplayEvent =

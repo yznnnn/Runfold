@@ -1,4 +1,5 @@
 export * from "./types";
+export * from "./context";
 export * from "./image";
 export * from "./session-log";
 export * from "./search";
