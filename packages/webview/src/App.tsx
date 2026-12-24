@@ -1436,6 +1436,12 @@ function AssistantStepView({
           <div className="fold-body reasoning-content">{step.reasoning}</div>
         </details>
       )}
+      {step.content.length > 0 && (
+        <div className="assistant-bubble">
+          <MarkdownView content={step.content} />
+          {isActiveStep && <span className="cursor" />}
+        </div>
+      )}
       {step.toolCalls.length > 0 && (
         <div className="tool-list">
           {step.toolCalls.map((tool) => (
@@ -1447,12 +1453,6 @@ function AssistantStepView({
         step.content.length === 0 &&
         step.toolCalls.length === 0 &&
         !step.reasoning && <div className="thinking">思考中...</div>}
-      {step.content.length > 0 && (
-        <div className="assistant-bubble">
-          <MarkdownView content={step.content} />
-          {isActiveStep && <span className="cursor" />}
-        </div>
-      )}
     </>
   );
 
