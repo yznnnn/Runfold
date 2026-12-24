@@ -852,6 +852,22 @@ body {
   text-decoration: underline;
 }
 
+.markdown-body a.file-link {
+  cursor: pointer;
+}
+
+.markdown-body a.file-link:hover {
+  text-decoration: none;
+}
+
+.markdown-body a.file-link:hover code {
+  text-decoration: underline;
+}
+
+.markdown-body a.file-link code {
+  color: var(--vscode-textLink-foreground, #3794ff);
+}
+
 .markdown-body img {
   max-width: 100%;
   border-radius: 4px;
