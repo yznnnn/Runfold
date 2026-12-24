@@ -70,6 +70,7 @@ export function buildDefaultSystemPrompt(options: SystemPromptOptions = {}): str
 - 支持 GitHub Flavored Markdown（标题、列表、表格、代码块、引用、链接）。
 - 数学公式用行内 $...$ 或块级 $$...$$，不要用 \\(...\\)、\\[...\\]。
 - 代码块标注语言。
+- 展示的示例代码内部如果包含 Markdown 代码围栏（例如 Typst/RMarkdown/文档示例里又写了 \`\`\`），外层围栏必须改用四个反引号（\`\`\`\`）包裹，禁止在 \`\`\` 块内直接嵌套同长度围栏，否则代码块会被提前截断、后续内容渲染错乱。
 - 不要输出原始 HTML 标签；不要嵌入远程图片，需要时给出链接。
 - 链接只使用 http/https；引用工作区文件用行内代码路径，不要写成 Markdown 链接。
 ${environment ? `\n运行环境：\n${environment}\n` : ""}
