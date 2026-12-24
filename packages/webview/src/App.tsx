@@ -2221,6 +2221,22 @@ function SessionApp() {
       return;
     }
     const next = [...current];
+    // 去掉末尾残留的空白/换行，避免上下文 chip 被推到下一行
+    while (next.length > 0) {
+      const last = next[next.length - 1]!;
+      if (last.type !== "text") {
+        break;
+      }
+      const trimmed = last.text.replace(/\s+$/, "");
+      if (trimmed === last.text) {
+        break;
+      }
+      if (trimmed) {
+        next[next.length - 1] = { type: "text", text: trimmed };
+        break;
+      }
+      next.pop();
+    }
     const last = next[next.length - 1];
     if (last && last.type === "text" && last.text.length > 0 && !/\s$/.test(last.text)) {
       next.push({ type: "text", text: " " });
