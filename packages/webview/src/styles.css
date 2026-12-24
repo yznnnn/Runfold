@@ -465,16 +465,6 @@ body {
   opacity: 0.6;
 }
 
-.step-divider-line {
-  flex: 1 1 auto;
-  height: 1px;
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 16%, transparent),
-    transparent
-  );
-}
-
 .trace-body {
   display: flex;
   flex-direction: column;

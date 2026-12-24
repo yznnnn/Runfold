@@ -964,7 +964,6 @@ function AssistantStepView({
           {stepDurationMs !== undefined && ` · ${formatDuration(stepDurationMs)}`}
           {step.toolCalls.length > 0 && ` · 工具调用 ${step.toolCalls.length} 次`}
         </span>
-        <span className="step-divider-line" />
       </summary>
       <div className="step-body">{body}</div>
     </details>
@@ -974,8 +973,10 @@ function AssistantStepView({
 function AssistantMessageView({ message }: { message: UiAssistantMessage }) {
   const [traceOpen, setTraceOpen] = useState(true);
   const lastStepIndex = message.steps.length - 1;
-  const hasMultipleSteps = message.steps.length > 1;
-  const totalToolCalls = message.steps.reduce(
+  const finalStep = lastStepIndex >= 0 ? message.steps[lastStepIndex] : undefined;
+  // 最后一个 Step 作为本轮最终输出放在执行过程之外，不随「执行过程」一起折叠
+  const traceSteps = message.steps.slice(0, lastStepIndex);
+  const traceToolCalls = traceSteps.reduce(
     (total, step) => total + step.toolCalls.length,
     0,
   );
@@ -983,7 +984,7 @@ function AssistantMessageView({ message }: { message: UiAssistantMessage }) {
 
   return (
     <div className="message assistant-message">
-      {message.steps.length > 0 && (
+      {traceSteps.length > 0 && (
         <details className="trace-block" open={traceOpen}>
           <summary
             className="trace-summary"
@@ -994,23 +995,30 @@ function AssistantMessageView({ message }: { message: UiAssistantMessage }) {
           >
             <FoldChevron />
             <span className="trace-label">
-              执行过程 · {message.steps.length} 个步骤
-              {totalToolCalls > 0 && ` · 工具调用 ${totalToolCalls} 次`}
+              执行过程 · {traceSteps.length} 个步骤
+              {traceToolCalls > 0 && ` · 工具调用 ${traceToolCalls} 次`}
             </span>
-            <span className="step-divider-line" />
           </summary>
           <div className="trace-body">
-            {message.steps.map((step, index) => (
+            {traceSteps.map((step, index) => (
               <AssistantStepView
                 key={index}
                 step={step}
                 index={index}
-                showHeader={hasMultipleSteps}
-                isActiveStep={message.streaming && index === lastStepIndex}
+                showHeader
+                isActiveStep={false}
               />
             ))}
           </div>
         </details>
+      )}
+      {finalStep && (
+        <AssistantStepView
+          step={finalStep}
+          index={lastStepIndex}
+          showHeader={false}
+          isActiveStep={message.streaming}
+        />
       )}
       {message.error && <div className="error-box">{message.error}</div>}
       {message.meta && (
