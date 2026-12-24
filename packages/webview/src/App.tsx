@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useReducer, useRef, useState } from "react";
+import { Brain, ChevronDown, ScrollText, Wrench } from "lucide-react";
 import { MarkdownView } from "./MarkdownView";
 import { vscode } from "./vscodeApi";
 import type {
@@ -10,6 +11,7 @@ import type {
   ProviderBalance,
   PublicConfig,
   SearchProviderId,
+  TokenUsage,
   TurnMeta,
 } from "../../agent-core/src/types";
 
@@ -38,6 +40,8 @@ interface UiToolCall {
   argsText: string;
   status: "running" | "done" | "error";
   result?: string;
+  startedAt?: number;
+  endedAt?: number;
 }
 
 interface UiUserMessage {
@@ -48,14 +52,33 @@ interface UiUserMessage {
   timestamp?: number;
 }
 
+/** 一个 step 内的内容块：思考、正文、工具调用 */
+interface UiAssistantStep {
+  reasoning: string;
+  content: string;
+  toolCalls: UiToolCall[];
+  usage?: TokenUsage;
+  startedAt?: number;
+  endedAt?: number;
+}
+
+/** 一个 turn 对应一条助手消息，内部聚合多个 step */
 interface UiAssistantMessage {
   id: string;
   role: "assistant";
-  content: string;
-  toolCalls: UiToolCall[];
+  steps: UiAssistantStep[];
   streaming: boolean;
   error?: string;
   meta?: TurnMeta;
+}
+
+function emptyStep(startedAt?: number): UiAssistantStep {
+  return {
+    reasoning: "",
+    content: "",
+    toolCalls: [],
+    ...(startedAt !== undefined ? { startedAt } : {}),
+  };
 }
 
 type UiMessage = UiUserMessage | UiAssistantMessage;
@@ -84,14 +107,56 @@ const INITIAL_STATE: UiState = {
   busy: false,
 };
 
+function normalizePersistedAssistant(raw: Record<string, unknown>): UiAssistantMessage {
+  const rawSteps = raw.steps;
+  const steps: UiAssistantStep[] = Array.isArray(rawSteps)
+    ? rawSteps.map((item) => {
+        const step = (item ?? {}) as Partial<UiAssistantStep>;
+        return {
+          reasoning: typeof step.reasoning === "string" ? step.reasoning : "",
+          content: typeof step.content === "string" ? step.content : "",
+          toolCalls: Array.isArray(step.toolCalls) ? step.toolCalls : [],
+          ...(step.usage && typeof step.usage === "object" ? { usage: step.usage } : {}),
+          ...(typeof step.startedAt === "number" ? { startedAt: step.startedAt } : {}),
+          ...(typeof step.endedAt === "number" ? { endedAt: step.endedAt } : {}),
+        };
+      })
+    : [
+        {
+          // 兼容旧版持久化格式：一条助手消息只有一个 step 的内容
+          reasoning: typeof raw.reasoning === "string" ? raw.reasoning : "",
+          content: typeof raw.content === "string" ? raw.content : "",
+          toolCalls: Array.isArray(raw.toolCalls) ? (raw.toolCalls as UiToolCall[]) : [],
+        },
+      ];
+  return {
+    id: typeof raw.id === "string" ? raw.id : "",
+    role: "assistant",
+    steps: steps.length > 0 ? steps : [emptyStep()],
+    streaming: false,
+    ...(typeof raw.error === "string" ? { error: raw.error } : {}),
+    ...(raw.meta && typeof raw.meta === "object" ? { meta: raw.meta as TurnMeta } : {}),
+  };
+}
+
 function loadPersistedState(): UiState {
   const saved = vscode.getState() as { seq?: unknown; messages?: unknown } | undefined;
   if (!saved || !Array.isArray(saved.messages)) {
     return INITIAL_STATE;
   }
-  const messages = (saved.messages as UiMessage[]).map((message) =>
-    message.role === "assistant" ? { ...message, streaming: false } : message,
-  );
+  const messages = saved.messages.flatMap((item): UiMessage[] => {
+    if (!item || typeof item !== "object") {
+      return [];
+    }
+    const raw = item as Record<string, unknown>;
+    if (raw.role === "assistant") {
+      return [normalizePersistedAssistant(raw)];
+    }
+    if (raw.role === "user") {
+      return [raw as unknown as UiUserMessage];
+    }
+    return [];
+  });
   return {
     ...INITIAL_STATE,
     seq: typeof saved.seq === "number" ? saved.seq : messages.length * 2,
@@ -99,14 +164,13 @@ function loadPersistedState(): UiState {
   };
 }
 
-function createAssistant(state: UiState): { state: UiState; id: string } {
+function createAssistant(state: UiState, startedAt = Date.now()): { state: UiState; id: string } {
   const seq = state.seq + 1;
   const id = `a-${seq}`;
   const message: UiAssistantMessage = {
     id,
     role: "assistant",
-    content: "",
-    toolCalls: [],
+    steps: [emptyStep(startedAt)],
     streaming: true,
   };
   return {
@@ -141,64 +205,119 @@ function updateAssistant(
   };
 }
 
+function updateLastStep(
+  message: UiAssistantMessage,
+  updater: (step: UiAssistantStep) => UiAssistantStep,
+): UiAssistantMessage {
+  const steps = message.steps.length > 0 ? message.steps : [emptyStep()];
+  const last = steps[steps.length - 1]!;
+  return { ...message, steps: [...steps.slice(0, -1), updater(last)] };
+}
+
+function closeLastStep(message: UiAssistantMessage, endedAt: number): UiAssistantMessage {
+  if (message.steps.length === 0) {
+    return message;
+  }
+  const last = message.steps[message.steps.length - 1]!;
+  if (last.endedAt !== undefined) {
+    return message;
+  }
+  return { ...message, steps: [...message.steps.slice(0, -1), { ...last, endedAt }] };
+}
+
 function applyAgentEvent(state: UiState, event: AgentEvent): UiState {
   switch (event.type) {
     case "assistant_start": {
-      return createAssistant(state).state;
+      // 同一 turn 内的新 step 追加到当前助手消息，不新建消息
+      const now = Date.now();
+      if (!state.activeAssistantId) {
+        return createAssistant(state, now).state;
+      }
+      return updateAssistant(state, state.activeAssistantId, (message) => {
+        const closed = closeLastStep(message, now);
+        return { ...closed, steps: [...closed.steps, emptyStep(now)], streaming: true };
+      });
+    }
+    case "reasoning_delta": {
+      const { state: next, id } = ensureActive(state);
+      return updateAssistant(next, id, (message) => ({
+        ...updateLastStep(message, (step) => ({
+          ...step,
+          reasoning: step.reasoning + event.delta,
+        })),
+        streaming: true,
+      }));
     }
     case "text_delta": {
       const { state: next, id } = ensureActive(state);
       return updateAssistant(next, id, (message) => ({
-        ...message,
-        content: message.content + event.delta,
+        ...updateLastStep(message, (step) => ({
+          ...step,
+          content: step.content + event.delta,
+        })),
         streaming: true,
       }));
     }
+    case "step_usage": {
+      const { state: next, id } = ensureActive(state);
+      return updateAssistant(next, id, (message) =>
+        updateLastStep(message, (step) => ({ ...step, usage: event.usage })),
+      );
+    }
     case "tool_start": {
       const { state: next, id } = ensureActive(state);
-      return updateAssistant(next, id, (message) => {
-        const card: UiToolCall = {
-          callId: event.call.id,
-          name: event.call.name,
-          argsText: JSON.stringify(event.call.arguments, null, 2),
-          status: "running",
-        };
-        const index = message.toolCalls.findIndex((tool) => tool.callId === event.call.id);
-        const toolCalls =
-          index >= 0
-            ? message.toolCalls.map((tool, i) => (i === index ? card : tool))
-            : [...message.toolCalls, card];
-        return { ...message, toolCalls };
-      });
+      return updateAssistant(next, id, (message) =>
+        updateLastStep(message, (step) => {
+          const card: UiToolCall = {
+            callId: event.call.id,
+            name: event.call.name,
+            argsText: JSON.stringify(event.call.arguments, null, 2),
+            status: "running",
+            startedAt: Date.now(),
+          };
+          const index = step.toolCalls.findIndex((tool) => tool.callId === event.call.id);
+          const toolCalls =
+            index >= 0
+              ? step.toolCalls.map((tool, i) => (i === index ? card : tool))
+              : [...step.toolCalls, card];
+          return { ...step, toolCalls };
+        }),
+      );
     }
     case "tool_result": {
       const { state: next, id } = ensureActive(state);
-      return updateAssistant(next, id, (message) => {
-        const status: UiToolCall["status"] = event.ok ? "done" : "error";
-        const index = message.toolCalls.findIndex((tool) => tool.callId === event.callId);
-        const toolCalls =
-          index >= 0
-            ? message.toolCalls.map((tool, i) =>
-                i === index ? { ...tool, status, result: event.content } : tool,
-              )
-            : [
-                ...message.toolCalls,
-                {
-                  callId: event.callId,
-                  name: event.name,
-                  argsText: "（操作未执行）",
-                  status,
-                  result: event.content,
-                } satisfies UiToolCall,
-              ];
-        return { ...message, toolCalls };
-      });
+      const now = Date.now();
+      return updateAssistant(next, id, (message) =>
+        updateLastStep(message, (step) => {
+          const status: UiToolCall["status"] = event.ok ? "done" : "error";
+          const index = step.toolCalls.findIndex((tool) => tool.callId === event.callId);
+          const toolCalls =
+            index >= 0
+              ? step.toolCalls.map((tool, i) =>
+                  i === index
+                    ? { ...tool, status, result: event.content, endedAt: now }
+                    : tool,
+                )
+              : [
+                  ...step.toolCalls,
+                  {
+                    callId: event.callId,
+                    name: event.name,
+                    argsText: "（操作未执行）",
+                    status,
+                    result: event.content,
+                  } satisfies UiToolCall,
+                ];
+          return { ...step, toolCalls };
+        }),
+      );
     }
     case "done": {
       let next = state;
       if (state.activeAssistantId) {
+        const now = Date.now();
         next = updateAssistant(next, state.activeAssistantId, (message) => ({
-          ...message,
+          ...closeLastStep(message, now),
           streaming: false,
           ...(event.meta ? { meta: event.meta } : {}),
         }));
@@ -208,21 +327,31 @@ function applyAgentEvent(state: UiState, event: AgentEvent): UiState {
     case "aborted": {
       let next = state;
       if (state.activeAssistantId) {
-        next = updateAssistant(next, state.activeAssistantId, (message) => ({
-          ...message,
-          streaming: false,
-          content:
-            message.content || (message.toolCalls.length > 0 ? "" : "（已停止）"),
-          ...(event.meta ? { meta: event.meta } : {}),
-        }));
+        next = updateAssistant(next, state.activeAssistantId, (message) => {
+          const hasOutput = message.steps.some(
+            (step) => step.content.length > 0 || step.toolCalls.length > 0,
+          );
+          const stoppedMessage = hasOutput
+            ? message
+            : updateLastStep(message, (step) => ({
+                ...step,
+                content: step.content || "（已停止）",
+              }));
+          return {
+            ...closeLastStep(stoppedMessage, Date.now()),
+            streaming: false,
+            ...(event.meta ? { meta: event.meta } : {}),
+          };
+        });
       }
       return { ...next, activeAssistantId: null, busy: false, pendingApprovals: [] };
     }
     case "error": {
       let next = state;
       if (state.activeAssistantId) {
+        const now = Date.now();
         next = updateAssistant(next, state.activeAssistantId, (message) => ({
-          ...message,
+          ...closeLastStep(message, now),
           streaming: false,
           error: event.message,
           ...(event.meta ? { meta: event.meta } : {}),
@@ -237,8 +366,7 @@ function applyAgentEvent(state: UiState, event: AgentEvent): UiState {
             {
               id: `a-${seq}`,
               role: "assistant",
-              content: "",
-              toolCalls: [],
+              steps: [],
               streaming: false,
               error: event.message,
               ...(event.meta ? { meta: event.meta } : {}),
@@ -350,6 +478,106 @@ function truncateText(text: string, limit: number): string {
   return text.length > limit ? `${text.slice(0, limit)}\n...(已截断)` : text;
 }
 
+function formatTokenCount(value: number): string {
+  return value.toLocaleString("en-US");
+}
+
+function formatUsageSummary(usage: TokenUsage): string {
+  const parts = [
+    `输入 ${formatTokenCount(usage.promptTokens)}`,
+    `输出 ${formatTokenCount(usage.completionTokens)}`,
+  ];
+  if (usage.reasoningTokens !== undefined && usage.reasoningTokens > 0) {
+    parts.push(`思考 ${formatTokenCount(usage.reasoningTokens)}`);
+  }
+  if (usage.cachedTokens !== undefined && usage.cachedTokens > 0) {
+    parts.push(`缓存 ${formatTokenCount(usage.cachedTokens)}`);
+  }
+  return parts.join(" · ");
+}
+
+function addUsage(
+  total: TokenUsage | undefined,
+  part: TokenUsage | undefined,
+): TokenUsage | undefined {
+  if (!part) {
+    return total;
+  }
+  if (!total) {
+    return { ...part };
+  }
+  const totalTokens =
+    total.totalTokens !== undefined || part.totalTokens !== undefined
+      ? (total.totalTokens ?? total.promptTokens + total.completionTokens) +
+        (part.totalTokens ?? part.promptTokens + part.completionTokens)
+      : undefined;
+  return {
+    promptTokens: total.promptTokens + part.promptTokens,
+    completionTokens: total.completionTokens + part.completionTokens,
+    ...(total.reasoningTokens !== undefined || part.reasoningTokens !== undefined
+      ? { reasoningTokens: (total.reasoningTokens ?? 0) + (part.reasoningTokens ?? 0) }
+      : {}),
+    ...(total.cachedTokens !== undefined || part.cachedTokens !== undefined
+      ? { cachedTokens: (total.cachedTokens ?? 0) + (part.cachedTokens ?? 0) }
+      : {}),
+    ...(totalTokens !== undefined ? { totalTokens } : {}),
+  };
+}
+
+function sumStepsUsage(steps: UiAssistantStep[]): TokenUsage | undefined {
+  return steps.reduce<TokenUsage | undefined>(
+    (total, step) => addUsage(total, step.usage),
+    undefined,
+  );
+}
+
+function hasUsage(usage: TokenUsage | undefined): usage is TokenUsage {
+  return !!usage && (usage.promptTokens > 0 || usage.completionTokens > 0);
+}
+
+function summarizeSessionUsage(messages: UiMessage[]): { turns: number; usage?: TokenUsage } {
+  let turns = 0;
+  let usage: TokenUsage | undefined;
+  for (const message of messages) {
+    if (message.role !== "assistant") {
+      continue;
+    }
+    const turnUsage = sumStepsUsage(message.steps);
+    if (hasUsage(turnUsage)) {
+      turns += 1;
+      usage = addUsage(usage, turnUsage);
+    }
+  }
+  return { turns, usage };
+}
+
+function toolDurationMs(tool: UiToolCall): number | undefined {
+  if (tool.startedAt === undefined || tool.endedAt === undefined) {
+    return undefined;
+  }
+  return Math.max(0, tool.endedAt - tool.startedAt);
+}
+
+function toolErrorSummary(tool: UiToolCall): string | undefined {
+  if (tool.status !== "error" || !tool.result) {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(tool.result) as Record<string, unknown>;
+    if (typeof parsed.error === "string" && parsed.error.trim()) {
+      return parsed.error.trim().split(/\r?\n/)[0]!.slice(0, 80);
+    }
+    if (typeof parsed.exitCode === "number") {
+      const stderr = typeof parsed.stderr === "string" ? parsed.stderr.trim() : "";
+      const firstLine = stderr ? stderr.split(/\r?\n/)[0]!.slice(0, 60) : "";
+      return firstLine ? `exit ${parsed.exitCode} · ${firstLine}` : `exit ${parsed.exitCode}`;
+    }
+  } catch {
+    // 非 JSON 结果按纯文本处理
+  }
+  return tool.result.trim().split(/\r?\n/)[0]?.slice(0, 80);
+}
+
 function extractSources(tool: UiToolCall): Array<{ title: string; url: string }> {
   if (tool.name !== "web_search" || tool.status !== "done" || !tool.result) {
     return [];
@@ -373,37 +601,199 @@ function extractSources(tool: UiToolCall): Array<{ title: string; url: string }>
   }
 }
 
+function FoldChevron() {
+  return <ChevronDown className="fold-chevron" size={12} strokeWidth={1.75} aria-hidden="true" />;
+}
+
 function ToolCard({ tool }: { tool: UiToolCall }) {
   const sources = extractSources(tool);
+  const durationMs = toolDurationMs(tool);
+  const errorSummary = toolErrorSummary(tool);
   return (
-    <div className={`tool-card status-${tool.status}`}>
-      <div className="tool-head">
-        <span className="tool-name">{tool.name}</span>
-        <span className="tool-status">{TOOL_STATUS_TEXT[tool.status]}</span>
+    <details className="fold-block tool-fold" open={tool.status === "error"}>
+      <summary className="fold-summary">
+        <FoldChevron />
+        <Wrench className="fold-icon" size={12} strokeWidth={1.75} aria-hidden="true" />
+        <span className="fold-title">工具 - {tool.name}</span>
+        <span className="fold-meta">
+          {durationMs !== undefined && (
+            <span className="fold-duration">{formatDuration(durationMs)}</span>
+          )}
+          <span
+            className={`fold-status status-${tool.status}`}
+            title={errorSummary ?? undefined}
+          >
+            {TOOL_STATUS_TEXT[tool.status]}
+            {errorSummary ? ` · ${errorSummary}` : ""}
+          </span>
+        </span>
+      </summary>
+      <div className="fold-body tool-fold-body">
+        {sources.length > 0 && (
+          <div className="tool-sources">
+            {sources.map((source, index) => (
+              <button
+                key={`${source.url}-${index}`}
+                className="source-link"
+                title={source.url}
+                onClick={() => vscode.postMessage({ type: "open_url", url: source.url })}
+              >
+                {index + 1}. {source.title}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="tool-section-label">参数</div>
+        <pre>{tool.argsText}</pre>
+        {tool.result !== undefined && (
+          <>
+            <div className="tool-section-label">结果</div>
+            <pre>{truncateText(tool.result, 4000)}</pre>
+          </>
+        )}
       </div>
-      {sources.length > 0 && (
-        <div className="tool-sources">
-          {sources.map((source, index) => (
-            <button
-              key={`${source.url}-${index}`}
-              className="source-link"
-              title={source.url}
-              onClick={() => vscode.postMessage({ type: "open_url", url: source.url })}
-            >
-              {index + 1}. {source.title}
-            </button>
+    </details>
+  );
+}
+
+function AssistantStepView({
+  step,
+  index,
+  showHeader,
+  isActiveStep,
+}: {
+  step: UiAssistantStep;
+  index: number;
+  showHeader: boolean;
+  isActiveStep: boolean;
+}) {
+  const [open, setOpen] = useState(true);
+  const reasoningActive =
+    isActiveStep && step.content.length === 0 && step.toolCalls.length === 0;
+  const stepDurationMs =
+    step.startedAt !== undefined && step.endedAt !== undefined
+      ? Math.max(0, step.endedAt - step.startedAt)
+      : undefined;
+
+  const body = (
+    <>
+      {step.reasoning && (
+        <details className="fold-block" open={reasoningActive}>
+          <summary className="fold-summary">
+            <FoldChevron />
+            <Brain className="fold-icon" size={12} strokeWidth={1.75} aria-hidden="true" />
+            <span className="fold-title">思考</span>
+          </summary>
+          <div className="fold-body reasoning-content">{step.reasoning}</div>
+        </details>
+      )}
+      {step.toolCalls.length > 0 && (
+        <div className="tool-list">
+          {step.toolCalls.map((tool) => (
+            <ToolCard key={tool.callId} tool={tool} />
           ))}
         </div>
       )}
-      <details className="tool-details">
-        <summary>参数</summary>
-        <pre>{tool.argsText}</pre>
-      </details>
-      {tool.result !== undefined && (
-        <details className="tool-details" open={tool.status === "error"}>
-          <summary>结果</summary>
-          <pre>{truncateText(tool.result, 4000)}</pre>
+      {isActiveStep &&
+        step.content.length === 0 &&
+        step.toolCalls.length === 0 &&
+        !step.reasoning && <div className="thinking">思考中...</div>}
+      {step.content.length > 0 && (
+        <div className="assistant-bubble">
+          <MarkdownView content={step.content} />
+          {isActiveStep && <span className="cursor" />}
+        </div>
+      )}
+    </>
+  );
+
+  if (!showHeader) {
+    return <div className="assistant-step">{body}</div>;
+  }
+
+  return (
+    <details className="assistant-step step-block" open={open}>
+      <summary
+        className="step-summary"
+        onClick={(event) => {
+          event.preventDefault();
+          setOpen((value) => !value);
+        }}
+      >
+        <FoldChevron />
+        <span className="step-divider-label">
+          步骤 {index + 1}
+          {stepDurationMs !== undefined && ` · ${formatDuration(stepDurationMs)}`}
+          {step.toolCalls.length > 0 && ` · 工具调用 ${step.toolCalls.length} 次`}
+        </span>
+        <span className="step-divider-line" />
+      </summary>
+      <div className="step-body">{body}</div>
+    </details>
+  );
+}
+
+function AssistantMessageView({ message }: { message: UiAssistantMessage }) {
+  const [traceOpen, setTraceOpen] = useState(true);
+  const lastStepIndex = message.steps.length - 1;
+  const hasMultipleSteps = message.steps.length > 1;
+  const totalToolCalls = message.steps.reduce(
+    (total, step) => total + step.toolCalls.length,
+    0,
+  );
+  const turnUsage = sumStepsUsage(message.steps);
+
+  return (
+    <div className="message assistant-message">
+      {message.steps.length > 0 && (
+        <details className="trace-block" open={traceOpen}>
+          <summary
+            className="trace-summary"
+            onClick={(event) => {
+              event.preventDefault();
+              setTraceOpen((value) => !value);
+            }}
+          >
+            <FoldChevron />
+            <span className="trace-label">
+              执行过程 · {message.steps.length} 个步骤
+              {totalToolCalls > 0 && ` · 工具调用 ${totalToolCalls} 次`}
+            </span>
+            <span className="step-divider-line" />
+          </summary>
+          <div className="trace-body">
+            {message.steps.map((step, index) => (
+              <AssistantStepView
+                key={index}
+                step={step}
+                index={index}
+                showHeader={hasMultipleSteps}
+                isActiveStep={message.streaming && index === lastStepIndex}
+              />
+            ))}
+          </div>
         </details>
+      )}
+      {message.error && <div className="error-box">{message.error}</div>}
+      {message.meta && (
+        <div className="message-meta">
+          <div className="message-meta-row">
+            <span className="message-meta-left">
+              {turnUsage && hasUsage(turnUsage)
+                ? `Tokens ${formatUsageSummary(turnUsage)}`
+                : ""}
+            </span>
+            {message.meta.timestamp !== undefined && (
+              <span className="message-meta-time">{formatTimestamp(message.meta.timestamp)}</span>
+            )}
+          </div>
+          <div className="message-meta-row">
+            <span className="message-meta-left">
+              耗时 {formatDuration(message.meta.elapsedMs)}
+            </span>
+            <span className="message-meta-model">{message.meta.model}</span>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -434,39 +824,7 @@ function MessageView({ message }: { message: UiMessage }) {
     );
   }
 
-  return (
-    <div className="message assistant-message">
-      {message.content.length > 0 && (
-        <div className="assistant-bubble">
-          <MarkdownView content={message.content} />
-          {message.streaming && <span className="cursor" />}
-        </div>
-      )}
-      {message.streaming && message.content.length === 0 && message.toolCalls.length === 0 && (
-        <div className="thinking">思考中...</div>
-      )}
-      {message.toolCalls.length > 0 && (
-        <div className="tool-list">
-          {message.toolCalls.map((tool) => (
-            <ToolCard key={tool.callId} tool={tool} />
-          ))}
-        </div>
-      )}
-      {message.error && <div className="error-box">{message.error}</div>}
-      {message.meta && (
-        <div className="message-meta">
-          <span className="message-meta-left">
-            <span>{message.meta.model}</span>
-            <span>·</span>
-            <span>耗时 {formatDuration(message.meta.elapsedMs)}</span>
-          </span>
-          {message.meta.timestamp !== undefined && (
-            <span className="message-meta-time">{formatTimestamp(message.meta.timestamp)}</span>
-          )}
-        </div>
-      )}
-    </div>
-  );
+  return <AssistantMessageView message={message} />;
 }
 
 function ApprovalCard({
@@ -778,6 +1136,7 @@ type ViewKind = "chat" | "settings";
 export function App({ mode }: { mode: ViewKind }) {
   const [state, dispatch] = useReducer(reducer, undefined, loadPersistedState);
   const [config, setConfig] = useState<PublicConfig | null>(null);
+  const [systemPrompt, setSystemPrompt] = useState("");
   const [balance, setBalance] = useState<ProviderBalance | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [draft, setDraft] = useState<DraftConfig>({
@@ -827,6 +1186,7 @@ export function App({ mode }: { mode: ViewKind }) {
       switch (message.type) {
         case "init": {
           setConfig(message.config);
+          setSystemPrompt(message.systemPrompt ?? "");
           dispatch({ type: "sync_busy", busy: message.busy });
           break;
         }
@@ -994,6 +1354,8 @@ export function App({ mode }: { mode: ViewKind }) {
     vscode.postMessage({ type: "approval_response", requestId, approved });
   };
 
+  const sessionUsage = summarizeSessionUsage(state.messages);
+
   return (
     <div className="agent-root">
       {notice && (
@@ -1015,6 +1377,18 @@ export function App({ mode }: { mode: ViewKind }) {
       ) : (
         <>
           <div className="messages" ref={listRef}>
+            {systemPrompt && (
+              <details className="fold-block system-prompt-block">
+                <summary className="fold-summary">
+                  <FoldChevron />
+                  <ScrollText className="fold-icon" size={12} strokeWidth={1.75} aria-hidden="true" />
+                  <span className="fold-title">系统提示词</span>
+                </summary>
+                <div className="fold-body">
+                  <pre>{systemPrompt}</pre>
+                </div>
+              </details>
+            )}
             {state.messages.length === 0 && (
               <div className="empty-state">
                 <h3>Native Agent POC</h3>
@@ -1228,6 +1602,11 @@ export function App({ mode }: { mode: ViewKind }) {
               </div>
             </div>
           </div>
+          {sessionUsage.usage && hasUsage(sessionUsage.usage) && (
+            <div className="composer-stats">
+              {sessionUsage.turns} 回合 · Tokens {formatUsageSummary(sessionUsage.usage)}
+            </div>
+          )}
         </>
       )}
 

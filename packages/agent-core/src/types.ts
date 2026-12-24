@@ -196,7 +196,7 @@ export type WebviewToExtensionMessage =
   | { type: "open_url"; url: string };
 
 export type ExtensionToWebviewMessage =
-  | { type: "init"; config: PublicConfig; busy: boolean }
+  | { type: "init"; config: PublicConfig; busy: boolean; systemPrompt: string }
   | { type: "agent_event"; event: AgentEvent }
   | { type: "approval_request"; request: ApprovalRequest }
   | { type: "approval_resolved"; requestId: string; approved: boolean }

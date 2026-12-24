@@ -43,6 +43,8 @@ body {
 .composer textarea,
 .tool-details pre,
 .markdown-body pre,
+.reasoning-content,
+.fold-block pre,
 .approval-preview {
   scrollbar-color: auto;
   scrollbar-width: auto;
@@ -53,6 +55,8 @@ body {
 .composer textarea::-webkit-scrollbar,
 .tool-details pre::-webkit-scrollbar,
 .markdown-body pre::-webkit-scrollbar,
+.reasoning-content::-webkit-scrollbar,
+.fold-block pre::-webkit-scrollbar,
 .approval-preview::-webkit-scrollbar {
   width: 4px;
   height: 4px;
@@ -63,12 +67,16 @@ body {
 .composer textarea::-webkit-scrollbar-track,
 .tool-details pre::-webkit-scrollbar-track,
 .markdown-body pre::-webkit-scrollbar-track,
+.reasoning-content::-webkit-scrollbar-track,
+.fold-block pre::-webkit-scrollbar-track,
 .approval-preview::-webkit-scrollbar-track,
 .messages::-webkit-scrollbar-corner,
 .settings-panel::-webkit-scrollbar-corner,
 .composer textarea::-webkit-scrollbar-corner,
 .tool-details pre::-webkit-scrollbar-corner,
 .markdown-body pre::-webkit-scrollbar-corner,
+.reasoning-content::-webkit-scrollbar-corner,
+.fold-block pre::-webkit-scrollbar-corner,
 .approval-preview::-webkit-scrollbar-corner {
   background: transparent;
 }
@@ -78,6 +86,8 @@ body {
 .composer textarea::-webkit-scrollbar-thumb,
 .tool-details pre::-webkit-scrollbar-thumb,
 .markdown-body pre::-webkit-scrollbar-thumb,
+.reasoning-content::-webkit-scrollbar-thumb,
+.fold-block pre::-webkit-scrollbar-thumb,
 .approval-preview::-webkit-scrollbar-thumb {
   background: var(--vscode-scrollbarSlider-background, rgba(128, 128, 128, 0.35));
   border-radius: 999px;
@@ -88,6 +98,8 @@ body {
 .composer textarea::-webkit-scrollbar-thumb:hover,
 .tool-details pre::-webkit-scrollbar-thumb:hover,
 .markdown-body pre::-webkit-scrollbar-thumb:hover,
+.reasoning-content::-webkit-scrollbar-thumb:hover,
+.fold-block pre::-webkit-scrollbar-thumb:hover,
 .approval-preview::-webkit-scrollbar-thumb:hover {
   background: var(--vscode-scrollbarSlider-hoverBackground, rgba(128, 128, 128, 0.55));
 }
@@ -97,6 +109,8 @@ body {
 .composer textarea::-webkit-scrollbar-button,
 .tool-details pre::-webkit-scrollbar-button,
 .markdown-body pre::-webkit-scrollbar-button,
+.reasoning-content::-webkit-scrollbar-button,
+.fold-block pre::-webkit-scrollbar-button,
 .approval-preview::-webkit-scrollbar-button {
   display: none;
   width: 0;
@@ -209,7 +223,81 @@ body {
 .assistant-message {
   flex-direction: column;
   align-items: stretch;
+  gap: 10px;
+}
+
+.assistant-step {
+  display: flex;
+  flex-direction: column;
   gap: 6px;
+}
+
+.assistant-step.step-block {
+  display: block;
+}
+
+.step-summary,
+.trace-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+.step-summary::-webkit-details-marker,
+.trace-summary::-webkit-details-marker {
+  display: none;
+}
+
+.step-summary:hover .step-divider-label,
+.trace-summary:hover .trace-label {
+  opacity: 0.85;
+}
+
+.step-block[open] > .step-summary .fold-chevron,
+.trace-block[open] > .trace-summary .fold-chevron {
+  transform: rotate(180deg);
+}
+
+.step-divider-label,
+.trace-label {
+  flex: 0 0 auto;
+  font-size: 11px;
+  opacity: 0.55;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.trace-label {
+  opacity: 0.6;
+}
+
+.step-divider-line {
+  flex: 1 1 auto;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 16%, transparent),
+    transparent
+  );
+}
+
+.trace-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.step-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
 }
 
 .assistant-bubble {
@@ -400,20 +488,157 @@ body {
   font-size: 12px;
 }
 
+.fold-block {
+  font-size: 12px;
+}
+
+.fold-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  font-size: 12px;
+  opacity: 0.72;
+}
+
+.fold-summary::-webkit-details-marker {
+  display: none;
+}
+
+.fold-summary:hover {
+  opacity: 0.95;
+}
+
+.fold-chevron {
+  flex: 0 0 auto;
+  opacity: 0.65;
+  transition: transform 0.12s ease;
+}
+
+.fold-block[open] > .fold-summary .fold-chevron {
+  transform: rotate(180deg);
+}
+
+.fold-icon {
+  flex: 0 0 auto;
+  opacity: 0.85;
+}
+
+.fold-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fold-meta {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
+  min-width: 0;
+}
+
+.fold-duration {
+  flex: 0 0 auto;
+  font-size: 11px;
+  opacity: 0.55;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.fold-status {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  white-space: nowrap;
+  opacity: 0.75;
+}
+
+.fold-status.status-done {
+  color: var(--vscode-testing-iconPassed, #73c991);
+  opacity: 0.9;
+}
+
+.fold-status.status-error {
+  color: var(--vscode-errorForeground, #f48771);
+  opacity: 0.9;
+}
+
+.fold-body {
+  margin: 4px 0 2px;
+  padding-left: 16px;
+}
+
+.reasoning-content {
+  max-height: 220px;
+  overflow-y: auto;
+  font-size: 12px;
+  line-height: 1.55;
+  opacity: 0.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tool-fold-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tool-section-label {
+  font-size: 11px;
+  opacity: 0.6;
+}
+
+.system-prompt-block {
+  flex: 0 0 auto;
+}
+
+.system-prompt-block pre {
+  max-height: 260px;
+}
+
 .message-meta {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 2px;
   font-size: 11px;
   opacity: 0.6;
   overflow-wrap: anywhere;
 }
 
+.message-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
 .message-meta-left {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 4px;
+}
+
+.message-meta-model {
+  font-variant-numeric: normal;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 60%;
 }
 
 .message-meta-time {
@@ -424,48 +649,13 @@ body {
 .tool-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-}
-
-.tool-card {
-  padding: 4px 8px;
-  border-left: 2px solid var(--vscode-focusBorder, #007fd4);
-  border-radius: 2px;
-  background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.12));
-  font-size: 12px;
-}
-
-.tool-card.status-done {
-  border-left-color: var(--vscode-testing-iconPassed, #73c991);
-}
-
-.tool-card.status-error {
-  border-left-color: var(--vscode-errorForeground, #f48771);
-}
-
-.tool-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.tool-name {
-  font-family: var(--vscode-editor-font-family, monospace);
-  font-weight: 600;
-}
-
-.tool-status {
-  font-size: 11px;
-  opacity: 0.75;
-  white-space: nowrap;
+  gap: 4px;
 }
 
 .tool-sources {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin-top: 4px;
 }
 
 .source-link {
@@ -497,6 +687,7 @@ body {
 }
 
 .tool-details pre,
+.fold-block pre,
 .approval-preview {
   margin: 4px 0 0;
   padding: 6px;
@@ -580,7 +771,7 @@ body {
 }
 
 .composer {
-  margin: 0 10px 12px;
+  margin: 0 10px 8px;
   padding: 8px 8px 6px;
   border-radius: 14px;
   border: 1px solid var(--vscode-widget-border, var(--vscode-input-border, rgba(128, 128, 128, 0.35)));
@@ -674,6 +865,15 @@ body {
   font-size: 11px;
   opacity: 0.65;
   white-space: nowrap;
+}
+
+.composer-stats {
+  margin: 0 10px 10px;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.45;
+  opacity: 0.55;
+  overflow-wrap: anywhere;
 }
 
 .composer-model {

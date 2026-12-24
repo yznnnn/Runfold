@@ -1,0 +1,112 @@
+# 会话模型（Session / Turn / Step）
+
+本文约定 Native Agent 的运行时与 UI 共用的会话模型，所有后续能力（工具执行、事件日志、上下文压缩、子 Agent 等）都以此为准。
+
+## 层级总览
+
+```text
+Session（会话）
+├─ 配置与状态：系统提示词、可用工具集合、messages 历史、当前活跃 turn
+└─ Turn（回合）：从认领一次用户输入开始，到本轮不再有任何待执行工作结束
+   ├─ UserMessage（用户输入，turn 的起点，不是 step）
+   ├─ Step 1：一次模型请求 + 它触发的工具执行
+   │  ├─ Reasoning（思考块，reasoning_content）
+   │  ├─ Content（正文块，0 或 1 段）
+   │  ├─ ToolCalls（工具调用块，0 或多个）
+   │  └─ ToolResults（Observation，写回 messages 供下一个 step 使用）
+   ├─ Step 2：下一次模型请求 + 工具执行
+   └─ Step N：无 tool_calls，其 Content 即最终输出 → turn 结束
+```
+
+### 核心规则
+
+1. **Session 是唯一的对话容器**：持有系统提示词、工具表、消息历史和运行状态；重置会话会清空 turn 历史并恢复初始系统提示词。
+2. **Turn 由一次用户提交开启**：当前实现禁止运行中提交新消息（`busy` 时输入框不可发送），因此一个 turn 与一条用户消息一一对应。
+3. **Step 是一次模型请求周期**：一次 `model.complete()` 调用的全部产物加上它产生的工具调用与执行结果。
+4. **思考、正文、工具调用不是 step 类型，而是同一个 step 内的内容块**：同一次模型响应可以同时包含 reasoning 与 content，也可以同时包含 content 与 toolCalls。
+5. **工具结果不是 step**：工具执行完成后，结果以 `role: "tool"` 消息写回上下文，驱动下一个 step。
+6. **最终输出是最后一个无 tool_calls 的 step 的正文**：带有 tool_calls 的 step 即使包含正文（例如“我先读取文件”），也不代表 turn 结束。
+7. **推理内容需回传**：DeepSeek 等模型在带 `tools` 请求时要求历史中的 assistant 消息原样携带 `reasoning_content`，因此 `reasoning` 属于 step 的正文产物，同时写入 `ChatMessage.reasoning`。
+
+## Turn 的终点
+
+正常结束与异常终止条件：
+
+| 终点 | 触发条件 | 事件 | 说明 |
+|---|---|---|---|
+| 正常完成 | 某个 step 的模型响应没有 `tool_calls` | `done`（`finishReason: "completed"`） | 该 step 的 content 即最终回复 |
+| 步数上限 | 达到 `maxSteps`（默认 12） | `done`（`finishReason: "max_steps"`） | 强制结束当前 turn |
+| 用户中止 | 停止按钮 / `abort` / 会话重置 | `aborted` | 若没有任何正文与工具调用，补一条「（已停止）」 |
+| 运行错误 | 模型请求失败或循环抛出未处理错误 | `error` | 错误展示在助手消息内，turn 结束 |
+
+以下情况**不会**结束 turn：
+
+- 审批被拒绝：返回一条 `ok: false` 的工具结果，模型进入下一个 step 继续处理；
+- 工具执行失败或超时：结果作为 observation 写回，模型可重试或总结；
+- 某段正文流式结束但该 step 带 `tool_calls`：继续执行工具并进入下一个 step；
+- 单个 HTTP 流结束：只代表当前 step 的模型请求结束。
+
+## Step 的生命周期
+
+```text
+assistant_start(step)           # 开启一个 step（同一 turn 内可多次）
+  ├─ reasoning_delta*           # 可选：思考内容流式增量
+  ├─ text_delta*                # 可选：正文流式增量
+  ├─ tool_start                 # 可选：工具开始执行（需要审批的工具先经审批）
+  └─ tool_result*               # 每个工具调用对应一次结果（含被拒绝的情况）
+→ 若存在 tool_results，则进入下一个 step；否则 done 结束 turn
+```
+
+一个 step 可能只有思考 + 正文（最终答案），也可能只有思考 + 工具调用，或思考 + 正文 + 工具调用。
+
+## 当前实现映射
+
+### Agent Core
+
+| 概念 | 实现位置 | 说明 |
+|---|---|---|
+| Session | `AgentSession`（[agent.ts](../packages/agent-core/src/agent.ts)） | 持有 `messages`、`systemPrompt`、`tools`、`maxSteps` |
+| Turn | `AgentSession.send()` 调用周期 | 从 push user 消息到发出 `done` / `aborted` / `error` |
+| Step | `send()` 中的 `for (let step = 0; step < maxSteps; step++)` 循环 | 每次迭代对应一个 step，并发出 `assistant_start` |
+| 思考块 | `ChatMessage.reasoning`、`ModelResponse.reasoning` | 来源为 DeepSeek 流式 `delta.reasoning_content`，通过 `onReasoningDelta` 上报 |
+| 正文块 | `ChatMessage.content`、`ModelResponse.text` | 流式 `delta.content`，通过 `onTextDelta` 上报 |
+| 工具调用块 | `ChatMessage.toolCalls` | 流式 `delta.tool_calls` 聚合为完整调用 |
+| 工具结果 | `role: "tool"` 消息 | 含 `toolCallId`、`toolName`、`content`，回传模型形成 observation |
+| 事件流 | `AgentEvent`（[types.ts](../packages/agent-core/src/types.ts)） | `assistant_start` / `reasoning_delta` / `text_delta` / `step_usage` / `tool_start` / `tool_result` / `done` / `aborted` / `error` |
+
+模型协议转换（[openai.ts](../packages/agent-core/src/models/openai.ts)）：
+
+- 流式响应分别解析 `delta.reasoning_content`、`delta.content`、`delta.tool_calls`；
+- 历史中的 assistant 消息带有 `reasoning` 时，以 `reasoning_content` 字段回传给接口；
+- 非流式响应同样读取 `message.reasoning_content` 并通过 `onReasoningDelta` 上报。
+
+### Webview
+
+| 概念 | 实现位置 | 说明 |
+|---|---|---|
+| 一条 turn = 一条助手消息 | `UiAssistantMessage`（[App.tsx](../packages/webview/src/App.tsx)） | 不再按 step 拆成多条消息 |
+| 多个 step | `UiAssistantMessage.steps: UiAssistantStep[]` | `assistant_start` 在当前 turn 内追加 step |
+| step 内容块 | `UiAssistantStep { reasoning, content, toolCalls }` | 流式事件与工具事件都作用于当前 turn 的最后一个 step |
+| 系统提示词 | `init` 消息携带 `systemPrompt` | 会话顶部展示可折叠「系统提示词」收缩条，默认收起，等内容宽展示 |
+| 耗时与用量统计 | `UiAssistantStep.startedAt/endedAt/usage`、`UiToolCall.startedAt/endedAt` | 步骤条在步骤号后首先显示耗时，工具条显示耗时与失败摘要（exitCode/错误信息）；对话尾部元信息分两行：第一行左侧 Tokens（输入/输出/思考/缓存）、右侧时间戳，第二行左侧耗时、右侧模型名；本会话累计 Tokens 与回合数居中显示在输入框外下方 |
+| 渲染 | `MessageView` (`AssistantMessageView` / `AssistantStepView`) | 整个 turn 的步骤包在顶层可折叠「执行过程」容器中（箭头 + 「执行过程 · S 个步骤 · 工具调用 N 次」，工具数为 0 时不显示工具统计，默认展开）；多 step 时每个 step 有可折叠收缩条「步骤 N · 工具调用 M 次」，各级收缩条左对齐；step 内按「思考 → 工具执行 → 正文」顺序渲染，思考与每个工具调用使用统一折叠块样式；仅最后一个 step 在流式期间显示光标与「思考中...」占位 |
+| 终点收尾 | `done` / `aborted` / `error` 分支 | 关闭 `streaming`、写入本轮 `meta`、清空 `activeAssistantId` 与待审批 |
+
+持久化兼容：`loadPersistedState()` 会把旧版单 step 格式（顶层 `reasoning` / `content` / `toolCalls`）自动归一化为一个 step，历史记录不会因升级丢失。
+
+## 与主流 Harness 的对照
+
+| 框架 | 会话容器 | 外层单位 | 内层单位 | 备注 |
+|---|---|---|---|---|
+| Native Agent（本项目） | Session | Turn | Step | Turn 聚合为一条助手消息，Step 含内容块 |
+| DeepSeek Harness | Session（事件日志） | Turn | Step | 显式 `turn/start`、`step/start` 事件，turn 在无欠账时关闭 |
+| Codex CLI（app-server） | Thread | Turn | Item | Item 包含 reasoning、commandExecution、fileChange、agentMessage 等 |
+| Claude Agent SDK / OpenAI Agents SDK | Session | Run | 模型-工具迭代 | `maxTurns` / `max_turns` 限制的是内层迭代次数 |
+
+## 后续演进（尚未实现）
+
+- 运行中追加/排队用户输入：需要允许运行中提交消息，并把 turn 终点改为「无待执行工具且无排队输入」；
+- append-only 会话事件日志与回放：当前 `messages` 与 Webview 状态是内存/快照，尚未持久化 step 级事件；
+- 子 Agent：每个子 Agent 拥有独立 Session/Turn/Step，父 Agent 视委派为一次工具调用；
+- 显式计划状态（todo_write / plan）、上下文压缩与超长工具结果外溢；
+- Step 级元信息（每步耗时、token 用量、结束原因）。
