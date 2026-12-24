@@ -618,6 +618,31 @@ class NativeAgentController {
     return others[0]!.viewColumn;
   }
 
+  /** 在内置 Simple Browser 标签页中打开外链，优先使用会话之外的编辑器分组 */
+  private async openUrlInSimpleBrowser(runtime: SessionRuntime, url: string): Promise<void> {
+    const uri = vscode.Uri.parse(url);
+    try {
+      await vscode.commands.executeCommand("simpleBrowser.api.open", uri, {
+        viewColumn: this.resolveContextTargetColumn(runtime),
+        preserveFocus: false,
+      });
+      return;
+    } catch (error) {
+      this.output.appendLine(
+        `[browser] simpleBrowser.api.open 失败，尝试 simpleBrowser.show：${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    try {
+      await vscode.commands.executeCommand("simpleBrowser.show", url);
+      return;
+    } catch (error) {
+      this.output.appendLine(
+        `[browser] simpleBrowser.show 失败，回退到外部浏览器：${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    await vscode.env.openExternal(uri);
+  }
+
   /** 打开上下文引用的文件；选区上下文会同时选中对应行范围 */
   async openContext(runtime: SessionRuntime, raw: ChatContextItem): Promise<void> {
     try {
@@ -959,7 +984,7 @@ class NativeAgentController {
       case "open_url": {
         const url = String(message.url ?? "").trim();
         if (/^https?:\/\//i.test(url)) {
-          await vscode.env.openExternal(vscode.Uri.parse(url));
+          await this.openUrlInSimpleBrowser(runtime, url);
         }
         break;
       }
