@@ -88,7 +88,7 @@ assistant_start(step)           # 开启一个 step（同一 turn 内可多次�
 | 多个 step | `UiAssistantMessage.steps: UiAssistantStep[]` | `assistant_start` 在当前 turn 内追加 step |
 | step 内容块 | `UiAssistantStep { reasoning, content, toolCalls }` | 流式事件与工具事件都作用于当前 turn 的最后一个 step |
 | 系统提示词 | `init` 消息携带 `systemPrompt` | 会话顶部展示可折叠「系统提示词」收缩条，默认收起，等内容宽展示 |
-| 耗时与用量统计 | `UiAssistantStep.startedAt/endedAt/usage/generationMs`、`UiToolCall.startedAt/endedAt` | 步骤条在步骤号后首先显示耗时，工具条显示耗时与失败摘要（exitCode/错误信息）；对话尾部元信息分两行：第一行左侧 Tokens（输入/输出/思考/缓存）、右侧时间戳，第二行左侧耗时、右侧模型名；本会话累计 Tokens、回合数与平均生成速度（输出 tokens / 模型生成耗时）居中显示在输入框外下方 |
+| 耗时与用量统计 | `UiAssistantStep.startedAt/endedAt/usage/generationMs`、`UiToolCall.startedAt/endedAt` | 步骤条在步骤号后首先显示耗时，工具条显示耗时与失败摘要（exitCode/错误信息）；对话尾部元信息左侧三行展示用量摘要「总 / 输入 / 输出」，鼠标悬停「输入」显示 tooltip「缓存命中 · 未命中」，悬停「输出」显示 tooltip「思考 · 正文 · 工具调用参数」，右侧三行展示时间戳、耗时与模型名；正文与工具调用参数由剩余输出 token 按字符权重估算拆分（存在工具调用时带 `≈` 标记）；本会话累计（回合数、平均生成速度 = 输出 tokens / 模型生成耗时、总/输入/输出摘要及相同的悬停明细）单行居中显示在输入框外下方（不换行，超宽横向滚动） |
 | 渲染 | `MessageView` (`AssistantMessageView` / `AssistantStepView`) | 除最后一个 Step 外的中间步骤包在可折叠「执行过程」容器中（箭头 + 「执行过程 · S 个步骤 · 工具调用 N 次」，S 为中间步骤数，工具数为 0 时不显示工具统计，默认展开）；最后一个 Step 作为本轮最终输出渲染在执行过程之外，不参与其折叠；中间步骤各带可折叠收缩条「步骤 N · 工具调用 M 次」，各级收缩条左对齐；step 内按「思考 → 工具执行 → 正文」顺序渲染，思考与每个工具调用使用统一折叠块样式；仅最后一个 step 在流式期间显示光标与「思考中...」占位；单 Step 的 Turn 不显示执行过程容器 |
 | 终点收尾 | `done` / `aborted` / `error` 分支 | 关闭 `streaming`、写入本轮 `meta`、清空 `activeAssistantId` 与待审批 |
 

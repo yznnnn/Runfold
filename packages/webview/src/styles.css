@@ -884,35 +884,53 @@ body {
 
 .message-meta {
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 16px;
   font-size: 11px;
   opacity: 0.6;
   overflow-wrap: anywhere;
 }
 
-.message-meta-row {
+.message-meta-usage,
+.message-meta-info {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 4px 8px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
-.message-meta-left {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
+.message-meta-info {
+  align-items: flex-end;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.usage-tip {
+  border-bottom: 1px dotted currentColor;
+  cursor: default;
+}
+
+.usage-tooltip {
+  position: fixed;
+  z-index: 1000;
+  transform: translate(-50%, -100%);
+  padding: 4px 8px;
+  border: 1px solid var(--vscode-editorHoverWidget-border, rgba(128, 128, 128, 0.35));
+  border-radius: 4px;
+  background: var(--vscode-editorHoverWidget-background, #252526);
+  color: var(--vscode-editorHoverWidget-foreground, #cccccc);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
 }
 
 .message-meta-model {
   font-variant-numeric: normal;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 60%;
 }
 
 .message-meta-time {
@@ -1142,12 +1160,19 @@ body {
 }
 
 .composer-stats {
+  flex-shrink: 0;
   margin: 0 10px 10px;
   text-align: center;
   font-size: 11px;
   line-height: 1.45;
   opacity: 0.55;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.composer-stats::-webkit-scrollbar {
+  display: none;
 }
 
 .composer-model {

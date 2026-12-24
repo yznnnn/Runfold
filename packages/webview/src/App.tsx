@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useReducer, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Brain,
   Check,
@@ -720,57 +721,161 @@ function formatTokenCount(value: number): string {
   return value.toLocaleString("en-US");
 }
 
-function formatUsageSummary(usage: TokenUsage): string {
-  const parts = [
-    `输入 ${formatTokenCount(usage.promptTokens)}`,
-    `输出 ${formatTokenCount(usage.completionTokens)}`,
-  ];
-  if (usage.reasoningTokens !== undefined && usage.reasoningTokens > 0) {
-    parts.push(`思考 ${formatTokenCount(usage.reasoningTokens)}`);
-  }
-  if (usage.cachedTokens !== undefined && usage.cachedTokens > 0) {
-    parts.push(`缓存 ${formatTokenCount(usage.cachedTokens)}`);
-  }
-  return parts.join(" · ");
+interface UsageBreakdown {
+  total: number;
+  input: number;
+  cachedHit: number;
+  cachedMiss: number;
+  output: number;
+  reasoning: number;
+  /** 正文与工具调用参数由剩余输出按字符权重估算拆分，API 不直接提供 */
+  text: number;
+  toolArgs: number;
+  splitEstimated: boolean;
 }
 
-function addUsage(
-  total: TokenUsage | undefined,
-  part: TokenUsage | undefined,
-): TokenUsage | undefined {
-  if (!part) {
-    return total;
+interface UsageBreakdownLines {
+  total: string;
+  input: string;
+  inputTip: string;
+  output: string;
+  outputTip: string;
+}
+
+const CJK_PATTERN = /[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/u;
+
+/** 粗略估算文本 token 权重，仅用于在正文与工具参数之间按比例分配剩余输出 token */
+function estimateTextTokens(text: string): number {
+  if (!text) {
+    return 0;
   }
-  if (!total) {
-    return { ...part };
+  let cjk = 0;
+  let other = 0;
+  for (const ch of text) {
+    if (CJK_PATTERN.test(ch)) {
+      cjk += 1;
+    } else if (!/\s/.test(ch)) {
+      other += 1;
+    }
   }
-  const totalTokens =
-    total.totalTokens !== undefined || part.totalTokens !== undefined
-      ? (total.totalTokens ?? total.promptTokens + total.completionTokens) +
-        (part.totalTokens ?? part.promptTokens + part.completionTokens)
-      : undefined;
+  return cjk + other / 4;
+}
+
+function emptyUsageBreakdown(): UsageBreakdown {
   return {
-    promptTokens: total.promptTokens + part.promptTokens,
-    completionTokens: total.completionTokens + part.completionTokens,
-    ...(total.reasoningTokens !== undefined || part.reasoningTokens !== undefined
-      ? { reasoningTokens: (total.reasoningTokens ?? 0) + (part.reasoningTokens ?? 0) }
-      : {}),
-    ...(total.cachedTokens !== undefined || part.cachedTokens !== undefined
-      ? { cachedTokens: (total.cachedTokens ?? 0) + (part.cachedTokens ?? 0) }
-      : {}),
-    ...(totalTokens !== undefined ? { totalTokens } : {}),
+    total: 0,
+    input: 0,
+    cachedHit: 0,
+    cachedMiss: 0,
+    output: 0,
+    reasoning: 0,
+    text: 0,
+    toolArgs: 0,
+    splitEstimated: false,
   };
-}
-
-function sumStepsUsage(steps: UiAssistantStep[]): TokenUsage | undefined {
-  return steps.reduce<TokenUsage | undefined>(
-    (total, step) => addUsage(total, step.usage),
-    undefined,
-  );
 }
 
 function hasUsage(usage: TokenUsage | undefined): usage is TokenUsage {
   return !!usage && (usage.promptTokens > 0 || usage.completionTokens > 0);
+}
+
+/** 把一个或多个 Step 的 usage 累加到 breakdown，返回是否包含有效用量 */
+function accumulateUsageBreakdown(
+  acc: UsageBreakdown,
+  steps: UiAssistantStep[],
+): boolean {
+  let any = false;
+  for (const step of steps) {
+    const usage = step.usage;
+    if (!hasUsage(usage)) {
+      continue;
+    }
+    any = true;
+    const input = Math.max(0, usage.promptTokens);
+    const hit = Math.min(Math.max(0, usage.cachedTokens ?? 0), input);
+    const output = Math.max(0, usage.completionTokens);
+    const reasoning = Math.min(Math.max(0, usage.reasoningTokens ?? 0), output);
+    const rest = output - reasoning;
+    acc.input += input;
+    acc.cachedHit += hit;
+    acc.cachedMiss += input - hit;
+    acc.output += output;
+    acc.reasoning += reasoning;
+    acc.total += input + output;
+    if (rest <= 0) {
+      continue;
+    }
+    const textWeight = estimateTextTokens(step.content);
+    const argsWeight = step.toolCalls.reduce(
+      (sum, tool) => sum + estimateTextTokens(tool.argsText),
+      0,
+    );
+    if (textWeight > 0 && argsWeight > 0) {
+      acc.splitEstimated = true;
+      const textTokens = Math.round((rest * textWeight) / (textWeight + argsWeight));
+      acc.text += textTokens;
+      acc.toolArgs += rest - textTokens;
+    } else if (argsWeight > 0) {
+      acc.toolArgs += rest;
+    } else {
+      acc.text += rest;
+    }
+  }
+  return any;
+}
+
+function formatUsageBreakdown(breakdown: UsageBreakdown): UsageBreakdownLines {
+  const approx = breakdown.splitEstimated ? "≈" : "";
+  const hitRate =
+    breakdown.input > 0
+      ? `${((breakdown.cachedHit / breakdown.input) * 100).toFixed(1)}%`
+      : "—";
+  return {
+    total: `总：${formatTokenCount(breakdown.total)}`,
+    input: `输入：${formatTokenCount(breakdown.input)}`,
+    inputTip: `缓存命中率 ${hitRate} · 命中 ${formatTokenCount(breakdown.cachedHit)} · 未命中 ${formatTokenCount(breakdown.cachedMiss)}`,
+    output: `输出：${formatTokenCount(breakdown.output)}`,
+    outputTip: `思考 ${formatTokenCount(breakdown.reasoning)} · 正文 ${approx}${formatTokenCount(breakdown.text)} · 工具调用参数 ${approx}${formatTokenCount(breakdown.toolArgs)}`,
+  };
+}
+
+/** 带悬停明细的用量片段；tooltip 通过 portal 挂到 body，避免被透明/滚动容器裁切 */
+function UsageTip({ text, tip }: { text: string; tip: string }) {
+  const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
+  const anchorRef = useRef<HTMLSpanElement>(null);
+  const show = (): void => {
+    const rect = anchorRef.current?.getBoundingClientRect();
+    if (!rect) {
+      return;
+    }
+    const halfWidth = 140;
+    const left = Math.min(
+      Math.max(rect.left + rect.width / 2, halfWidth + 8),
+      window.innerWidth - halfWidth - 8,
+    );
+    setPosition({ left, top: rect.top - 6 });
+  };
+  return (
+    <span
+      ref={anchorRef}
+      className="usage-tip"
+      onMouseEnter={show}
+      onMouseLeave={() => setPosition(null)}
+    >
+      {text}
+      {position &&
+        createPortal(
+          <span
+            className="usage-tooltip"
+            style={{ left: position.left, top: position.top }}
+            role="tooltip"
+          >
+            {tip}
+          </span>,
+          document.body,
+        )}
+    </span>
+  );
 }
 
 function formatTokenSpeed(speed: number): string {
@@ -783,11 +888,12 @@ function formatTokenSpeed(speed: number): string {
 
 function summarizeSessionUsage(messages: UiMessage[]): {
   turns: number;
-  usage?: TokenUsage;
+  breakdown?: UsageBreakdown;
   speed?: number;
 } {
   let turns = 0;
-  let usage: TokenUsage | undefined;
+  const breakdown = emptyUsageBreakdown();
+  let hasAnyUsage = false;
   let outputTokens = 0;
   let generationMs = 0;
   for (const message of messages) {
@@ -805,15 +911,18 @@ function summarizeSessionUsage(messages: UiMessage[]): {
         generationMs += step.generationMs;
       }
     }
-    const turnUsage = sumStepsUsage(message.steps);
-    if (hasUsage(turnUsage)) {
+    if (accumulateUsageBreakdown(breakdown, message.steps)) {
       turns += 1;
-      usage = addUsage(usage, turnUsage);
+      hasAnyUsage = true;
     }
   }
   const speed =
     generationMs > 0 && outputTokens > 0 ? outputTokens / (generationMs / 1000) : undefined;
-  return { turns, usage, ...(speed !== undefined ? { speed } : {}) };
+  return {
+    turns,
+    ...(hasAnyUsage ? { breakdown } : {}),
+    ...(speed !== undefined ? { speed } : {}),
+  };
 }
 
 function toolDurationMs(tool: UiToolCall): number | undefined {
@@ -1027,7 +1136,9 @@ function AssistantMessageView({ message }: { message: UiAssistantMessage }) {
     (total, step) => total + step.toolCalls.length,
     0,
   );
-  const turnUsage = sumStepsUsage(message.steps);
+  const turnBreakdown = emptyUsageBreakdown();
+  const hasTurnUsage = accumulateUsageBreakdown(turnBreakdown, message.steps);
+  const turnUsageLines = hasTurnUsage ? formatUsageBreakdown(turnBreakdown) : undefined;
 
   return (
     <div className="message assistant-message">
@@ -1070,20 +1181,18 @@ function AssistantMessageView({ message }: { message: UiAssistantMessage }) {
       {message.error && <div className="error-box">{message.error}</div>}
       {message.meta && (
         <div className="message-meta">
-          <div className="message-meta-row">
-            <span className="message-meta-left">
-              {turnUsage && hasUsage(turnUsage)
-                ? `Tokens ${formatUsageSummary(turnUsage)}`
-                : ""}
-            </span>
+          {turnUsageLines && (
+            <div className="message-meta-usage">
+              <span>{turnUsageLines.total}</span>
+              <UsageTip text={turnUsageLines.input} tip={turnUsageLines.inputTip} />
+              <UsageTip text={turnUsageLines.output} tip={turnUsageLines.outputTip} />
+            </div>
+          )}
+          <div className="message-meta-info">
             {message.meta.timestamp !== undefined && (
               <span className="message-meta-time">{formatTimestamp(message.meta.timestamp)}</span>
             )}
-          </div>
-          <div className="message-meta-row">
-            <span className="message-meta-left">
-              耗时 {formatDuration(message.meta.elapsedMs)}
-            </span>
+            <span>耗时 {formatDuration(message.meta.elapsedMs)}</span>
             <span className="message-meta-model">{message.meta.model}</span>
           </div>
         </div>
@@ -1641,6 +1750,9 @@ function SessionApp() {
   };
 
   const sessionUsage = summarizeSessionUsage(state.messages);
+  const sessionUsageLines = sessionUsage.breakdown
+    ? formatUsageBreakdown(sessionUsage.breakdown)
+    : undefined;
 
   return (
     <div className="agent-root">
@@ -1901,11 +2013,15 @@ function SessionApp() {
           </div>
         </div>
       </div>
-      {sessionUsage.usage && hasUsage(sessionUsage.usage) && (
+      {sessionUsageLines && (
         <div className="composer-stats">
-          {sessionUsage.turns} 回合 · Tokens {formatUsageSummary(sessionUsage.usage)}
+          {sessionUsage.turns} 回合
           {sessionUsage.speed !== undefined &&
             ` · 生成速度 ${formatTokenSpeed(sessionUsage.speed)}`}
+          {` · ${sessionUsageLines.total} · `}
+          <UsageTip text={sessionUsageLines.input} tip={sessionUsageLines.inputTip} />
+          {" · "}
+          <UsageTip text={sessionUsageLines.output} tip={sessionUsageLines.outputTip} />
         </div>
       )}
 
