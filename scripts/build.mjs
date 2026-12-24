@@ -19,6 +19,17 @@ function copyKatexAssets() {
 }
 copyKatexAssets();
 
+/**
+ * playwright-core 在运行时会通过 __dirname 定位自身的 package.json / browsers.json，
+ * 直接打进 bundle 会破坏 packageRoot 解析，因此作为外部依赖随扩展 dist/node_modules 一起发布。
+ */
+function copyPlaywrightCore() {
+  const source = path.join(root, "node_modules", "playwright-core");
+  const target = path.join(distDir, "node_modules", "playwright-core");
+  fs.cpSync(source, target, { recursive: true });
+}
+copyPlaywrightCore();
+
 /** @type {import("esbuild").BuildOptions} */
 const extensionOptions = {
   entryPoints: [path.join(root, "packages/extension/src/extension.ts")],
@@ -26,7 +37,7 @@ const extensionOptions = {
   platform: "node",
   format: "cjs",
   target: "node20",
-  external: ["vscode"],
+  external: ["vscode", "playwright-core"],
   outfile: path.join(distDir, "extension.js"),
   sourcemap: true,
   logLevel: "info",
@@ -58,11 +69,26 @@ const webviewOptions = {
   logLevel: "info",
 };
 
+/** @type {import("esbuild").BuildOptions} */
+const browserViewOptions = {
+  entryPoints: [path.join(root, "packages/webview/src/browser/main.tsx")],
+  bundle: true,
+  platform: "browser",
+  format: "iife",
+  target: "es2022",
+  jsx: "automatic",
+  outfile: path.join(distDir, "browser.js"),
+  sourcemap: false,
+  minify: false,
+  logLevel: "info",
+};
+
 if (watch) {
   const contexts = await Promise.all([
     esbuild.context(extensionOptions),
     esbuild.context(serverOptions),
     esbuild.context(webviewOptions),
+    esbuild.context(browserViewOptions),
   ]);
   await Promise.all(contexts.map((ctx) => ctx.watch()));
   console.log("[build] watching...");
@@ -71,6 +97,7 @@ if (watch) {
     esbuild.build(extensionOptions),
     esbuild.build(serverOptions),
     esbuild.build(webviewOptions),
+    esbuild.build(browserViewOptions),
   ]);
   console.log("[build] done");
 }

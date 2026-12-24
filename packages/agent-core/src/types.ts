@@ -344,11 +344,21 @@ export interface SkillInfo {
   error?: string;
 }
 
+export interface BrowserCapabilityInfo {
+  enabled: boolean;
+  available: boolean;
+  browserName?: string;
+  executablePath?: string;
+  activeSessions: number;
+  error?: string;
+}
+
 export interface CapabilitiesSnapshot {
   mcpServers: McpServerInfo[];
   mcpConfigJson: string;
   skills: SkillInfo[];
   skillDirs: string[];
+  browser?: BrowserCapabilityInfo;
 }
 
 export interface SkillContentResult {
@@ -386,6 +396,7 @@ export type WebviewToExtensionMessage =
   | { type: "save_mcp_config"; configJson: string }
   | { type: "set_mcp_enabled"; name: string; enabled: boolean }
   | { type: "refresh_mcp" }
+  | { type: "set_browser_enabled"; enabled: boolean }
   | { type: "set_skill_enabled"; name: string; enabled: boolean }
   | { type: "refresh_skills" }
   | { type: "read_skill"; name: string };

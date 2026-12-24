@@ -3240,6 +3240,68 @@ function CapabilitiesApp() {
           <div className="settings-hint">正在加载…</div>
         ) : (
           <>
+            {snapshot.browser && (
+              <div className="capability-section">
+                <div className="capability-section-head">
+                  <span className="capability-section-title">浏览器控制</span>
+                  <span className="capability-badge">内置工具</span>
+                </div>
+                <div className="capability-card">
+                  <div className="capability-row">
+                    <div className="capability-name">
+                      <span>无头浏览器</span>
+                      <span
+                        className={`capability-badge ${
+                          snapshot.browser.enabled
+                            ? snapshot.browser.available
+                              ? "status-connected"
+                              : "status-error"
+                            : ""
+                        }`}
+                      >
+                        {snapshot.browser.enabled
+                          ? snapshot.browser.available
+                            ? "可用"
+                            : "不可用"
+                          : "未启用"}
+                      </span>
+                    </div>
+                    <label className="checkbox-field">
+                      <input
+                        type="checkbox"
+                        checked={snapshot.browser.enabled}
+                        onChange={(event) =>
+                          vscode.postMessage({
+                            type: "set_browser_enabled",
+                            enabled: event.target.checked,
+                          })
+                        }
+                      />
+                      <span>启用</span>
+                    </label>
+                  </div>
+                  <div className="capability-desc">
+                    使用 playwright-core 驱动本机无头浏览器，提供 browser_* 工具，并在编辑器“浏览器”标签页实时投射操作画面；交互类操作在会话内首次调用时审批一次。
+                  </div>
+                  {snapshot.browser.available ? (
+                    <div className="capability-hook">
+                      已检测到：{snapshot.browser.browserName ?? "系统浏览器"}
+                      {snapshot.browser.executablePath
+                        ? ` · ${snapshot.browser.executablePath}`
+                        : ""}
+                      {snapshot.browser.activeSessions > 0
+                        ? ` · 运行中会话 ${snapshot.browser.activeSessions} 个`
+                        : ""}
+                    </div>
+                  ) : (
+                    <div className="capability-error">
+                      {snapshot.browser.error ?? "未检测到可用的系统浏览器"}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="capability-section">
               <div className="capability-section-head">
                 <span className="capability-section-title">MCP 服务器</span>

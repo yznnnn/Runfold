@@ -45,6 +45,10 @@ import { McpManager } from "./mcp/manager";
 import { SessionStore, type LoadedSession } from "./session-store";
 import { SkillManager } from "./skills/manager";
 import { isSafeFileId } from "./storage";
+import { BrowserManager } from "./browser/manager";
+import { BrowserPanelManager } from "./browser/panel";
+import { BrowserSettingsStore } from "./browser/settings";
+import { createBrowserTools } from "./browser/tools";
 
 const MAX_UI_TOOL_RESULT = 12000;
 const MAX_IMAGES_PER_MESSAGE = 4;
@@ -351,10 +355,14 @@ class NativeAgentController {
   private readonly sessionStore: SessionStore;
   private readonly mcpManager: McpManager;
   private readonly skillManager: SkillManager;
+  private readonly browserManager: BrowserManager;
+  private readonly browserPanelManager: BrowserPanelManager;
+  private readonly browserSettings: BrowserSettingsStore;
   private readonly runtimes = new Map<string, SessionRuntime>();
   private readonly openingSessions = new Set<string>();
   /** 工具读取图片的归一化结果缓存（按原始 data URL 哈希，LRU 淘汰） */
   private readonly imageNormalizationCache = new Map<string, ImageAttachment>();
+  private browserEnabled = false;
   private activeSessionId: string | null = null;
   private balance: ProviderBalance | null = null;
   private balanceSeq = 0;
@@ -383,6 +391,20 @@ class NativeAgentController {
       stateFilePath: path.join(context.globalStorageUri.fsPath, "skills.json"),
       log,
     });
+    this.browserSettings = new BrowserSettingsStore(context.globalStorageUri.fsPath, log);
+    this.browserPanelManager = new BrowserPanelManager({
+      extensionUri: context.extensionUri,
+      log,
+      onUserClose: (sessionId) => {
+        void this.handleBrowserPanelClosedByUser(sessionId);
+      },
+    });
+    this.browserManager = new BrowserManager({
+      log,
+      onEvent: (sessionId, event) => {
+        this.browserPanelManager.handleEvent(sessionId, event);
+      },
+    });
     this.mcpManager.onDidChange(() => {
       void this.refreshRuntimesAfterCapabilitiesChange();
       this.broadcastCapabilities();
@@ -400,10 +422,11 @@ class NativeAgentController {
       skills: this.skillManager.getPromptSkills(),
       promptHooks: this.skillManager.getPromptHooks(),
       hasMcpTools: this.mcpManager.getToolDefinitions().length > 0,
+      hasBrowserTools: this.browserEnabled,
     });
   }
 
-  private buildTools(config: AgentConfig): ToolDefinition[] {
+  private buildTools(config: AgentConfig, sessionId?: string): ToolDefinition[] {
     const hasMcpSearch = this.mcpManager.hasTool("websearch", "search");
     const mcpTools = this.mcpManager.getToolDefinitions();
     const tools: ToolDefinition[] = [...coreTools];
@@ -424,6 +447,18 @@ class NativeAgentController {
         }
       }
     }
+    if (this.browserEnabled && sessionId) {
+      tools.push(
+        ...createBrowserTools({
+          manager: this.browserManager,
+          sessionId,
+          ensurePanel: () => this.ensureBrowserPanel(sessionId),
+          log: (line) => {
+            this.output.appendLine(line);
+          },
+        }),
+      );
+    }
     tools.push(...mcpTools);
     return tools;
   }
@@ -432,13 +467,12 @@ class NativeAgentController {
     try {
       const { config } = await this.configStore.load();
       const prompt = this.buildSystemPrompt();
-      const tools = this.buildTools(config);
       for (const runtime of this.runtimes.values()) {
         if (runtime.busy) {
           continue;
         }
         runtime.session.setSystemPrompt(prompt);
-        runtime.session.setTools(tools);
+        runtime.session.setTools(this.buildTools(config, runtime.sessionId));
       }
     } catch (error) {
       this.output.appendLine(
@@ -451,6 +485,7 @@ class NativeAgentController {
     if (!this.views.has("capabilities")) {
       return;
     }
+    const browserRuntime = this.browserManager.describe();
     this.post("capabilities", {
       type: "capabilities_snapshot",
       snapshot: {
@@ -458,6 +493,16 @@ class NativeAgentController {
         mcpConfigJson: this.mcpManager.getCustomConfigJson(),
         skills: this.skillManager.getSnapshot(),
         skillDirs: this.skillManager.getDirectories(),
+        browser: {
+          enabled: this.browserEnabled,
+          available: browserRuntime.available,
+          ...(browserRuntime.browserName ? { browserName: browserRuntime.browserName } : {}),
+          ...(browserRuntime.executablePath
+            ? { executablePath: browserRuntime.executablePath }
+            : {}),
+          activeSessions: browserRuntime.activeSessions,
+          ...(browserRuntime.error ? { error: browserRuntime.error } : {}),
+        },
       },
     });
   }
@@ -497,6 +542,8 @@ class NativeAgentController {
 
   dispose(): void {
     void this.mcpManager.dispose();
+    this.browserPanelManager.dispose();
+    void this.browserManager.dispose();
   }
 
   resolveView(kind: ViewKind, webviewView: vscode.WebviewView): void {
@@ -567,6 +614,7 @@ class NativeAgentController {
   private async initStorage(): Promise<void> {
     await this.sessionStore.init();
     await Promise.all([this.skillManager.init(), this.mcpManager.init()]);
+    this.browserEnabled = await this.browserSettings.loadEnabled();
     this.broadcastSessionList();
     this.broadcastCapabilities();
   }
@@ -666,6 +714,17 @@ class NativeAgentController {
               type: "notice",
               level: "info",
               message: "MCP 连接已刷新",
+            });
+            break;
+          }
+          case "set_browser_enabled": {
+            await this.setBrowserEnabled(message.enabled);
+            this.post("capabilities", {
+              type: "notice",
+              level: "info",
+              message: message.enabled
+                ? "浏览器控制已启用，下次对话将提供 browser_* 工具"
+                : "浏览器控制已关闭",
             });
             break;
           }
@@ -793,8 +852,7 @@ class NativeAgentController {
   }
 
   /** 选择与会话面板不同的编辑器分组，已有其他分组则复用，否则分屏打开 */
-  private resolveContextTargetColumn(runtime: SessionRuntime): vscode.ViewColumn {
-    const sessionColumn = runtime.panel?.viewColumn;
+  private resolveBesideColumn(sessionColumn?: vscode.ViewColumn): vscode.ViewColumn {
     if (sessionColumn === undefined) {
       return vscode.ViewColumn.Beside;
     }
@@ -808,6 +866,42 @@ class NativeAgentController {
       (a, b) => Math.abs(a.viewColumn - sessionColumn) - Math.abs(b.viewColumn - sessionColumn),
     );
     return others[0]!.viewColumn;
+  }
+
+  private resolveContextTargetColumn(runtime: SessionRuntime): vscode.ViewColumn {
+    return this.resolveBesideColumn(runtime.panel?.viewColumn);
+  }
+
+  private async ensureBrowserPanel(sessionId: string): Promise<void> {
+    const runtime = this.runtimes.get(sessionId);
+    this.browserPanelManager.show(
+      sessionId,
+      this.resolveBesideColumn(runtime?.panel?.viewColumn),
+    );
+  }
+
+  private async closeBrowserSession(sessionId: string): Promise<void> {
+    await this.browserManager.closeSession(sessionId, "closed");
+    this.browserPanelManager.closePanel(sessionId);
+  }
+
+  private async handleBrowserPanelClosedByUser(sessionId: string): Promise<void> {
+    await this.browserManager.closeSession(sessionId, "closed");
+  }
+
+  private async setBrowserEnabled(enabled: boolean): Promise<void> {
+    if (this.browserEnabled === enabled) {
+      return;
+    }
+    this.browserEnabled = enabled;
+    await this.browserSettings.saveEnabled(enabled);
+    this.output.appendLine(`[browser] 浏览器控制已${enabled ? "启用" : "关闭"}`);
+    if (!enabled) {
+      await this.browserManager.closeAll("closed");
+      this.browserPanelManager.closeAllPanels();
+    }
+    await this.refreshRuntimesAfterCapabilitiesChange();
+    this.broadcastCapabilities();
   }
 
   /** 在内置 Simple Browser 标签页中打开外链，优先使用会话之外的编辑器分组 */
@@ -1095,6 +1189,7 @@ class NativeAgentController {
     this.rejectAllImageRequests(runtime, "会话已关闭");
     if (!runtime.busy && this.runtimes.get(runtime.sessionId) === runtime) {
       this.runtimes.delete(runtime.sessionId);
+      void this.closeBrowserSession(runtime.sessionId);
     }
     this.broadcastSessionList();
   }
@@ -1211,6 +1306,7 @@ class NativeAgentController {
         }
         panel?.dispose();
       }
+      await this.closeBrowserSession(sessionId);
       this.broadcastSessionList();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -1549,7 +1645,7 @@ class NativeAgentController {
       }
 
       runtime.session.setSystemPrompt(this.buildSystemPrompt());
-      runtime.session.setTools(this.buildTools(config));
+      runtime.session.setTools(this.buildTools(config, runtime.sessionId));
       runtime.session.setSupportsVision(config.supportsVision);
       if (images.length > 0 && !config.supportsVision) {
         this.postToRuntime(runtime, {

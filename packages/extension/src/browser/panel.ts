@@ -1,0 +1,216 @@
+import * as crypto from "node:crypto";
+import * as vscode from "vscode";
+import type { BrowserPanelCommand, BrowserPanelEvent } from "./protocol";
+
+export const BROWSER_VIEW_TYPE = "nativeAgent.browser";
+
+type StateEvent = Extract<BrowserPanelEvent, { type: "state" }>;
+type FrameEvent = Extract<BrowserPanelEvent, { type: "frame" }>;
+type ActionEvent = Extract<BrowserPanelEvent, { type: "action" }>;
+
+interface PanelRecord {
+  panel: vscode.WebviewPanel;
+  disposables: vscode.Disposable[];
+  ready: boolean;
+  suppressClose: boolean;
+}
+
+export interface BrowserPanelManagerOptions {
+  extensionUri: vscode.Uri;
+  log: (line: string) => void;
+  onUserClose: (sessionId: string) => void;
+}
+
+/**
+ * 浏览器投影面板宿主：只依赖 sessionId、事件流与 Webview 协议，不依赖 Agent 会话。
+ * 每个浏览器会话对应一个编辑器标签页；用户关闭标签页时通过回调通知上层关闭对应浏览器会话。
+ */
+export class BrowserPanelManager {
+  private readonly panels = new Map<string, PanelRecord>();
+  private readonly stateCache = new Map<string, StateEvent>();
+  private readonly frameCache = new Map<string, FrameEvent>();
+  private readonly actionCache = new Map<string, ActionEvent>();
+  private disposing = false;
+
+  constructor(private readonly options: BrowserPanelManagerOptions) {}
+
+  show(sessionId: string, viewColumn?: vscode.ViewColumn): void {
+    const existing = this.panels.get(sessionId);
+    if (existing) {
+      existing.panel.reveal(viewColumn ?? existing.panel.viewColumn, true);
+      return;
+    }
+    const panel = vscode.window.createWebviewPanel(
+      BROWSER_VIEW_TYPE,
+      "浏览器",
+      { viewColumn: viewColumn ?? vscode.ViewColumn.Beside, preserveFocus: true },
+      {
+        enableScripts: true,
+        retainContextWhenHidden: true,
+        localResourceRoots: [vscode.Uri.joinPath(this.options.extensionUri, "dist")],
+      },
+    );
+    panel.iconPath = vscode.Uri.joinPath(this.options.extensionUri, "assets", "agent.svg");
+    const record: PanelRecord = { panel, disposables: [], ready: false, suppressClose: false };
+    panel.webview.html = this.buildHtml(panel.webview);
+    record.disposables.push(
+      panel.webview.onDidReceiveMessage((message: BrowserPanelCommand) => {
+        this.handleCommand(sessionId, record, message);
+      }),
+    );
+    record.disposables.push(
+      panel.onDidDispose(() => {
+        if (this.panels.get(sessionId) !== record) {
+          return;
+        }
+        this.panels.delete(sessionId);
+        this.clearCache(sessionId);
+        for (const disposable of record.disposables.splice(0)) {
+          try {
+            disposable.dispose();
+          } catch {
+            // 忽略释放异常
+          }
+        }
+        if (!record.suppressClose && !this.disposing) {
+          this.options.log(`[browser-panel] 用户关闭浏览器标签页 session=${sessionId}`);
+          this.options.onUserClose(sessionId);
+        }
+      }),
+    );
+    this.panels.set(sessionId, record);
+  }
+
+  handleEvent(sessionId: string, event: BrowserPanelEvent): void {
+    if (event.type === "closed") {
+      this.clearCache(sessionId);
+      this.closePanel(sessionId);
+      return;
+    }
+    if (event.type === "state") {
+      this.stateCache.set(sessionId, event);
+    } else if (event.type === "frame") {
+      this.frameCache.set(sessionId, event);
+    } else if (event.type === "action") {
+      this.actionCache.set(sessionId, event);
+    }
+    const record = this.panels.get(sessionId);
+    if (!record) {
+      return;
+    }
+    if (event.type === "state") {
+      const title = event.title.trim();
+      record.panel.title = title ? `浏览器 · ${title.slice(0, 40)}` : "浏览器";
+    }
+    if (record.ready) {
+      void record.panel.webview.postMessage(event);
+    }
+  }
+
+  closePanel(sessionId: string): void {
+    this.clearCache(sessionId);
+    const record = this.panels.get(sessionId);
+    if (!record) {
+      return;
+    }
+    record.suppressClose = true;
+    this.panels.delete(sessionId);
+    for (const disposable of record.disposables.splice(0)) {
+      try {
+        disposable.dispose();
+      } catch {
+        // 忽略释放异常
+      }
+    }
+    try {
+      record.panel.dispose();
+    } catch {
+      // 面板可能已被 VS Code 关闭
+    }
+  }
+
+  closeAllPanels(): void {
+    for (const sessionId of [...this.panels.keys()]) {
+      this.closePanel(sessionId);
+    }
+  }
+
+  dispose(): void {
+    this.disposing = true;
+    this.closeAllPanels();
+    this.stateCache.clear();
+    this.frameCache.clear();
+    this.actionCache.clear();
+  }
+
+  private handleCommand(sessionId: string, record: PanelRecord, message: BrowserPanelCommand): void {
+    if (!message || typeof message !== "object") {
+      return;
+    }
+    switch (message.type) {
+      case "ready": {
+        record.ready = true;
+        this.flushCache(sessionId, record);
+        break;
+      }
+      case "frame_ack": {
+        break;
+      }
+      default: {
+        // navigate / back / reload 为后续手动浏览预留，首期不处理
+        break;
+      }
+    }
+  }
+
+  private flushCache(sessionId: string, record: PanelRecord): void {
+    const state = this.stateCache.get(sessionId);
+    if (state) {
+      void record.panel.webview.postMessage(state);
+    }
+    const frame = this.frameCache.get(sessionId);
+    if (frame) {
+      void record.panel.webview.postMessage(frame);
+    }
+    const action = this.actionCache.get(sessionId);
+    if (action) {
+      void record.panel.webview.postMessage(action);
+    }
+  }
+
+  private clearCache(sessionId: string): void {
+    this.stateCache.delete(sessionId);
+    this.frameCache.delete(sessionId);
+    this.actionCache.delete(sessionId);
+  }
+
+  private buildHtml(webview: vscode.Webview): string {
+    const nonce = crypto.randomBytes(16).toString("hex");
+    const scriptUri = webview.asWebviewUri(
+      vscode.Uri.joinPath(this.options.extensionUri, "dist", "browser.js"),
+    );
+    const styleUri = webview.asWebviewUri(
+      vscode.Uri.joinPath(this.options.extensionUri, "dist", "browser.css"),
+    );
+    const csp = [
+      "default-src 'none'",
+      `img-src ${webview.cspSource} data:`,
+      `style-src ${webview.cspSource} 'unsafe-inline'`,
+      `script-src 'nonce-${nonce}'`,
+    ].join("; ");
+    return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="${csp}" />
+  <link rel="stylesheet" href="${styleUri.toString()}" />
+  <title>浏览器</title>
+</head>
+<body>
+  <div id="root" data-view="browser"></div>
+  <script nonce="${nonce}" src="${scriptUri.toString()}"></script>
+</body>
+</html>`;
+  }
+}
