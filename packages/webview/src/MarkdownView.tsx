@@ -32,8 +32,8 @@ import php from "highlight.js/lib/languages/php";
 import ruby from "highlight.js/lib/languages/ruby";
 import lua from "highlight.js/lib/languages/lua";
 import makefile from "highlight.js/lib/languages/makefile";
-import { formatContextDescription } from "../../agent-core/src/context";
 import type { ChatContextItem } from "../../agent-core/src/types";
+import { FileRefChip } from "./FileRefChip";
 import { vscode } from "./vscodeApi";
 
 const HIGHLIGHT_LANGUAGES = {
@@ -246,7 +246,7 @@ function rehypeFileLinks() {
           if (item) {
             node.children[i] = createElement(
               "a",
-              { href: fileReferenceHref(item), className: ["file-link"] },
+              { href: fileReferenceHref(item), className: ["inline-code-link"] },
               [child],
             );
             continue;
@@ -392,23 +392,12 @@ const REHYPE_PLUGINS: Options["rehypePlugins"] = [
 ];
 
 const COMPONENTS: Components = {
-  a({ href, children, title }) {
+  a({ href, children, title, className }) {
     const fileContext = href ? parseFileReference(href) : null;
     if (fileContext) {
-      const description = formatContextDescription(fileContext);
-      return (
-        <a
-          className="markdown-link file-link"
-          href={href}
-          title={title ?? `${description}（点击打开）`}
-          onClick={(event) => {
-            event.preventDefault();
-            vscode.postMessage({ type: "open_context", context: fileContext });
-          }}
-        >
-          {children}
-        </a>
-      );
+      const fromInlineCode = className?.split(/\s+/).includes("inline-code-link") ?? false;
+      const customLabel = !fromInlineCode && typeof children === "string" ? children : undefined;
+      return <FileRefChip item={fileContext} label={customLabel} title={title} />;
     }
     const safeHref = href && /^https?:\/\//i.test(href) ? href : undefined;
     return (

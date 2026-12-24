@@ -17,13 +17,11 @@ import {
 import { estimateImageTokens } from "../../agent-core/src/image";
 import {
   buildContentFromSegments,
-  contextFileName,
   contextKey,
-  contextRangeLabel,
-  formatContextDescription,
   splitContentWithContexts,
   type ComposerContentSegment,
 } from "../../agent-core/src/context";
+import { FileRefChip, createFileRefElement } from "./FileRefChip";
 import { MarkdownView } from "./MarkdownView";
 import { vscode } from "./vscodeApi";
 import {
@@ -1695,43 +1693,11 @@ function AssistantMessageView({ message }: { message: UiAssistantMessage }) {
   );
 }
 
-function ContextChipView({ item }: { item: ChatContextItem }) {
-  const range = contextRangeLabel(item);
-  const description = formatContextDescription(item);
-  return (
-    <button
-      type="button"
-      className="context-chip context-chip-button"
-      title={`${description}（点击打开）`}
-      aria-label={`打开 ${description}`}
-      onClick={() => vscode.postMessage({ type: "open_context", context: item })}
-    >
-      <span className="context-chip-name">{contextFileName(item)}</span>
-      {range && <span className="context-chip-range">{range}</span>}
-    </button>
-  );
-}
-
-/** 在 contenteditable 输入区里构造与消息中一致的内联上下文 chip */
+/** 在 contenteditable 输入区里构造与消息中一致的内联文件引用 chip */
 function createComposerChip(item: ChatContextItem): HTMLElement {
-  const chip = document.createElement("span");
-  chip.className = "context-chip";
+  const chip = createFileRefElement(item);
   chip.contentEditable = "false";
   chip.dataset.contextKey = contextKey(item);
-  chip.title = formatContextDescription(item);
-
-  const name = document.createElement("span");
-  name.className = "context-chip-name";
-  name.textContent = contextFileName(item);
-  chip.appendChild(name);
-
-  const range = contextRangeLabel(item);
-  if (range) {
-    const rangeEl = document.createElement("span");
-    rangeEl.className = "context-chip-range";
-    rangeEl.textContent = range;
-    chip.appendChild(rangeEl);
-  }
   return chip;
 }
 
@@ -1777,7 +1743,7 @@ function MessageView({ message }: { message: UiMessage }) {
           <div className="bubble">
             {contentParts.map((part, index) =>
               part.type === "context" ? (
-                <ContextChipView key={`ctx-${index}-${contextKey(part.item)}`} item={part.item} />
+                <FileRefChip key={`ctx-${index}-${contextKey(part.item)}`} item={part.item} />
               ) : (
                 <Fragment key={`text-${index}`}>{part.text}</Fragment>
               ),
@@ -2194,7 +2160,7 @@ function SessionApp() {
         return;
       }
       const element = node as HTMLElement;
-      if (element.classList.contains("context-chip")) {
+      if (element.classList.contains("file-ref")) {
         const item = chipMap.get(element.dataset.contextKey ?? "");
         if (item) {
           segments.push({ type: "context", item });
