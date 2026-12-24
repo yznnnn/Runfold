@@ -52,6 +52,14 @@
         "command": "nativeAgent.openSettings",
         "title": "打开设置",
         "icon": "$(settings-gear)"
+      },
+      {
+        "command": "nativeAgent.addFileContext",
+        "title": "添加到对话"
+      },
+      {
+        "command": "nativeAgent.addSelectionContext",
+        "title": "将选中行添加到对话"
       }
     ],
     "menus": {
@@ -61,7 +69,36 @@
           "when": "view == nativeAgent.history",
           "group": "navigation@1"
         }
+      ],
+      "explorer/context": [
+        {
+          "command": "nativeAgent.addFileContext",
+          "when": "resourceScheme == vscode-remote || resourceScheme == file",
+          "group": "nativeAgent@1"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "nativeAgent.addFileContext",
+          "when": "resourceScheme == vscode-remote || resourceScheme == file",
+          "group": "nativeAgent@1"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "nativeAgent.addSelectionContext",
+          "when": "editorHasSelection",
+          "group": "nativeAgent@1"
+        }
       ]
-    }
+    },
+    "keybindings": [
+      {
+        "command": "nativeAgent.addSelectionContext",
+        "key": "ctrl+alt+l",
+        "mac": "cmd+alt+l",
+        "when": "editorTextFocus && editorHasSelection"
+      }
+    ]
   }
 }

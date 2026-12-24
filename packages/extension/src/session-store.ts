@@ -4,7 +4,10 @@ import * as path from "node:path";
 import {
   SESSION_SCHEMA_VERSION,
   buildToolImageMessageContent,
+  buildUserPromptWithContext,
+  normalizeContexts,
   sniffImageMime,
+  type ChatContextItem,
   type ChatMessage,
   type ImageAttachment,
   type PersistedUserImage,
@@ -63,6 +66,7 @@ export interface AppendUserInput {
   ts: number;
   content: string;
   images?: ImageAttachment[];
+  contexts?: ChatContextItem[];
 }
 
 interface ParsedLog {
@@ -241,6 +245,7 @@ function normalizeEventRecord(raw: Record<string, unknown>): SessionEventRecord 
   }
   switch (raw.type) {
     case "user": {
+      const contexts = normalizeContexts(raw.contexts);
       return {
         type: "user",
         turnId,
@@ -249,6 +254,7 @@ function normalizeEventRecord(raw: Record<string, unknown>): SessionEventRecord 
         ...(normalizePersistedImages(raw.images)
           ? { images: normalizePersistedImages(raw.images) }
           : {}),
+        ...(contexts.length > 0 ? { contexts } : {}),
       };
     }
     case "step": {
@@ -425,7 +431,7 @@ export function buildModelHistory(events: SessionReplayEvent[]): ChatMessage[] {
     if (event.type === "user") {
       history.push({
         role: "user",
-        content: event.content,
+        content: buildUserPromptWithContext(event.content, event.contexts),
         ...(event.images && event.images.length > 0 ? { images: event.images } : {}),
       });
       continue;
@@ -581,12 +587,14 @@ export class SessionStore {
         };
         lines.push(JSON.stringify(header));
       }
+      const contexts = normalizeContexts(input.contexts);
       const record: SessionUserRecord = {
         type: "user",
         turnId: input.turnId,
         ts: input.ts,
         content: input.content,
         ...(persistedImages.length > 0 ? { images: persistedImages } : {}),
+        ...(contexts.length > 0 ? { contexts } : {}),
       };
       lines.push(JSON.stringify(record));
       await fs.appendFile(file, `${lines.join("\n")}\n`, "utf8");
@@ -998,6 +1006,7 @@ export class SessionStore {
         ts: event.ts,
         content: event.content,
         ...(images.length > 0 ? { images } : {}),
+        ...(event.contexts && event.contexts.length > 0 ? { contexts: event.contexts } : {}),
       });
     }
     return replay;

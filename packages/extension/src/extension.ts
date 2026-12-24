@@ -7,16 +7,19 @@ import {
   AgentSession,
   MAX_IMAGE_DIMENSION,
   buildDefaultSystemPrompt,
+  buildUserPromptWithContext,
   coreTools,
   createModelClient,
   createSearchProvider,
   defaultTools,
+  normalizeContexts,
   parseImageDataUrl,
   readImageDimensions,
   sniffImageMime,
   type AgentConfig,
   type AgentEvent,
   type ApprovalRequest,
+  type ChatContextItem,
   type ExtensionToWebviewMessage,
   type ImageAttachment,
   type ProviderBalance,
@@ -328,6 +331,9 @@ interface SessionRuntime {
     string,
     (response: { image?: ImageAttachment; error?: string }) => void
   >;
+  /** Webview 是否已完成初始化握手，未完成前上下文先暂存在 pendingContexts */
+  webviewReady: boolean;
+  pendingContexts: ChatContextItem[];
   panel?: vscode.WebviewPanel;
   panelDisposables: vscode.Disposable[];
 }
@@ -514,6 +520,147 @@ class NativeAgentController {
     }
   }
 
+  /** 查找可接收上下文的会话运行时；没有打开的会话时自动新建一个 */
+  private async ensureContextRuntime(): Promise<SessionRuntime | null> {
+    await this.ensureInitialized();
+    let runtime = this.activeSessionId ? this.runtimes.get(this.activeSessionId) : undefined;
+    if (!runtime?.panel) {
+      runtime = [...this.runtimes.values()].find((item) => item.panel);
+    }
+    if (!runtime) {
+      await this.createNewSession();
+      runtime = this.activeSessionId ? this.runtimes.get(this.activeSessionId) : undefined;
+      if (!runtime?.panel) {
+        runtime = [...this.runtimes.values()].find((item) => item.panel);
+      }
+    }
+    return runtime ?? null;
+  }
+
+  private postContext(runtime: SessionRuntime, context: ChatContextItem): void {
+    if (runtime.webviewReady) {
+      this.postToRuntime(runtime, { type: "context_added", context });
+      return;
+    }
+    runtime.pendingContexts.push(context);
+  }
+
+  /** 把 URI 解析为工作区相对路径（/ 分隔）；不在工作区或不是文件时返回错误说明 */
+  private async resolveWorkspaceFileContext(
+    uri: vscode.Uri,
+  ): Promise<{ path: string } | { error: string }> {
+    if (uri.scheme !== "file" && uri.scheme !== "vscode-remote") {
+      return { error: "只能添加工作区内的文件" };
+    }
+    const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (!workspaceRoot) {
+      return { error: "请先打开工作区文件夹" };
+    }
+    const sanitize = (value: string): string => {
+      const trimmed = value.trim();
+      if (process.platform === "win32" && /^\/[A-Za-z]:[\\/]/.test(trimmed)) {
+        return trimmed.slice(1).replace(/\//g, "\\");
+      }
+      return trimmed;
+    };
+    const candidates = new Set<string>();
+    if (uri.fsPath) {
+      candidates.add(sanitize(uri.fsPath));
+    }
+    try {
+      const decoded = decodeURIComponent(uri.path);
+      if (decoded) {
+        candidates.add(sanitize(decoded));
+      }
+    } catch {
+      // 无法解码时忽略该候选路径
+    }
+    const root = path.resolve(workspaceRoot);
+    for (const candidate of candidates) {
+      if (!candidate) {
+        continue;
+      }
+      const absolute = path.resolve(candidate);
+      const relative = path.relative(root, absolute);
+      if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+        continue;
+      }
+      let stat: Awaited<ReturnType<typeof fs.stat>>;
+      try {
+        stat = await fs.stat(absolute);
+      } catch {
+        return { error: "文件不存在或无法访问" };
+      }
+      if (!stat.isFile()) {
+        return { error: "暂不支持添加文件夹，请选择文件" };
+      }
+      return { path: relative.split(path.sep).join("/") };
+    }
+    return { error: "只能添加当前工作区内的文件" };
+  }
+
+  async addFileContext(uri?: vscode.Uri): Promise<void> {
+    try {
+      const providedUri =
+        uri && typeof uri.scheme === "string" && typeof uri.fsPath === "string" ? uri : undefined;
+      const target = providedUri ?? vscode.window.activeTextEditor?.document.uri;
+      if (!target) {
+        vscode.window.showInformationMessage("没有可添加到对话的文件");
+        return;
+      }
+      const resolved = await this.resolveWorkspaceFileContext(target);
+      if ("error" in resolved) {
+        vscode.window.showWarningMessage(resolved.error);
+        return;
+      }
+      const runtime = await this.ensureContextRuntime();
+      if (!runtime) {
+        return;
+      }
+      this.postContext(runtime, { kind: "file", path: resolved.path });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.output.appendLine(`[context] 添加文件上下文失败：${message}`);
+      vscode.window.showErrorMessage(`添加到对话失败：${message}`);
+    }
+  }
+
+  async addSelectionContext(): Promise<void> {
+    try {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) {
+        vscode.window.showInformationMessage("请先在编辑器中选中要添加的行");
+        return;
+      }
+      if (editor.selection.isEmpty) {
+        vscode.window.showInformationMessage("请先选中要添加到对话的行");
+        return;
+      }
+      const resolved = await this.resolveWorkspaceFileContext(editor.document.uri);
+      if ("error" in resolved) {
+        vscode.window.showWarningMessage(resolved.error);
+        return;
+      }
+      const { start, end } = editor.selection;
+      const startLine = start.line + 1;
+      const endLine = end.character === 0 && end.line > start.line ? end.line : end.line + 1;
+      const runtime = await this.ensureContextRuntime();
+      if (!runtime) {
+        return;
+      }
+      this.postContext(runtime, {
+        kind: "selection",
+        path: resolved.path,
+        startLine,
+        endLine: Math.max(startLine, endLine),
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.output.appendLine(`[context] 添加选区上下文失败：${message}`);
+      vscode.window.showErrorMessage(`添加到对话失败：${message}`);
+    }
+  }
+
   private buildRuntime(sessionId: string, loaded: LoadedSession | null): SessionRuntime {
     const session = new AgentSession({ tools: defaultTools, systemPrompt: this.systemPrompt });
     let turnCounter = 0;
@@ -532,6 +679,8 @@ class NativeAgentController {
       pendingApprovals: new Map(),
       pendingQuestions: new Map(),
       pendingImageRequests: new Map(),
+      webviewReady: false,
+      pendingContexts: [],
       panelDisposables: [],
     };
   }
@@ -627,6 +776,7 @@ class NativeAgentController {
 
   private attachPanel(runtime: SessionRuntime, panel: vscode.WebviewPanel): void {
     runtime.panel = panel;
+    runtime.webviewReady = false;
     panel.webview.options = {
       enableScripts: true,
       localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, "dist")],
@@ -658,6 +808,8 @@ class NativeAgentController {
       return;
     }
     runtime.panel = undefined;
+    runtime.webviewReady = false;
+    runtime.pendingContexts = [];
     for (const disposable of runtime.panelDisposables.splice(0)) {
       disposable.dispose();
     }
@@ -692,11 +844,20 @@ class NativeAgentController {
           events: loaded?.events ?? [],
         });
         this.postToRuntime(runtime, { type: "balance", balance: this.balance });
+        runtime.webviewReady = true;
+        for (const context of runtime.pendingContexts.splice(0)) {
+          this.postToRuntime(runtime, { type: "context_added", context });
+        }
         void this.refreshBalance(config, apiKey);
         break;
       }
       case "send_prompt": {
-        await this.runPrompt(runtime, message.text, normalizeImages(message.images));
+        await this.runPrompt(
+          runtime,
+          message.text,
+          normalizeImages(message.images),
+          normalizeContexts(message.contexts),
+        );
         break;
       }
       case "approval_response": {
@@ -813,12 +974,13 @@ class NativeAgentController {
     runtime: SessionRuntime,
     text: string,
     images: ImageAttachment[] = [],
+    contexts: ChatContextItem[] = [],
   ): Promise<void> {
     if (runtime.busy) {
       return;
     }
     const input = String(text ?? "").trim();
-    if (!input && images.length === 0) {
+    if (!input && images.length === 0 && contexts.length === 0) {
       return;
     }
 
@@ -827,7 +989,15 @@ class NativeAgentController {
     const abortController = new AbortController();
     runtime.abortController = abortController;
     const startedAt = Date.now();
-    const run = this.executePrompt(runtime, runId, input, images, startedAt, abortController);
+    const run = this.executePrompt(
+      runtime,
+      runId,
+      input,
+      images,
+      contexts,
+      startedAt,
+      abortController,
+    );
     runtime.activeRunPromise = run;
     try {
       await run;
@@ -843,6 +1013,7 @@ class NativeAgentController {
     runId: number,
     input: string,
     images: ImageAttachment[],
+    contexts: ChatContextItem[],
     startedAt: number,
     abortController: AbortController,
   ): Promise<void> {
@@ -1075,6 +1246,7 @@ class NativeAgentController {
           ts: startedAt,
           content: input,
           images,
+          contexts,
         });
         shouldGenerateTitle = result.created;
         fallbackTitle = result.fallbackTitle;
@@ -1083,7 +1255,16 @@ class NativeAgentController {
       }
       this.broadcastSessionList();
       if (shouldGenerateTitle) {
-        void this.generateSessionTitle(sessionId, fallbackTitle, input, config, apiKey);
+        const titleSeed =
+          input ||
+          contexts
+            .map((context) =>
+              context.kind === "file"
+                ? context.path
+                : `${context.path}:${context.startLine}-${context.endLine}`,
+            )
+            .join("、");
+        void this.generateSessionTitle(sessionId, fallbackTitle, titleSeed, config, apiKey);
       }
 
       runtime.session.setTools(
@@ -1115,10 +1296,10 @@ class NativeAgentController {
         debugPrompt ? (line) => this.output.appendLine(line) : undefined,
       );
       this.output.appendLine(
-        `[run ${runId}] session=${sessionId} provider=${config.provider} model=${config.model} search=${config.searchProvider} vision=${config.supportsVision} images=${images.length} prompt=${JSON.stringify(input.slice(0, 120))}`,
+        `[run ${runId}] session=${sessionId} provider=${config.provider} model=${config.model} search=${config.searchProvider} vision=${config.supportsVision} images=${images.length} contexts=${contexts.length} prompt=${JSON.stringify(input.slice(0, 120))}`,
       );
       await runtime.session.send(
-        input,
+        buildUserPromptWithContext(input, contexts),
         {
           host,
           model,
@@ -1554,6 +1735,12 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand("nativeAgent.newSession", () => {
       void controller.createNewSession();
+    }),
+    vscode.commands.registerCommand("nativeAgent.addFileContext", (uri?: vscode.Uri) => {
+      void controller.addFileContext(uri);
+    }),
+    vscode.commands.registerCommand("nativeAgent.addSelectionContext", () => {
+      void controller.addSelectionContext();
     }),
     vscode.commands.registerCommand("nativeAgent.openSettings", async () => {
       await vscode.commands
