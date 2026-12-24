@@ -39,8 +39,17 @@ export function FileRefChip({ item, label, title, className }: FileRefChipProps)
 
 /** 供 contenteditable 输入区复用的 chip DOM 结构，样式与点击行为均与消息 chip 一致 */
 export function createFileRefElement(item: ChatContextItem): HTMLElement {
+  const description = formatContextDescription(item);
   const chip = document.createElement("span");
   chip.className = "file-ref file-ref-button";
+  chip.title = `${description}（点击打开）`;
+  chip.setAttribute("role", "button");
+  chip.setAttribute("aria-label", `打开 ${description}`);
+  chip.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    vscode.postMessage({ type: "open_context", context: item });
+  });
 
   const name = document.createElement("span");
   name.className = "file-ref-name";
