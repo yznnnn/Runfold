@@ -67,6 +67,7 @@ export interface JsonSchema {
   properties: Record<string, unknown>;
   required?: string[];
   additionalProperties?: boolean;
+  [key: string]: unknown;
 }
 
 export interface ToolSpec {
@@ -310,6 +311,57 @@ export interface SessionDetails {
   exists: boolean;
 }
 
+export type SkillSource = "builtin" | "user" | "project";
+
+export interface McpToolInfo {
+  name: string;
+  description: string;
+  readOnly: boolean;
+}
+
+export type McpServerStatus = "disabled" | "connecting" | "connected" | "error";
+
+export interface McpServerInfo {
+  name: string;
+  builtin: boolean;
+  enabled: boolean;
+  transport: "stdio";
+  description?: string;
+  status: McpServerStatus;
+  error?: string;
+  tools: McpToolInfo[];
+}
+
+export interface SkillInfo {
+  name: string;
+  description: string;
+  source: SkillSource;
+  enabled: boolean;
+  platformSupported: boolean;
+  platforms: string[];
+  promptHook?: string;
+  files: string[];
+  error?: string;
+}
+
+export interface CapabilitiesSnapshot {
+  mcpServers: McpServerInfo[];
+  mcpConfigJson: string;
+  skills: SkillInfo[];
+  skillDirs: string[];
+}
+
+export interface SkillContentResult {
+  name: string;
+  content: string;
+  files: string[];
+}
+
+export interface AvailableSkillInfo {
+  name: string;
+  description: string;
+}
+
 export type WebviewToExtensionMessage =
   | { type: "init" }
   | {
@@ -330,10 +382,17 @@ export type WebviewToExtensionMessage =
   | { type: "save_config"; config: SaveConfigInput }
   | { type: "export_html"; bodyHtml: string }
   | { type: "open_context"; context: ChatContextItem }
-  | { type: "open_url"; url: string };
+  | { type: "open_url"; url: string }
+  | { type: "save_mcp_config"; configJson: string }
+  | { type: "set_mcp_enabled"; name: string; enabled: boolean }
+  | { type: "refresh_mcp" }
+  | { type: "set_skill_enabled"; name: string; enabled: boolean }
+  | { type: "refresh_skills" }
+  | { type: "read_skill"; name: string };
 
 export type ExtensionToWebviewMessage =
-  | { type: "init"; config: PublicConfig; busy: boolean; systemPrompt: string }
+  | { type: "init"; config: PublicConfig; busy: boolean; systemPrompt: string; skills?: AvailableSkillInfo[] }
+  | { type: "available_skills"; skills: AvailableSkillInfo[] }
   | { type: "agent_event"; event: AgentEvent }
   | { type: "approval_request"; request: ApprovalRequest }
   | { type: "approval_resolved"; requestId: string; approved: boolean }
@@ -349,6 +408,8 @@ export type ExtensionToWebviewMessage =
   | { type: "session_details"; details: SessionDetails }
   | { type: "notice"; level: "info" | "error"; message: string }
   | { type: "context_added"; context: ChatContextItem }
+  | { type: "capabilities_snapshot"; snapshot: CapabilitiesSnapshot }
+  | { type: "skill_content"; result: SkillContentResult }
   | {
       type: "normalize_image_request";
       requestId: string;

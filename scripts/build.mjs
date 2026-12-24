@@ -33,6 +33,18 @@ const extensionOptions = {
 };
 
 /** @type {import("esbuild").BuildOptions} */
+const serverOptions = {
+  entryPoints: [path.join(root, "packages/extension/src/mcp/servers/websearch.ts")],
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  target: "node20",
+  outfile: path.join(distDir, "servers", "websearch.js"),
+  sourcemap: true,
+  logLevel: "info",
+};
+
+/** @type {import("esbuild").BuildOptions} */
 const webviewOptions = {
   entryPoints: [path.join(root, "packages/webview/src/main.tsx")],
   bundle: true,
@@ -49,11 +61,16 @@ const webviewOptions = {
 if (watch) {
   const contexts = await Promise.all([
     esbuild.context(extensionOptions),
+    esbuild.context(serverOptions),
     esbuild.context(webviewOptions),
   ]);
   await Promise.all(contexts.map((ctx) => ctx.watch()));
   console.log("[build] watching...");
 } else {
-  await Promise.all([esbuild.build(extensionOptions), esbuild.build(webviewOptions)]);
+  await Promise.all([
+    esbuild.build(extensionOptions),
+    esbuild.build(serverOptions),
+    esbuild.build(webviewOptions),
+  ]);
   console.log("[build] done");
 }

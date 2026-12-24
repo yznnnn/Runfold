@@ -39,6 +39,12 @@
           "name": "模型设置",
           "type": "webview",
           "contextualTitle": "模型设置"
+        },
+        {
+          "id": "nativeAgent.capabilities",
+          "name": "能力管理",
+          "type": "webview",
+          "contextualTitle": "能力管理"
         }
       ]
     },

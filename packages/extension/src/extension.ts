@@ -17,6 +17,7 @@ import {
   parseImageDataUrl,
   readImageDimensions,
   sniffImageMime,
+  webTools,
   type AgentConfig,
   type AgentEvent,
   type ApprovalRequest,
@@ -30,6 +31,7 @@ import {
   type SessionToolCallRecord,
   type SessionTurnEndRecord,
   type TokenUsage,
+  type ToolDefinition,
   type TurnMeta,
   type UserQuestionAnswer,
   type UserQuestionRequest,
@@ -39,7 +41,9 @@ import {
 import { describeRuntimeEnvironment, VsCodeAgentHost } from "./host";
 import { fetchProviderBalance } from "./balance";
 import { ConfigStore } from "./config-store";
+import { McpManager } from "./mcp/manager";
 import { SessionStore, type LoadedSession } from "./session-store";
+import { SkillManager } from "./skills/manager";
 import { isSafeFileId } from "./storage";
 
 const MAX_UI_TOOL_RESULT = 12000;
@@ -49,12 +53,13 @@ const IMAGE_NORMALIZATION_TIMEOUT_MS = 20000;
 const IMAGE_NORMALIZATION_CACHE_LIMIT = 32;
 const HISTORY_VIEW_TYPE = "nativeAgent.history";
 const SETTINGS_VIEW_TYPE = "nativeAgent.settings";
+const CAPABILITIES_VIEW_TYPE = "nativeAgent.capabilities";
 const SESSION_VIEW_TYPE = "nativeAgent.session";
 const DISABLE_AI_FEATURES_SETTING = "chat.disableAIFeatures";
 const TITLE_TIMEOUT_MS = 15000;
 const TITLE_SYSTEM_PROMPT =
   "你是会话标题生成器。请根据用户的第一条消息生成一个简洁的会话标题，只输出标题本身，不要引号、句号或解释，不超过 20 个汉字或 10 个英文单词，使用与用户消息相同的语言。";
-type ViewKind = "history" | "settings";
+type ViewKind = "history" | "settings" | "capabilities";
 type WebviewKind = "session" | ViewKind;
 
 function positiveInt(value: unknown): number | undefined {
@@ -341,11 +346,11 @@ interface SessionRuntime {
 
 class NativeAgentController {
   private readonly views = new Map<ViewKind, vscode.WebviewView>();
-  private readonly systemPrompt = buildDefaultSystemPrompt({
-    environment: describeRuntimeEnvironment(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath),
-  });
+  private readonly environmentText: string;
   private readonly configStore: ConfigStore;
   private readonly sessionStore: SessionStore;
+  private readonly mcpManager: McpManager;
+  private readonly skillManager: SkillManager;
   private readonly runtimes = new Map<string, SessionRuntime>();
   private readonly openingSessions = new Set<string>();
   /** 工具读取图片的归一化结果缓存（按原始 data URL 哈希，LRU 淘汰） */
@@ -362,12 +367,136 @@ class NativeAgentController {
     const log = (line: string): void => {
       this.output.appendLine(line);
     };
+    const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    this.environmentText = describeRuntimeEnvironment(workspaceRoot);
     this.configStore = new ConfigStore(context, log);
-    this.sessionStore = new SessionStore(
-      context.globalStorageUri.fsPath,
-      vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+    this.sessionStore = new SessionStore(context.globalStorageUri.fsPath, workspaceRoot, log);
+    this.mcpManager = new McpManager({
+      dataDir: context.globalStorageUri.fsPath,
+      builtinServerPath: path.join(context.extensionUri.fsPath, "dist", "servers", "websearch.js"),
       log,
-    );
+    });
+    this.skillManager = new SkillManager({
+      builtinDir: path.join(context.extensionUri.fsPath, "skills"),
+      userDir: path.join(context.globalStorageUri.fsPath, "skills"),
+      projectRoots: workspaceRoot ? [workspaceRoot] : [],
+      stateFilePath: path.join(context.globalStorageUri.fsPath, "skills.json"),
+      log,
+    });
+    this.mcpManager.onDidChange(() => {
+      void this.refreshRuntimesAfterCapabilitiesChange();
+      this.broadcastCapabilities();
+    });
+    this.skillManager.onDidChange(() => {
+      void this.refreshRuntimesAfterCapabilitiesChange();
+      this.broadcastCapabilities();
+      this.broadcastAvailableSkills();
+    });
+  }
+
+  private buildSystemPrompt(): string {
+    return buildDefaultSystemPrompt({
+      environment: this.environmentText,
+      skills: this.skillManager.getPromptSkills(),
+      promptHooks: this.skillManager.getPromptHooks(),
+      hasMcpTools: this.mcpManager.getToolDefinitions().length > 0,
+    });
+  }
+
+  private buildTools(config: AgentConfig): ToolDefinition[] {
+    const hasMcpSearch = this.mcpManager.hasTool("websearch", "search");
+    const mcpTools = this.mcpManager.getToolDefinitions();
+    const tools: ToolDefinition[] = [...coreTools];
+    const skillTool = this.skillManager.getToolDefinition();
+    if (skillTool) {
+      tools.push(skillTool);
+    }
+    const includeWeb = config.searchProvider !== "off" || hasMcpSearch;
+    if (includeWeb) {
+      const fetchTool = webTools.find((tool) => tool.spec.name === "web_fetch");
+      if (fetchTool) {
+        tools.push(fetchTool);
+      }
+      if (config.searchProvider !== "off" && !hasMcpSearch) {
+        const searchTool = webTools.find((tool) => tool.spec.name === "web_search");
+        if (searchTool) {
+          tools.push(searchTool);
+        }
+      }
+    }
+    tools.push(...mcpTools);
+    return tools;
+  }
+
+  private async refreshRuntimesAfterCapabilitiesChange(): Promise<void> {
+    try {
+      const { config } = await this.configStore.load();
+      const prompt = this.buildSystemPrompt();
+      const tools = this.buildTools(config);
+      for (const runtime of this.runtimes.values()) {
+        if (runtime.busy) {
+          continue;
+        }
+        runtime.session.setSystemPrompt(prompt);
+        runtime.session.setTools(tools);
+      }
+    } catch (error) {
+      this.output.appendLine(
+        `[capabilities] 刷新会话工具失败：${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  private broadcastCapabilities(): void {
+    if (!this.views.has("capabilities")) {
+      return;
+    }
+    this.post("capabilities", {
+      type: "capabilities_snapshot",
+      snapshot: {
+        mcpServers: this.mcpManager.getSnapshot(),
+        mcpConfigJson: this.mcpManager.getCustomConfigJson(),
+        skills: this.skillManager.getSnapshot(),
+        skillDirs: this.skillManager.getDirectories(),
+      },
+    });
+  }
+
+  private broadcastAvailableSkills(): void {
+    const skills = this.skillManager.getPromptSkills();
+    for (const runtime of this.runtimes.values()) {
+      this.postToRuntime(runtime, { type: "available_skills", skills });
+    }
+  }
+
+  /** 解析输入框开头的 /技能名，手动加载技能并拼接进模型请求 */
+  private async expandSkillCommand(rawInput: string): Promise<string> {
+    const match = /^\/([a-z0-9][a-z0-9-]*)(?:\s+([\s\S]*))?$/.exec(rawInput.trim());
+    if (!match) {
+      return rawInput;
+    }
+    const name = match[1]!;
+    const rest = (match[2] ?? "").trim();
+    if (!this.skillManager.getPromptSkills().some((skill) => skill.name === name)) {
+      return rawInput;
+    }
+    try {
+      const content = await this.skillManager.loadForAgent(name);
+      this.output.appendLine(`[skill] 手动加载 ${name}${rest ? "（附带请求）" : ""}`);
+      if (rest) {
+        return `用户通过 /${name} 手动加载了技能，请严格按下面的技能说明完成任务。\n\n<skill name="${name}">\n${content}\n</skill>\n\n用户请求：\n${rest}`;
+      }
+      return `用户通过 /${name} 手动加载了技能。请确认已加载该技能并简短说明已准备就绪，等待用户后续指令，不要调用工具。\n\n<skill name="${name}">\n${content}\n</skill>`;
+    } catch (error) {
+      this.output.appendLine(
+        `[skill] 手动加载 ${name} 失败：${error instanceof Error ? error.message : String(error)}`,
+      );
+      return rawInput;
+    }
+  }
+
+  dispose(): void {
+    void this.mcpManager.dispose();
   }
 
   resolveView(kind: ViewKind, webviewView: vscode.WebviewView): void {
@@ -437,7 +566,9 @@ class NativeAgentController {
 
   private async initStorage(): Promise<void> {
     await this.sessionStore.init();
+    await Promise.all([this.skillManager.init(), this.mcpManager.init()]);
     this.broadcastSessionList();
+    this.broadcastCapabilities();
   }
 
   private syncPanelTitles(): void {
@@ -474,10 +605,14 @@ class NativeAgentController {
         type: "init",
         config: toPublicConfig(config, apiKey, searchApiKey),
         busy: false,
-        systemPrompt: this.systemPrompt,
+        systemPrompt: this.buildSystemPrompt(),
+        skills: this.skillManager.getPromptSkills(),
       });
       if (kind === "history") {
         this.broadcastSessionList();
+      }
+      if (kind === "capabilities") {
+        this.broadcastCapabilities();
       }
       return;
     }
@@ -506,6 +641,63 @@ class NativeAgentController {
     }
     if (kind === "settings" && message.type === "save_config") {
       await this.saveConfig(message.config);
+      return;
+    }
+    if (kind === "capabilities") {
+      await this.ensureInitialized();
+      try {
+        switch (message.type) {
+          case "save_mcp_config": {
+            await this.mcpManager.saveCustomConfig(message.configJson);
+            this.post("capabilities", {
+              type: "notice",
+              level: "info",
+              message: "MCP 配置已保存并重新连接",
+            });
+            break;
+          }
+          case "set_mcp_enabled": {
+            await this.mcpManager.setEnabled(message.name, message.enabled);
+            break;
+          }
+          case "refresh_mcp": {
+            await this.mcpManager.refresh();
+            this.post("capabilities", {
+              type: "notice",
+              level: "info",
+              message: "MCP 连接已刷新",
+            });
+            break;
+          }
+          case "set_skill_enabled": {
+            await this.skillManager.setEnabled(message.name, message.enabled);
+            break;
+          }
+          case "refresh_skills": {
+            await this.skillManager.refresh();
+            this.post("capabilities", {
+              type: "notice",
+              level: "info",
+              message: "技能列表已刷新",
+            });
+            break;
+          }
+          case "read_skill": {
+            const result = await this.skillManager.getContent(message.name);
+            this.post("capabilities", { type: "skill_content", result });
+            break;
+          }
+          default:
+            break;
+        }
+      } catch (error) {
+        this.post("capabilities", {
+          type: "notice",
+          level: "error",
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+      this.broadcastCapabilities();
     }
   }
 
@@ -743,7 +935,10 @@ class NativeAgentController {
   }
 
   private buildRuntime(sessionId: string, loaded: LoadedSession | null): SessionRuntime {
-    const session = new AgentSession({ tools: defaultTools, systemPrompt: this.systemPrompt });
+    const session = new AgentSession({
+      tools: defaultTools,
+      systemPrompt: this.buildSystemPrompt(),
+    });
     let turnCounter = 0;
     if (loaded) {
       session.hydrate(loaded.history);
@@ -916,7 +1111,8 @@ class NativeAgentController {
           type: "init",
           config: toPublicConfig(config, apiKey, searchApiKey),
           busy: runtime.busy,
-          systemPrompt: this.systemPrompt,
+          systemPrompt: this.buildSystemPrompt(),
+          skills: this.skillManager.getPromptSkills(),
         });
         const loaded = await this.sessionStore.loadSession(runtime.sessionId);
         this.postToRuntime(runtime, {
@@ -1352,9 +1548,8 @@ class NativeAgentController {
         void this.generateSessionTitle(sessionId, fallbackTitle, titleSeed, config, apiKey);
       }
 
-      runtime.session.setTools(
-        config.searchProvider === "off" ? coreTools : defaultTools,
-      );
+      runtime.session.setSystemPrompt(this.buildSystemPrompt());
+      runtime.session.setTools(this.buildTools(config));
       runtime.session.setSupportsVision(config.supportsVision);
       if (images.length > 0 && !config.supportsVision) {
         this.postToRuntime(runtime, {
@@ -1383,8 +1578,9 @@ class NativeAgentController {
       this.output.appendLine(
         `[run ${runId}] session=${sessionId} provider=${config.provider} model=${config.model} search=${config.searchProvider} vision=${config.supportsVision} images=${images.length} contexts=${contexts.length} prompt=${JSON.stringify(input.slice(0, 120))}`,
       );
+      const modelInput = await this.expandSkillCommand(input);
       await runtime.session.send(
-        buildUserPromptWithContext(input, contexts),
+        buildUserPromptWithContext(modelInput, contexts),
         {
           host,
           model,
@@ -1808,6 +2004,12 @@ export function activate(context: vscode.ExtensionContext): void {
       new NativeAgentViewProvider(controller, "settings"),
       webviewOptions,
     ),
+    vscode.window.registerWebviewViewProvider(
+      CAPABILITIES_VIEW_TYPE,
+      new NativeAgentViewProvider(controller, "capabilities"),
+      webviewOptions,
+    ),
+    { dispose: () => controller.dispose() },
     vscode.window.registerWebviewPanelSerializer(SESSION_VIEW_TYPE, {
       deserializeWebviewPanel: async (panel, state) => {
         const sessionId = (state as { sessionId?: unknown } | undefined)?.sessionId;

@@ -6,7 +6,14 @@ import "./styles.css";
 const container = document.getElementById("root");
 if (container) {
   const view = container.dataset.view;
-  const mode: ViewKind = view === "settings" ? "settings" : view === "history" ? "history" : "session";
+  const mode: ViewKind =
+    view === "settings"
+      ? "settings"
+      : view === "history"
+        ? "history"
+        : view === "capabilities"
+          ? "capabilities"
+          : "session";
   const sessionId = container.dataset.sessionId;
   if (sessionId) {
     // 供 WebviewPanelSerializer 恢复编辑器标签时读取会话标识

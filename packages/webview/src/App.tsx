@@ -34,13 +34,17 @@ import type {
   AgentEvent,
   AgentProvider,
   ApprovalRequest,
+  AvailableSkillInfo,
+  CapabilitiesSnapshot,
   ChatContextItem,
   ExtensionToWebviewMessage,
   ImageAttachment,
+  McpServerStatus,
   ProviderBalance,
   PublicConfig,
   SearchProviderId,
   SessionDetails,
+  SkillContentResult,
   TokenUsage,
   TurnMeta,
   UserQuestion,
@@ -2064,7 +2068,7 @@ function CameraCapture({
   );
 }
 
-export type ViewKind = "session" | "history" | "settings";
+export type ViewKind = "session" | "history" | "settings" | "capabilities";
 
 interface NoticeState {
   level: "info" | "error";
@@ -2103,6 +2107,8 @@ function SessionApp() {
   const [details, setDetails] = useState<SessionDetails | null>(null);
   const [attachments, setAttachments] = useState<ImageAttachment[]>([]);
   const [composerUi, setComposerUi] = useState({ empty: true, canSend: false });
+  const [availableSkills, setAvailableSkills] = useState<AvailableSkillInfo[]>([]);
+  const [composerSlashQuery, setComposerSlashQuery] = useState<string | null>(null);
   const composerRef = useRef<HTMLDivElement | null>(null);
   const composerSegmentsRef = useRef<ComposerContentSegment[]>([]);
   const composingRef = useRef(false);
@@ -2119,6 +2125,12 @@ function SessionApp() {
         segment.type === "context" ||
         (segment.type === "text" && segment.text.trim().length > 0),
     );
+    const rawText = segments
+      .filter((segment): segment is { type: "text"; text: string } => segment.type === "text")
+      .map((segment) => segment.text)
+      .join("");
+    const slash = /^\/([a-z0-9-]*)$/.exec(rawText);
+    setComposerSlashQuery(slash ? slash[1]! : null);
     setComposerUi({ empty, canSend });
   };
 
@@ -2314,7 +2326,12 @@ function SessionApp() {
         case "init": {
           setConfig(message.config);
           setSystemPrompt(message.systemPrompt ?? "");
+          setAvailableSkills(message.skills ?? []);
           dispatch({ type: "sync_busy", busy: message.busy });
+          break;
+        }
+        case "available_skills": {
+          setAvailableSkills(message.skills);
           break;
         }
         case "agent_event": {
@@ -2646,6 +2663,49 @@ function SessionApp() {
             ))}
           </div>
         )}
+        {composerSlashQuery !== null &&
+          (() => {
+            const matches = availableSkills.filter((skill) =>
+              skill.name.startsWith(composerSlashQuery),
+            );
+            if (matches.length === 0) {
+              return null;
+            }
+            return (
+              <div className="skill-command-menu" role="listbox" aria-label="手动加载技能">
+                <div className="skill-command-title">手动加载技能</div>
+                {matches.map((skill) => (
+                  <button
+                    key={skill.name}
+                    type="button"
+                    className="skill-command-item"
+                    title={skill.description}
+                    onClick={() => {
+                      renderComposer([{ type: "text", text: `/${skill.name} ` }]);
+                      setComposerSlashQuery(null);
+                      const root = composerRef.current;
+                      if (root) {
+                        root.focus();
+                        try {
+                          const range = document.createRange();
+                          range.selectNodeContents(root);
+                          range.collapse(false);
+                          const selection = window.getSelection();
+                          selection?.removeAllRanges();
+                          selection?.addRange(range);
+                        } catch {
+                          // 忽略选区恢复失败
+                        }
+                      }
+                    }}
+                  >
+                    <code>/{skill.name}</code>
+                    <span>{skill.description}</span>
+                  </button>
+                ))}
+              </div>
+            );
+          })()}
         <div
           ref={composerRef}
           className="composer-input"
@@ -3116,12 +3176,242 @@ function SettingsApp() {
   );
 }
 
+const MCP_STATUS_LABEL: Record<McpServerStatus, string> = {
+  disabled: "已禁用",
+  connecting: "连接中",
+  connected: "已连接",
+  error: "错误",
+};
+
+const SKILL_SOURCE_LABEL: Record<string, string> = {
+  builtin: "内置",
+  user: "用户",
+  project: "项目",
+};
+
+function CapabilitiesApp() {
+  const [snapshot, setSnapshot] = useState<CapabilitiesSnapshot | null>(null);
+  const [notice, setNotice] = useState<NoticeState | null>(null);
+  const [configDraft, setConfigDraft] = useState("");
+  const [skillContent, setSkillContent] = useState<SkillContentResult | null>(null);
+  const configDirtyRef = useRef(false);
+
+  useEffect(() => {
+    const handler = (event: MessageEvent<ExtensionToWebviewMessage>) => {
+      const message = event.data;
+      switch (message.type) {
+        case "capabilities_snapshot": {
+          setSnapshot(message.snapshot);
+          if (!configDirtyRef.current) {
+            setConfigDraft(message.snapshot.mcpConfigJson);
+          }
+          break;
+        }
+        case "skill_content": {
+          setSkillContent(message.result);
+          break;
+        }
+        case "notice": {
+          setNotice({ level: message.level, message: message.message });
+          if (message.level === "info" && message.message.startsWith("MCP 配置已保存")) {
+            configDirtyRef.current = false;
+          }
+          break;
+        }
+        default:
+          break;
+      }
+    };
+    window.addEventListener("message", handler);
+    vscode.postMessage({ type: "init" });
+    return () => window.removeEventListener("message", handler);
+  }, []);
+
+  const saveMcpConfig = () => {
+    vscode.postMessage({ type: "save_mcp_config", configJson: configDraft });
+  };
+
+  return (
+    <div className="agent-root">
+      <NoticeBanner notice={notice} onClose={() => setNotice(null)} />
+      <div className="settings-panel capabilities-panel">
+        <div className="settings-title">能力管理</div>
+        {!snapshot ? (
+          <div className="settings-hint">正在加载…</div>
+        ) : (
+          <>
+            <div className="capability-section">
+              <div className="capability-section-head">
+                <span className="capability-section-title">MCP 服务器</span>
+                <button
+                  className="btn secondary"
+                  onClick={() => vscode.postMessage({ type: "refresh_mcp" })}
+                >
+                  刷新连接
+                </button>
+              </div>
+              {snapshot.mcpServers.map((server) => (
+                <div className="capability-card" key={server.name}>
+                  <div className="capability-row">
+                    <div className="capability-name">
+                      <span>{server.name}</span>
+                      {server.builtin && <span className="capability-badge">内置</span>}
+                      <span className={`capability-badge status-${server.status}`}>
+                        {MCP_STATUS_LABEL[server.status]}
+                      </span>
+                    </div>
+                    <label className="checkbox-field">
+                      <input
+                        type="checkbox"
+                        checked={server.enabled}
+                        onChange={(event) =>
+                          vscode.postMessage({
+                            type: "set_mcp_enabled",
+                            name: server.name,
+                            enabled: event.target.checked,
+                          })
+                        }
+                      />
+                      <span>启用</span>
+                    </label>
+                  </div>
+                  {server.description && (
+                    <div className="capability-desc">{server.description}</div>
+                  )}
+                  {server.error && <div className="capability-error">{server.error}</div>}
+                  {server.tools.length > 0 && (
+                    <div className="capability-tools">
+                      {server.tools.map((tool) => (
+                        <div className="capability-tool" key={tool.name}>
+                          <div className="capability-tool-head">
+                            <code>{tool.name}</code>
+                            {tool.readOnly && <span className="capability-badge">只读</span>}
+                          </div>
+                          <div className="capability-tool-desc">{tool.description}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+              <div className="capability-subtitle">自定义 MCP 配置（JSON，stdio）</div>
+              <textarea
+                className="capability-textarea"
+                rows={8}
+                spellCheck={false}
+                value={configDraft}
+                onChange={(event) => {
+                  configDirtyRef.current = true;
+                  setConfigDraft(event.target.value);
+                }}
+              />
+              <div className="settings-actions">
+                <button className="btn primary" onClick={saveMcpConfig}>
+                  保存并重连
+                </button>
+              </div>
+              <div className="settings-hint">
+                格式示例：{"{\"my-server\": {\"command\": \"node\", \"args\": [\"server.js\"], \"env\": {}}}"}。
+                外部 MCP 服务器工具默认需要审批；内置 websearch 启用时会隐藏内置 web_search 工具。
+              </div>
+            </div>
+
+            <div className="capability-section">
+              <div className="capability-section-head">
+                <span className="capability-section-title">Skills</span>
+                <button
+                  className="btn secondary"
+                  onClick={() => vscode.postMessage({ type: "refresh_skills" })}
+                >
+                  重新扫描
+                </button>
+              </div>
+              {snapshot.skills.length === 0 && (
+                <div className="settings-hint">尚未发现技能。可放入内置或用户技能目录。</div>
+              )}
+              {snapshot.skills.map((skill) => (
+                <div className="capability-card" key={`${skill.source}:${skill.name}`}>
+                  <div className="capability-row">
+                    <div className="capability-name">
+                      <span>{skill.name}</span>
+                      <span className="capability-badge">
+                        {SKILL_SOURCE_LABEL[skill.source] ?? skill.source}
+                      </span>
+                      {!skill.platformSupported && (
+                        <span className="capability-badge">不适用当前平台</span>
+                      )}
+                    </div>
+                    <label className="checkbox-field">
+                      <input
+                        type="checkbox"
+                        checked={skill.enabled}
+                        disabled={Boolean(skill.error) || !skill.platformSupported}
+                        onChange={(event) =>
+                          vscode.postMessage({
+                            type: "set_skill_enabled",
+                            name: skill.name,
+                            enabled: event.target.checked,
+                          })
+                        }
+                      />
+                      <span>启用</span>
+                    </label>
+                  </div>
+                  {skill.description && <div className="capability-desc">{skill.description}</div>}
+                  {skill.error && <div className="capability-error">{skill.error}</div>}
+                  {skill.promptHook && (
+                    <div className="capability-hook">触发钩子：{skill.promptHook}</div>
+                  )}
+                  {skill.files.length > 0 && (
+                    <div className="capability-files">
+                      附带文件：{skill.files.join("、")}
+                    </div>
+                  )}
+                  {!skill.error && (
+                    <div className="capability-card-actions">
+                      <button
+                        className="btn secondary"
+                        onClick={() => vscode.postMessage({ type: "read_skill", name: skill.name })}
+                      >
+                        查看内容
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+              {skillContent && (
+                <div className="capability-card">
+                  <div className="capability-row">
+                    <div className="capability-name">
+                      <span>{skillContent.name}</span>
+                    </div>
+                    <button className="btn secondary" onClick={() => setSkillContent(null)}>
+                      关闭
+                    </button>
+                  </div>
+                  <pre className="capability-skill-content">{skillContent.content}</pre>
+                </div>
+              )}
+              <div className="settings-hint">
+                技能目录：{snapshot.skillDirs.join("；")}。项目级技能需手动启用表示确认。
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function App({ mode }: { mode: ViewKind }) {
   if (mode === "history") {
     return <HistoryApp />;
   }
   if (mode === "settings") {
     return <SettingsApp />;
+  }
+  if (mode === "capabilities") {
+    return <CapabilitiesApp />;
   }
   return <SessionApp />;
 }
