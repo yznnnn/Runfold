@@ -8,7 +8,9 @@ export type BrowserActionKind =
   | "press"
   | "wait"
   | "screenshot"
-  | "back";
+  | "back"
+  | "tabs"
+  | "dialog";
 
 export type BrowserActionStatus = "start" | "done" | "error";
 

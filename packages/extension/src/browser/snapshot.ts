@@ -11,10 +11,22 @@ export interface TakenSnapshot {
   text: string;
   truncated: boolean;
   refs: SnapshotRef[];
+  /** 本次返回的节点行数（查找模式下为匹配结果数） */
+  matched: number;
+}
+
+export interface SnapshotFindOptions {
+  text: string;
+  regex?: boolean;
+  maxResults?: number;
 }
 
 const MAX_SNAPSHOT_CHARS = 16000;
+const MAX_FIND_CHARS = 12000;
 const MAX_SNAPSHOT_NODES = 240;
+const DEFAULT_FIND_RESULTS = 20;
+const MIN_FIND_RESULTS = 1;
+const MAX_FIND_RESULTS = 50;
 
 interface RawSnapshot {
   lines: string[];
@@ -25,10 +37,23 @@ interface RawSnapshot {
 /**
  * 读取当前页面并生成带 [ref=eN] 的页面结构快照。
  * 每次调用都会清除旧 ref 并重建，ref 只对最近一次快照有效。
+ * 传入 find 选项时只返回匹配的节点行，ref 也按匹配结果重建。
  */
-export async function takePageSnapshot(page: Page): Promise<TakenSnapshot> {
+export async function takePageSnapshot(
+  page: Page,
+  options: { find?: SnapshotFindOptions } = {},
+): Promise<TakenSnapshot> {
+  const find = options.find;
+  const findText = find?.text.trim() ?? "";
+  const findRegex = find?.regex === true;
+  const findMax = find
+    ? Math.min(
+        MAX_FIND_RESULTS,
+        Math.max(MIN_FIND_RESULTS, Math.floor(find.maxResults ?? DEFAULT_FIND_RESULTS)),
+      )
+    : MAX_SNAPSHOT_NODES;
   const raw = (await page.evaluate(
-    ({ maxChars, maxNodes }) => {
+    ({ maxChars, maxNodes, findText, findRegex }) => {
       const clean = (value: string): string => (value ?? "").replace(/\s+/g, " ").trim();
       const truncate = (value: string, max: number): string =>
         value.length > max ? `${value.slice(0, max)}…` : value;
@@ -92,6 +117,23 @@ export async function takePageSnapshot(page: Page): Promise<TakenSnapshot> {
       ]);
       const SEMANTIC_SELECTOR =
         'a[href],button,input,textarea,select,summary,[contenteditable="true"],[role],h1,h2,h3,h4,h5,h6,img[alt]';
+
+      let matcher: ((text: string) => boolean) | null = null;
+      if (findText) {
+        if (findRegex) {
+          try {
+            const regex = new RegExp(findText, "i");
+            matcher = (text: string) => regex.test(text);
+          } catch {
+            const needle = findText.toLowerCase();
+            matcher = (text: string) => text.toLowerCase().includes(needle);
+          }
+        } else {
+          const needle = findText.toLowerCase();
+          matcher = (text: string) => text.toLowerCase().includes(needle);
+        }
+      }
+      const matches = (text: string): boolean => !matcher || matcher(text);
 
       document
         .querySelectorAll("[data-native-agent-ref]")
@@ -231,6 +273,9 @@ export async function takePageSnapshot(page: Page): Promise<TakenSnapshot> {
         if (!snippet) {
           return;
         }
+        if (!matches(snippet)) {
+          return;
+        }
         if (textCount >= 100) {
           truncated = true;
           return;
@@ -287,6 +332,9 @@ export async function takePageSnapshot(page: Page): Promise<TakenSnapshot> {
           }
         }
         const namePart = label ? ` "${escapeAttr(truncate(label, 80))}"` : "";
+        if (!matches(`${role} ${label} ${extras}`)) {
+          return;
+        }
         const nextRef = `e${counter + 1}`;
         tryPush(`- ${role}${namePart}${extras} [ref=${nextRef}]`, el, label);
       };
@@ -319,22 +367,22 @@ export async function takePageSnapshot(page: Page): Promise<TakenSnapshot> {
         }
         if (role === "heading") {
           const text = clean((el as HTMLElement).innerText || el.textContent || "");
-          if (text) {
+          if (text && matches(text)) {
             tryPush(`- heading "${escapeAttr(truncate(text, 80))}" [level=${tag[1]}]`);
           }
           return;
         }
         if (role === "img") {
           const alt = clean(el.getAttribute("alt") ?? "");
-          if (alt) {
+          if (alt && matches(alt)) {
             tryPush(`- img "${escapeAttr(truncate(alt, 80))}"`);
           }
           return;
         }
         if (role && STRUCTURAL_ROLES.has(role)) {
           const name = clean(el.getAttribute("aria-label") || el.getAttribute("title") || "");
-          if (!tryPush(`- ${role}${name ? ` "${escapeAttr(truncate(name, 80))}"` : ""}`)) {
-            return;
+          if (matches(`${role} ${name}`)) {
+            tryPush(`- ${role}${name ? ` "${escapeAttr(truncate(name, 80))}"` : ""}`);
           }
         }
         if (!hasSemanticDescendant(el)) {
@@ -359,16 +407,28 @@ export async function takePageSnapshot(page: Page): Promise<TakenSnapshot> {
 
       return { lines, refs, truncated };
     },
-    { maxChars: MAX_SNAPSHOT_CHARS, maxNodes: MAX_SNAPSHOT_NODES },
+    {
+      maxChars: find ? MAX_FIND_CHARS : MAX_SNAPSHOT_CHARS,
+      maxNodes: findMax,
+      findText,
+      findRegex,
+    },
   )) as RawSnapshot;
 
   const [url, title] = await Promise.all([
     Promise.resolve(page.url()),
     page.title().catch(() => ""),
   ]);
-  const bodyLines = raw.lines.length > 0 ? raw.lines : ["（页面没有可识别的交互元素或文本）"];
+  const bodyLines =
+    raw.lines.length > 0
+      ? raw.lines
+      : [find ? "（未找到匹配内容）" : "（页面没有可识别的交互元素或文本）"];
   if (raw.truncated) {
-    bodyLines.push("…（页面结构较大，已截断；请优先关注当前可见区域或使用更精确的操作）");
+    bodyLines.push(
+      find
+        ? "…（匹配结果较多或页面较大，已截断；可换更精确的关键词）"
+        : "…（页面结构较大，已截断；请优先关注当前可见区域或使用 browser_find 精确查找）",
+    );
   }
   return {
     url,
@@ -376,5 +436,6 @@ export async function takePageSnapshot(page: Page): Promise<TakenSnapshot> {
     text: bodyLines.join("\n"),
     truncated: raw.truncated,
     refs: Array.isArray(raw.refs) ? raw.refs : [],
+    matched: raw.lines.length,
   };
 }

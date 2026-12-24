@@ -38,6 +38,7 @@ export class BrowserManager {
   private readonly options: BrowserManagerOptions;
   private readonly sessions = new Map<string, SessionRecord>();
   private readonly trustedSessions = new Set<string>();
+  private readonly desiredStreaming = new Set<string>();
   private browser?: Browser;
   private launchPromise?: Promise<Browser>;
   private disposed = false;
@@ -124,6 +125,11 @@ export class BrowserManager {
       this.sessions.set(sessionId, record);
       this.touch(sessionId);
       await session.initialize();
+      if (this.desiredStreaming.has(sessionId)) {
+        void session.setStreamingActive(true).catch((error) => {
+          this.options.log(`[browser] 启动连续画面失败：${errorMessage(error)}`);
+        });
+      }
       this.options.log(`[browser] 创建会话 ${sessionId}`);
       return session;
     } catch (error) {
@@ -149,7 +155,31 @@ export class BrowserManager {
     return record.session;
   }
 
+  /** 投影面板可见时开启连续画面，隐藏或关闭时暂停以节省资源 */
+  setStreamingActive(sessionId: string, active: boolean): void {
+    if (active) {
+      this.desiredStreaming.add(sessionId);
+    } else {
+      this.desiredStreaming.delete(sessionId);
+    }
+    const record = this.sessions.get(sessionId);
+    if (!record || record.session.isClosed) {
+      return;
+    }
+    void record.session.setStreamingActive(active).catch((error) => {
+      this.options.log(`[browser] 切换连续画面失败：${errorMessage(error)}`);
+    });
+  }
+
+  ackFrame(sessionId: string, seq: number): void {
+    const record = this.sessions.get(sessionId);
+    record?.session.ackFrame(seq);
+  }
+
   async closeSession(sessionId: string, reason: "closed" | "idle" = "closed"): Promise<void> {
+    if (reason === "closed") {
+      this.desiredStreaming.delete(sessionId);
+    }
     const record = this.sessions.get(sessionId);
     if (!record) {
       return;
@@ -178,6 +208,9 @@ export class BrowserManager {
     const ids = [...this.sessions.keys()];
     await Promise.all(ids.map((id) => this.closeSession(id, reason)));
     this.trustedSessions.clear();
+    if (reason === "closed") {
+      this.desiredStreaming.clear();
+    }
   }
 
   async dispose(): Promise<void> {
