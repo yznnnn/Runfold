@@ -13,6 +13,7 @@ import {
   type SessionReplayEvent,
   type SessionStepRecord,
   type SessionSummary,
+  type SessionToolCallLogRecord,
   type SessionToolCallRecord,
   type SessionTurnEndRecord,
   type SessionUserRecord,
@@ -114,30 +115,104 @@ function normalizeUserImages(raw: unknown): PersistedUserImage[] | undefined {
   return images.length > 0 ? images : undefined;
 }
 
+/** 把落盘的工具结果还原为回放/模型上下文使用的文本：结构化结果按原样格式化，旧版字符串保持不变 */
+function normalizeToolResult(raw: unknown): string {
+  if (typeof raw === "string") {
+    return raw;
+  }
+  if (raw === undefined) {
+    return "";
+  }
+  return JSON.stringify(raw, null, 2);
+}
+
+function normalizeToolCallItem(item: unknown): SessionToolCallRecord | null {
+  if (
+    !isRecord(item) ||
+    typeof item.id !== "string" ||
+    !item.id ||
+    typeof item.name !== "string" ||
+    !item.name
+  ) {
+    return null;
+  }
+  const argumentsValue = isRecord(item.arguments) ? item.arguments : {};
+  const status = item.status === "error" ? "error" : "done";
+  return {
+    id: item.id,
+    name: item.name,
+    arguments: argumentsValue,
+    status,
+    result: normalizeToolResult(item.result),
+    ...(typeof item.startedAt === "number" ? { startedAt: item.startedAt } : {}),
+    ...(typeof item.endedAt === "number" ? { endedAt: item.endedAt } : {}),
+  };
+}
+
 function normalizeToolCalls(raw: unknown): SessionToolCallRecord[] | undefined {
   if (!Array.isArray(raw)) {
     return undefined;
   }
   const calls = raw.flatMap((item): SessionToolCallRecord[] => {
-    if (!isRecord(item) || typeof item.id !== "string" || typeof item.name !== "string") {
-      return [];
-    }
-    const argumentsValue = isRecord(item.arguments) ? item.arguments : {};
-    const status = item.status === "error" ? "error" : "done";
-    const result = typeof item.result === "string" ? item.result : "";
-    return [
-      {
-        id: item.id,
-        name: item.name,
-        arguments: argumentsValue,
-        status,
-        result,
-        ...(typeof item.startedAt === "number" ? { startedAt: item.startedAt } : {}),
-        ...(typeof item.endedAt === "number" ? { endedAt: item.endedAt } : {}),
-      },
-    ];
+    const call = normalizeToolCallItem(item);
+    return call ? [call] : [];
   });
   return calls.length > 0 ? calls : undefined;
+}
+
+/** 落盘时把工具结果从 JSON 文本解析为结构化对象，避免二次转义；非 JSON 文本原样保留 */
+function toStructuredResult(result: string): unknown {
+  if (!result) {
+    return {};
+  }
+  try {
+    return JSON.parse(result);
+  } catch {
+    return result;
+  }
+}
+
+function toToolCallLogRecord(
+  turnId: string,
+  stepIndex: number,
+  tool: SessionToolCallRecord,
+): SessionToolCallLogRecord {
+  return {
+    type: "tool_call",
+    turnId,
+    stepIndex,
+    id: tool.id,
+    name: tool.name,
+    arguments: tool.arguments,
+    status: tool.status,
+    result: toStructuredResult(tool.result),
+    ...(tool.startedAt !== undefined ? { startedAt: tool.startedAt } : {}),
+    ...(tool.endedAt !== undefined ? { endedAt: tool.endedAt } : {}),
+  };
+}
+
+/** 把独立的 tool_call 记录合并回所属 Step；找不到所属 Step 时丢弃 */
+function attachToolCallRecord(
+  raw: Record<string, unknown>,
+  events: SessionEventRecord[],
+  log: (line: string) => void,
+  label: string,
+): void {
+  const turnId = typeof raw.turnId === "string" ? raw.turnId : "";
+  const stepIndex = asNumber(raw.stepIndex, -1);
+  const call = normalizeToolCallItem(raw);
+  if (!turnId || stepIndex < 0 || !call) {
+    log(`[sessions] ${label} 存在无效的 tool_call 记录，已跳过`);
+    return;
+  }
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i]!;
+    if (event.type === "step" && event.turnId === turnId && event.index === stepIndex) {
+      event.toolCalls = [...(event.toolCalls ?? []), call];
+      return;
+    }
+  }
+  log(`[sessions] ${label} 的 tool_call 未找到所属 Step（${turnId}#${stepIndex}），已跳过`);
 }
 
 function normalizeEventRecord(raw: Record<string, unknown>): SessionEventRecord | null {
@@ -255,6 +330,10 @@ function parseLogFile(text: string, log: (line: string) => void, label: string):
       continue;
     }
     if (parsed.type === "session") {
+      continue;
+    }
+    if (parsed.type === "tool_call") {
+      attachToolCallRecord(parsed, events, log, label);
       continue;
     }
     const event = normalizeEventRecord(parsed);
@@ -481,7 +560,13 @@ export class SessionStore {
       this.assertSessionId(sessionId);
       const file = this.sessionFile(sessionId);
       await fs.mkdir(this.rootDir, { recursive: true });
-      await fs.appendFile(file, `${JSON.stringify(record)}\n`, "utf8");
+      // Step 正文与工具结果分行写入：每个工具调用一条 tool_call 记录，避免单行过长
+      const { toolCalls, ...stepFields } = record;
+      const lines = [JSON.stringify(stepFields)];
+      for (const tool of toolCalls ?? []) {
+        lines.push(JSON.stringify(toToolCallLogRecord(record.turnId, record.index, tool)));
+      }
+      await fs.appendFile(file, `${lines.join("\n")}\n`, "utf8");
       const entry = this.index.sessions.find((session) => session.id === sessionId);
       if (entry) {
         entry.stepCount += 1;

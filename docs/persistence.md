@@ -128,10 +128,11 @@
 #### 会话头（第一行）
 
 ```json
-{"type":"session","schemaVersion":1,"id":"8f1c2d3e-...","workspaceRoot":"C:\\Users\\<user>\\project\\code-server-agent\\dev-env\\workspace","createdAt":1766000000000}
+{"type":"session","schemaVersion":2,"id":"8f1c2d3e-...","workspaceRoot":"C:\\Users\\<user>\\project\\code-server-agent\\dev-env\\workspace","createdAt":1766000000000}
 ```
 
 - 会话文件在首次真正发送用户输入时才创建（新会话但未发言不落盘），头部只写一次、不修改。
+- `schemaVersion` 为 2 起，工具调用拆分为独立的 `tool_call` 记录且 `result` 为结构化对象；读取时仍兼容 `schemaVersion: 1`（`toolCalls` 内联在 `step` 中、`result` 为 JSON 字符串）的旧日志。
 - 不存系统提示词：恢复会话时由扩展宿主按当前日期与运行环境重新生成，避免环境信息过期。
 
 #### 用户消息 `user`
@@ -160,17 +161,6 @@
   "endedAt": 1766000003200,
   "reasoning": "先读取文件确认内容。",
   "content": "我先读取一下文件。",
-  "toolCalls": [
-    {
-      "id": "call_abc",
-      "name": "read_file",
-      "arguments": { "path": "README.md" },
-      "status": "done",
-      "result": "{\"content\":\"...\"}",
-      "startedAt": 1766000002100,
-      "endedAt": 1766000003100
-    }
-  ],
   "usage": {
     "promptTokens": 100,
     "completionTokens": 20,
@@ -186,27 +176,35 @@
 | `startedAt` / `endedAt` | Step 起止时间；`endedAt` 用于恢复界面上的步骤耗时 |
 | `reasoning` | 思考内容，可为空串或省略 |
 | `content` | 正文内容，可为空串或省略 |
-| `toolCalls` | 可选；为空或省略表示该 Step 无工具调用 |
+| `toolCalls` | v2 不再写入；仅旧版日志内联存在，读取时与新格式合并为同一结构 |
 | `usage` | 可选；该 Step 的 token 用量 |
 | `generationMs` | 可选；模型请求耗时（毫秒，从 Step 开始到收到 `step_usage`，不含后续工具执行时间），用于统计平均输出 token 速度 |
 | `interrupted` | 可选布尔值；`true` 表示被中止或出错的未完成 Step，见下文 |
 
-`toolCalls[]` 字段：
+#### 工具调用 `tool_call`
+
+每个工具调用单独一行，紧跟在其所属 `step` 记录之后，通过 `turnId` + `stepIndex` 关联：
+
+```json
+{"type":"tool_call","turnId":"t1","stepIndex":0,"id":"call_abc","name":"read_file","arguments":{"path":"README.md"},"status":"done","result":{"content":"...","totalLines":10,"truncated":false},"startedAt":1766000002100,"endedAt":1766000003100}
+```
 
 | 字段 | 说明 |
 |---|---|
+| `turnId` / `stepIndex` | 所属 Turn 与 Step 序号，读取时据此合并回 `step.toolCalls[]` |
 | `id` / `name` / `arguments` | 与模型返回的 `ToolCall` 一致 |
 | `status` | `"done"` 或 `"error"`（含审批被拒绝、工具执行失败、未知工具） |
-| `result` | **完整**回传给模型的结果文本（即写入 `role: "tool"` 消息的 `content`），不是界面截断后的版本 |
+| `result` | **结构化对象**（如 `{ exitCode, stdout, stderr, timedOut }`），不再二次转义为 JSON 字符串；回放与模型上下文按 JSON 文本还原，非 JSON 文本原样保留。旧版 `schemaVersion: 1` 中为字符串 |
 | `startedAt` / `endedAt` | 可选；工具执行起止时间，用于恢复界面耗时展示 |
 
 写入规则：
 
-- 流式期间只在内存累积，**Step 结束时**才追加一条 `step` 记录；不保存 `reasoning_delta` / `text_delta`。
+- 流式期间只在内存累积，**Step 结束时**才追加一条 `step` 记录；`v2` 不再把 `toolCalls` 内联写入 `step`，而是在同一批追加中为每个工具调用各写一条 `tool_call` 记录。不保存 `reasoning_delta` / `text_delta`。
 - 正常完成的 Step 不写 `interrupted`。落盘时机为：下一个 `assistant_start` 到达时落盘上一个 Step；`done`（`completed` / `max_steps`）到达时落盘最后一个 Step。
 - `aborted` / `error` 时，若当前 Step 已有累积内容或工具记录，追加一条 `interrupted: true` 的 Step 仅用于界面还原，不参与模型上下文重建（原因见「恢复与回放」）。
 - 没有任何内容、正文与工具调用的空 Step 不落盘。
 - 工具结果保存模型可见的完整内容；界面 12000 字符截断（`MAX_UI_TOOL_RESULT`）只发生在展示层，不写回日志。
+- 读取时若 `tool_call` 找不到所属 Step（`turnId` + `stepIndex` 不匹配）或字段非法，跳过该记录并记录日志；仍兼容旧版内联在 `step.toolCalls[]` 中的字符串 `result`。
 
 #### Turn 结束 `turn_end`
 
@@ -265,7 +263,7 @@
 |---|---|
 | `user` | `role: "user"` 消息，`content` 取自记录；图片从 `.assets/` 读回并转成 data URL 放入 `images` |
 | `step`（非 `interrupted`） | `role: "assistant"` 消息，含 `content`、`reasoning`（非空时）、`toolCalls`（非空时） |
-| `step.toolCalls[]` | 每个调用对应一条 `role: "tool"` 消息，`toolCallId` / `toolName` 取自调用，`content` 为 `result` |
+| `step.toolCalls[]`（读取时由 `tool_call` 记录或旧版内联合并而来） | 每个调用对应一条 `role: "tool"` 消息，`toolCallId` / `toolName` 取自调用，`content` 为 `result`（结构化结果按 JSON 文本还原） |
 
 - 工具结果消息紧跟在其所属 assistant 消息之后，顺序与 `toolCalls` 一致。
 - `reasoning` 原样保留到 `ChatMessage.reasoning`，满足 DeepSeek 等模型带工具调用时回传 `reasoning_content` 的要求。
@@ -281,7 +279,7 @@ Webview 不再自行从 `setState` 恢复消息，而由扩展宿主在初始化
 |---|---|
 | `user` | `UiUserMessage`：`content`、`images`（读取附件还原 data URL）、`timestamp = ts` |
 | `step` | 当前 Turn 的 `UiAssistantStep`：`reasoning`、`content`、`usage`、`startedAt` / `endedAt` |
-| `step.toolCalls[]` | `UiToolCall`：`callId = id`、`name`、`argsText` 由 `arguments` 格式化、`status` 映射为 `done` / `error`、`result`、起止时间 |
+| `step.toolCalls[]`（读取时由 `tool_call` 记录或旧版内联合并而来） | `UiToolCall`：`callId = id`、`name`、`argsText` 由 `arguments` 格式化、`status` 映射为 `done` / `error`、`result`（结构化结果按 JSON 文本还原）、起止时间 |
 | `turn_end` | 该 Turn 助手消息的 `meta`、`error`；关闭 streaming 状态 |
 
 - 会话累计统计（回合数、总 Tokens、平均生成速度）由各 Step 的 `usage`、`generationMs` 与 `turn_end` 数量直接汇总，无需额外持久化；旧日志缺少 `generationMs` 时，对无工具调用的 Step 回退使用 `endedAt - startedAt` 估算生成耗时。
@@ -328,7 +326,7 @@ Webview 不再自行从 `setState` 恢复消息，而由扩展宿主在初始化
 
 | 模块 | 位置 | 职责 |
 |---|---|---|
-| 日志记录类型 | [session-log.ts](../packages/agent-core/src/session-log.ts) | 会话头、`user`、`step`、`turn_end` 与列表摘要等类型定义 |
+| 日志记录类型 | [session-log.ts](../packages/agent-core/src/session-log.ts) | 会话头、`user`、`step`、`tool_call`、`turn_end` 与列表摘要等类型定义 |
 | 通用存储工具 | [storage.ts](../packages/extension/src/storage.ts) | 原子写 JSON / 文件、容错读取、工作区 key 生成、文件名校验 |
 | 配置与凭据 | [config-store.ts](../packages/extension/src/config-store.ts) | `settings.json` / `credentials.json` 读写、字段归一化、从 `globalState` 与 `secrets` 一次性迁移、清理旧 Copilot Chat 配置 |
 | 会话存储 | [session-store.ts](../packages/extension/src/session-store.ts) | 会话索引与 JSONL 追加、附件读写、索引重建、模型历史与回放事件构建、写入串行队列 |

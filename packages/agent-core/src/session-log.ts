@@ -1,6 +1,6 @@
 import type { ImageAttachment, TokenUsage, TurnMeta } from "./types";
 
-export const SESSION_SCHEMA_VERSION = 1;
+export const SESSION_SCHEMA_VERSION = 2;
 
 export interface SessionHeaderRecord {
   type: "session";
@@ -41,11 +41,29 @@ export interface SessionStepRecord {
   endedAt: number;
   reasoning?: string;
   content?: string;
+  /**
+   * 仅用于内存与回放聚合：v2 起工具调用单独落盘为 tool_call 记录，读取时合并回本字段；
+   * 旧版（schemaVersion 1）日志可能内联保存。
+   */
   toolCalls?: SessionToolCallRecord[];
   usage?: TokenUsage;
   /** 模型请求耗时（毫秒，不含工具执行时间），用于统计输出 token 速度 */
   generationMs?: number;
   interrupted?: boolean;
+}
+
+/** 独立落盘的工具调用记录（v2）：一次调用一行，result 为结构化对象而非转义字符串 */
+export interface SessionToolCallLogRecord {
+  type: "tool_call";
+  turnId: string;
+  stepIndex: number;
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+  status: "done" | "error";
+  result: unknown;
+  startedAt?: number;
+  endedAt?: number;
 }
 
 export type TurnFinishReason = "completed" | "max_steps" | "aborted" | "error";
@@ -63,8 +81,10 @@ export type SessionLogRecord =
   | SessionHeaderRecord
   | SessionUserRecord
   | SessionStepRecord
+  | SessionToolCallLogRecord
   | SessionTurnEndRecord;
 
+/** 读取后的事件视图：tool_call 已合并进所属 Step 的 toolCalls */
 export type SessionEventRecord = SessionUserRecord | SessionStepRecord | SessionTurnEndRecord;
 
 export interface SessionSummary {
