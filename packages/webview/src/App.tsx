@@ -15,6 +15,15 @@ import {
   ZoomIn,
 } from "lucide-react";
 import { estimateImageTokens } from "../../agent-core/src/image";
+import {
+  buildContentFromSegments,
+  contextFileName,
+  contextKey,
+  contextRangeLabel,
+  formatContextDescription,
+  splitContentWithContexts,
+  type ComposerContentSegment,
+} from "../../agent-core/src/context";
 import { MarkdownView } from "./MarkdownView";
 import { vscode } from "./vscodeApi";
 import {
@@ -27,6 +36,7 @@ import type {
   AgentEvent,
   AgentProvider,
   ApprovalRequest,
+  ChatContextItem,
   ExtensionToWebviewMessage,
   ImageAttachment,
   ProviderBalance,
@@ -67,6 +77,7 @@ interface UiUserMessage {
   role: "user";
   content: string;
   images?: ImageAttachment[];
+  contexts?: ChatContextItem[];
   timestamp?: number;
 }
 
@@ -112,7 +123,13 @@ interface UiState {
 }
 
 type Action =
-  | { type: "local_submit"; text: string; images?: ImageAttachment[]; timestamp: number }
+  | {
+      type: "local_submit";
+      text: string;
+      images?: ImageAttachment[];
+      contexts?: ChatContextItem[];
+      timestamp: number;
+    }
   | { type: "local_reset" }
   | { type: "load_session"; events: SessionReplayEvent[] }
   | { type: "sync_busy"; busy: boolean }
@@ -154,6 +171,7 @@ function buildUiStateFromEvents(events: SessionReplayEvent[]): UiState {
         content: event.content,
         timestamp: event.ts,
         ...(event.images && event.images.length > 0 ? { images: event.images } : {}),
+        ...(event.contexts && event.contexts.length > 0 ? { contexts: event.contexts } : {}),
       });
       continue;
     }
@@ -469,6 +487,9 @@ function reducer(state: UiState, action: Action): UiState {
             content: action.text,
             timestamp: action.timestamp,
             ...(action.images && action.images.length > 0 ? { images: action.images } : {}),
+            ...(action.contexts && action.contexts.length > 0
+              ? { contexts: action.contexts }
+              : {}),
           },
         ],
         activeAssistantId: null,
@@ -1674,10 +1695,46 @@ function AssistantMessageView({ message }: { message: UiAssistantMessage }) {
   );
 }
 
+function ContextChipView({ item }: { item: ChatContextItem }) {
+  const range = contextRangeLabel(item);
+  return (
+    <span className="context-chip" title={formatContextDescription(item)}>
+      <span className="context-chip-name">{contextFileName(item)}</span>
+      {range && <span className="context-chip-range">{range}</span>}
+    </span>
+  );
+}
+
+/** 在 contenteditable 输入区里构造与消息中一致的内联上下文 chip */
+function createComposerChip(item: ChatContextItem): HTMLElement {
+  const chip = document.createElement("span");
+  chip.className = "context-chip";
+  chip.contentEditable = "false";
+  chip.dataset.contextKey = contextKey(item);
+  chip.title = formatContextDescription(item);
+
+  const name = document.createElement("span");
+  name.className = "context-chip-name";
+  name.textContent = contextFileName(item);
+  chip.appendChild(name);
+
+  const range = contextRangeLabel(item);
+  if (range) {
+    const rangeEl = document.createElement("span");
+    rangeEl.className = "context-chip-range";
+    rangeEl.textContent = range;
+    chip.appendChild(rangeEl);
+  }
+  return chip;
+}
+
 function MessageView({ message }: { message: UiMessage }) {
   const imagePreview = useContext(ImagePreviewContext);
   if (message.role === "user") {
-    const hasText = message.content.trim().length > 0;
+    const contentParts = splitContentWithContexts(message.content, message.contexts);
+    const hasText = contentParts.some(
+      (part) => part.type === "context" || part.text.trim().length > 0,
+    );
     return (
       <div className="message user-message">
         {message.images && message.images.length > 0 && (
@@ -1709,7 +1766,17 @@ function MessageView({ message }: { message: UiMessage }) {
             ))}
           </div>
         )}
-        {hasText && <div className="bubble">{message.content}</div>}
+        {hasText && (
+          <div className="bubble">
+            {contentParts.map((part, index) =>
+              part.type === "context" ? (
+                <ContextChipView key={`ctx-${index}-${contextKey(part.item)}`} item={part.item} />
+              ) : (
+                <Fragment key={`text-${index}`}>{part.text}</Fragment>
+              ),
+            )}
+          </div>
+        )}
         {message.timestamp !== undefined && (
           <div className="user-message-time">{formatTimestamp(message.timestamp)}</div>
         )}
@@ -2061,11 +2128,171 @@ function SessionApp() {
   const [notice, setNotice] = useState<NoticeState | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [details, setDetails] = useState<SessionDetails | null>(null);
-  const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<ImageAttachment[]>([]);
+  const [composerUi, setComposerUi] = useState({ empty: true, canSend: false });
+  const composerRef = useRef<HTMLDivElement | null>(null);
+  const composerSegmentsRef = useRef<ComposerContentSegment[]>([]);
+  const composingRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const detailsOverlayRef = useRef<HTMLDivElement | null>(null);
+
+  const updateComposerUi = (segments: ComposerContentSegment[]) => {
+    const empty = segments.every(
+      (segment) => segment.type === "text" && segment.text.length === 0,
+    );
+    const canSend = segments.some(
+      (segment) =>
+        segment.type === "context" ||
+        (segment.type === "text" && segment.text.trim().length > 0),
+    );
+    setComposerUi({ empty, canSend });
+  };
+
+  /** 从 contenteditable DOM 读取当前输入内容（文本 + 内联 chip） */
+  const readComposerSegments = (): ComposerContentSegment[] => {
+    const root = composerRef.current;
+    if (!root) {
+      return [];
+    }
+    const chipMap = new Map<string, ChatContextItem>();
+    for (const segment of composerSegmentsRef.current) {
+      if (segment.type === "context") {
+        chipMap.set(contextKey(segment.item), segment.item);
+      }
+    }
+    const segments: ComposerContentSegment[] = [];
+    const pushText = (text: string) => {
+      if (!text) {
+        return;
+      }
+      const last = segments[segments.length - 1];
+      if (last && last.type === "text") {
+        last.text += text;
+      } else {
+        segments.push({ type: "text", text });
+      }
+    };
+    let hasContent = false;
+    const walk = (node: Node) => {
+      if (node.nodeType === Node.TEXT_NODE) {
+        const text = node.textContent ?? "";
+        if (text) {
+          pushText(text);
+          hasContent = true;
+        }
+        return;
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE) {
+        return;
+      }
+      const element = node as HTMLElement;
+      if (element.classList.contains("context-chip")) {
+        const item = chipMap.get(element.dataset.contextKey ?? "");
+        if (item) {
+          segments.push({ type: "context", item });
+          hasContent = true;
+        }
+        return;
+      }
+      if (element.tagName === "BR") {
+        pushText("\n");
+        hasContent = true;
+        return;
+      }
+      const isBlock = element.tagName === "DIV" || element.tagName === "P";
+      if (isBlock && hasContent) {
+        pushText("\n");
+      }
+      for (const child of Array.from(element.childNodes)) {
+        walk(child);
+      }
+    };
+    for (const child of Array.from(root.childNodes)) {
+      walk(child);
+    }
+    return segments;
+  };
+
+  const renderComposer = (segments: ComposerContentSegment[]) => {
+    const root = composerRef.current;
+    composerSegmentsRef.current = segments;
+    if (root) {
+      const fragment = document.createDocumentFragment();
+      for (const segment of segments) {
+        if (segment.type === "text") {
+          if (segment.text) {
+            fragment.appendChild(document.createTextNode(segment.text));
+          }
+        } else {
+          fragment.appendChild(createComposerChip(segment.item));
+        }
+      }
+      root.replaceChildren(fragment);
+    }
+    updateComposerUi(segments);
+  };
+
+  const syncComposerFromDom = () => {
+    const segments = readComposerSegments();
+    composerSegmentsRef.current = segments;
+    updateComposerUi(segments);
+  };
+
+  const appendContextToComposer = (item: ChatContextItem) => {
+    const current = readComposerSegments();
+    const key = contextKey(item);
+    if (
+      current.some((segment) => segment.type === "context" && contextKey(segment.item) === key)
+    ) {
+      return;
+    }
+    const next = [...current];
+    const last = next[next.length - 1];
+    if (last && last.type === "text" && last.text.length > 0 && !/\s$/.test(last.text)) {
+      next.push({ type: "text", text: " " });
+    }
+    next.push({ type: "context", item });
+    next.push({ type: "text", text: " " });
+    renderComposer(next);
+    const root = composerRef.current;
+    if (root && document.activeElement === root) {
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(root);
+        range.collapse(false);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+      } catch {
+        // 忽略选区恢复失败
+      }
+    }
+  };
+
+  const insertComposerPlainText = (text: string) => {
+    const root = composerRef.current;
+    if (!root) {
+      return;
+    }
+    const selection = window.getSelection();
+    if (selection && selection.rangeCount > 0) {
+      const range = selection.getRangeAt(0);
+      if (root.contains(range.commonAncestorContainer)) {
+        range.deleteContents();
+        const node = document.createTextNode(text);
+        range.insertNode(node);
+        range.setStartAfter(node);
+        range.collapse(true);
+        selection.removeAllRanges();
+        selection.addRange(range);
+        syncComposerFromDom();
+        return;
+      }
+    }
+    root.appendChild(document.createTextNode(text));
+    syncComposerFromDom();
+  };
 
   useEffect(() => {
     let pendingDelta = "";
@@ -2129,8 +2356,17 @@ function SessionApp() {
         case "session_loaded": {
           dispatch({ type: "load_session", events: message.events });
           setAttachments([]);
+          renderComposer(
+            readComposerSegments().filter(
+              (segment): segment is { type: "text"; text: string } => segment.type === "text",
+            ),
+          );
           setCameraOpen(false);
           setNotice(null);
+          break;
+        }
+        case "context_added": {
+          appendContextToComposer(message.context);
           break;
         }
         case "session_details": {
@@ -2257,14 +2493,22 @@ function SessionApp() {
   };
 
   const submit = () => {
-    const text = input.trim();
+    const { content, contexts: contextItems } = buildContentFromSegments(readComposerSegments());
+    const text = content.trim();
     if ((!text && attachments.length === 0) || state.busy) {
       return;
     }
     const images = attachments.length > 0 ? attachments : undefined;
-    dispatch({ type: "local_submit", text, images, timestamp: Date.now() });
-    vscode.postMessage({ type: "send_prompt", text, images });
-    setInput("");
+    const pendingContexts = contextItems.length > 0 ? contextItems : undefined;
+    dispatch({
+      type: "local_submit",
+      text,
+      images,
+      contexts: pendingContexts,
+      timestamp: Date.now(),
+    });
+    vscode.postMessage({ type: "send_prompt", text, images, contexts: pendingContexts });
+    renderComposer([]);
     setAttachments([]);
   };
 
@@ -2323,6 +2567,9 @@ function SessionApp() {
             </p>
             <p>开启联网搜索后可使用 web_search、web_fetch 获取实时信息，回答会附带来源链接。</p>
             <p>在左侧“模型设置”中可切换为 OpenAI 兼容模型并配置联网搜索。</p>
+            <p>
+              在资源管理器中右键文件，或在编辑器选区上右键（快捷键 Ctrl+Alt+L / Cmd+Alt+L），可把文件或选中行添加到输入区作为上下文。
+            </p>
           </div>
         )}
         {state.messages.map((message, index) => (
@@ -2410,9 +2657,18 @@ function SessionApp() {
             ))}
           </div>
         )}
-        <textarea
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
+        <div
+          ref={composerRef}
+          className="composer-input"
+          contentEditable
+          suppressContentEditableWarning
+          role="textbox"
+          aria-multiline="true"
+          aria-label="输入任务"
+          data-empty={composerUi.empty ? "true" : "false"}
+          data-placeholder="描述任务，可粘贴或拖入图片；右键文件或选中行可添加为上下文，用 #1 指代第 1 张图"
+          spellCheck={false}
+          onInput={() => syncComposerFromDom()}
           onPaste={(event) => {
             const files: File[] = [];
             for (const item of Array.from(event.clipboardData.items)) {
@@ -2426,16 +2682,33 @@ function SessionApp() {
             if (files.length > 0) {
               event.preventDefault();
               void addFiles(files);
+              return;
             }
+            const text = event.clipboardData.getData("text/plain");
+            if (!text) {
+              return;
+            }
+            event.preventDefault();
+            insertComposerPlainText(text);
           }}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            if (
+              event.key === "Enter" &&
+              !event.shiftKey &&
+              !composingRef.current &&
+              !event.nativeEvent.isComposing
+            ) {
               event.preventDefault();
               submit();
             }
           }}
-          placeholder="描述任务，可粘贴或拖入图片；用 #1 指代第 1 张图"
-          rows={2}
+          onCompositionStart={() => {
+            composingRef.current = true;
+          }}
+          onCompositionEnd={() => {
+            composingRef.current = false;
+            syncComposerFromDom();
+          }}
         />
         <div className="composer-actions">
           <div className="composer-left">
@@ -2563,7 +2836,7 @@ function SessionApp() {
             <button
               className="icon-button primary"
               onClick={submit}
-              disabled={state.busy || (input.trim().length === 0 && attachments.length === 0)}
+              disabled={state.busy || (!composerUi.canSend && attachments.length === 0)}
               title="发送（Enter）"
               aria-label="发送"
             >

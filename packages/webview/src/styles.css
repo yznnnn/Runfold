@@ -40,7 +40,7 @@ body {
 /* 重置 VS Code webview 默认层注入的 scrollbar-color，否则原生滚动条会接管并显示箭头 */
 .messages,
 .settings-panel,
-.composer textarea,
+.composer-input,
 .tool-details pre,
 .markdown-body pre,
 .markdown-body .code-block-body,
@@ -53,7 +53,7 @@ body {
 
 .messages::-webkit-scrollbar,
 .settings-panel::-webkit-scrollbar,
-.composer textarea::-webkit-scrollbar,
+.composer-input::-webkit-scrollbar,
 .tool-details pre::-webkit-scrollbar,
 .markdown-body pre::-webkit-scrollbar,
 .markdown-body .code-block-body::-webkit-scrollbar,
@@ -66,7 +66,7 @@ body {
 
 .messages::-webkit-scrollbar-track,
 .settings-panel::-webkit-scrollbar-track,
-.composer textarea::-webkit-scrollbar-track,
+.composer-input::-webkit-scrollbar-track,
 .tool-details pre::-webkit-scrollbar-track,
 .markdown-body pre::-webkit-scrollbar-track,
 .markdown-body .code-block-body::-webkit-scrollbar-track,
@@ -75,7 +75,7 @@ body {
 .approval-preview::-webkit-scrollbar-track,
 .messages::-webkit-scrollbar-corner,
 .settings-panel::-webkit-scrollbar-corner,
-.composer textarea::-webkit-scrollbar-corner,
+.composer-input::-webkit-scrollbar-corner,
 .tool-details pre::-webkit-scrollbar-corner,
 .markdown-body pre::-webkit-scrollbar-corner,
 .markdown-body .code-block-body::-webkit-scrollbar-corner,
@@ -87,7 +87,7 @@ body {
 
 .messages::-webkit-scrollbar-thumb,
 .settings-panel::-webkit-scrollbar-thumb,
-.composer textarea::-webkit-scrollbar-thumb,
+.composer-input::-webkit-scrollbar-thumb,
 .tool-details pre::-webkit-scrollbar-thumb,
 .markdown-body pre::-webkit-scrollbar-thumb,
 .markdown-body .code-block-body::-webkit-scrollbar-thumb,
@@ -100,7 +100,7 @@ body {
 
 .messages::-webkit-scrollbar-thumb:hover,
 .settings-panel::-webkit-scrollbar-thumb:hover,
-.composer textarea::-webkit-scrollbar-thumb:hover,
+.composer-input::-webkit-scrollbar-thumb:hover,
 .tool-details pre::-webkit-scrollbar-thumb:hover,
 .markdown-body pre::-webkit-scrollbar-thumb:hover,
 .markdown-body .code-block-body::-webkit-scrollbar-thumb:hover,
@@ -112,7 +112,7 @@ body {
 
 .messages::-webkit-scrollbar-button,
 .settings-panel::-webkit-scrollbar-button,
-.composer textarea::-webkit-scrollbar-button,
+.composer-input::-webkit-scrollbar-button,
 .tool-details pre::-webkit-scrollbar-button,
 .markdown-body pre::-webkit-scrollbar-button,
 .markdown-body .code-block-body::-webkit-scrollbar-button,
@@ -502,6 +502,40 @@ body {
 
 .message-images:last-child {
   margin-bottom: 0;
+}
+
+.context-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  margin: 0 1px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.35));
+  background: rgba(128, 128, 128, 0.14);
+  color: var(--vscode-foreground);
+  font-size: 11px;
+  line-height: 1.5;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+
+.context-chip-name,
+.context-chip-range {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-chip-name {
+  max-width: 220px;
+}
+
+.context-chip-range {
+  opacity: 0.62;
+  font-variant-numeric: tabular-nums;
 }
 
 .message-images img {
@@ -1619,17 +1653,27 @@ button.ask-user-option:hover {
   border-color: var(--vscode-focusBorder, #007fd4);
 }
 
-.composer textarea {
+.composer-input {
   width: 100%;
   min-height: 40px;
   max-height: 160px;
-  resize: none;
+  overflow-y: auto;
   padding: 4px 4px 0;
   border: none;
   background: transparent;
   color: var(--vscode-input-foreground, var(--vscode-foreground));
   font: inherit;
+  line-height: 1.5;
   outline: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+
+.composer-input[data-empty="true"]::before {
+  content: attr(data-placeholder);
+  color: var(--vscode-input-placeholderForeground, color-mix(in srgb, currentColor 50%, transparent));
+  pointer-events: none;
 }
 
 .attachment-list {
