@@ -148,6 +148,26 @@ export class AgentSession {
     this.messages.push({ role: "system", content: this.systemPrompt });
   }
 
+  /** 用持久化的历史消息恢复会话上下文；系统提示词始终使用当前生成版本并放在首位 */
+  hydrate(history: ChatMessage[]): void {
+    this.messages.length = 0;
+    this.messages.push({ role: "system", content: this.systemPrompt });
+    for (const message of history) {
+      if (message.role === "system") {
+        continue;
+      }
+      this.messages.push({
+        ...message,
+        ...(message.images && message.images.length > 0
+          ? { images: [...message.images] }
+          : {}),
+        ...(message.toolCalls && message.toolCalls.length > 0
+          ? { toolCalls: [...message.toolCalls] }
+          : {}),
+      });
+    }
+  }
+
   /** 按配置动态更新可用工具（例如开启或关闭联网搜索） */
   setTools(tools: ToolDefinition[]): void {
     this.tools = tools;
@@ -252,6 +272,7 @@ export class AgentSession {
                   name: call.name,
                   ok: false,
                   content: result.content,
+                  arguments: call.arguments,
                 });
                 this.messages.push({
                   role: "tool",
@@ -284,6 +305,7 @@ export class AgentSession {
             name: call.name,
             ok: result.ok,
             content: result.content,
+            arguments: call.arguments,
           });
           this.messages.push({
             role: "tool",

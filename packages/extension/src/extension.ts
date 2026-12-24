@@ -18,22 +18,32 @@ import {
   type ProviderBalance,
   type PublicConfig,
   type SaveConfigInput,
-  type SearchProviderId,
+  type SessionStepRecord,
+  type SessionToolCallRecord,
+  type SessionTurnEndRecord,
+  type TokenUsage,
+  type TurnMeta,
   type WebviewToExtensionMessage,
 } from "../../agent-core/src/index";
 import { describeRuntimeEnvironment, VsCodeAgentHost } from "./host";
 import { fetchProviderBalance } from "./balance";
+import { ConfigStore } from "./config-store";
+import { SessionStore, type LoadedSession } from "./session-store";
+import { isSafeFileId } from "./storage";
 
-const CONFIG_KEY = "nativeAgent.config";
-const API_KEY_SECRET = "nativeAgent.apiKey";
-const SEARCH_API_KEY_SECRET = "nativeAgent.searchApiKey";
 const MAX_UI_TOOL_RESULT = 12000;
 const MAX_IMAGES_PER_MESSAGE = 4;
 const MAX_IMAGE_DATA_URL_LENGTH = 8 * 1024 * 1024;
 const IMAGE_DATA_URL_PATTERN = /^data:image\/[a-z0-9.+-]+;base64,/i;
-const CHAT_VIEW_TYPE = "nativeAgent.chat";
+const HISTORY_VIEW_TYPE = "nativeAgent.history";
 const SETTINGS_VIEW_TYPE = "nativeAgent.settings";
-type ViewKind = "chat" | "settings";
+const SESSION_VIEW_TYPE = "nativeAgent.session";
+const DISABLE_AI_FEATURES_SETTING = "chat.disableAIFeatures";
+const TITLE_TIMEOUT_MS = 15000;
+const TITLE_SYSTEM_PROMPT =
+  "你是会话标题生成器。请根据用户的第一条消息生成一个简洁的会话标题，只输出标题本身，不要引号、句号或解释，不超过 20 个汉字或 10 个英文单词，使用与用户消息相同的语言。";
+type ViewKind = "history" | "settings";
+type WebviewKind = "session" | ViewKind;
 
 function normalizeImages(raw: unknown): ImageAttachment[] {
   if (!Array.isArray(raw)) {
@@ -58,16 +68,6 @@ function normalizeImages(raw: unknown): ImageAttachment[] {
   }
   return images;
 }
-
-const DEFAULT_CONFIG: AgentConfig = {
-  provider: "mock",
-  baseUrl: "https://api.openai.com/v1",
-  model: "gpt-4o-mini",
-  searchProvider: "deepseek",
-  disableCopilotChat: true,
-};
-
-const DISABLE_AI_FEATURES_SETTING = "chat.disableAIFeatures";
 
 /** 导出 HTML 时使用的主题变量，补全 Webview 中由 VS Code 注入的 --vscode-* 变量 */
 const EXPORT_THEME_CSS = `
@@ -184,28 +184,6 @@ async function inlineKatexFonts(css: string, fontsDir: string): Promise<string> 
   return cleaned.replace(pattern, (full, relative: string) => cache.get(relative) ?? full);
 }
 
-async function loadConfig(
-  context: vscode.ExtensionContext,
-): Promise<{ config: AgentConfig; apiKey?: string; searchApiKey?: string }> {
-  const stored = context.globalState.get<Partial<AgentConfig>>(CONFIG_KEY);
-  const config: AgentConfig = {
-    provider: stored?.provider === "openai" ? "openai" : "mock",
-    baseUrl:
-      typeof stored?.baseUrl === "string" && stored.baseUrl.trim()
-        ? stored.baseUrl.trim()
-        : DEFAULT_CONFIG.baseUrl,
-    model:
-      typeof stored?.model === "string" && stored.model.trim()
-        ? stored.model.trim()
-        : DEFAULT_CONFIG.model,
-    searchProvider: stored?.searchProvider === "off" ? "off" : "deepseek",
-    disableCopilotChat: stored?.disableCopilotChat !== false,
-  };
-  const apiKey = await context.secrets.get(API_KEY_SECRET);
-  const searchApiKey = await context.secrets.get(SEARCH_API_KEY_SECRET);
-  return { config, apiKey, searchApiKey };
-}
-
 function toPublicConfig(
   config: AgentConfig,
   apiKey: string | undefined,
@@ -218,25 +196,77 @@ function modelDisplayName(config: AgentConfig): string {
   return config.provider === "mock" ? "Mock 模型" : config.model || "(未设置模型)";
 }
 
+interface BuildingToolCall {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+  status?: "done" | "error";
+  result?: string;
+  startedAt?: number;
+  endedAt?: number;
+}
+
+interface BuildingStep {
+  index: number;
+  startedAt: number;
+  reasoning: string;
+  content: string;
+  toolCalls: BuildingToolCall[];
+  usage?: TokenUsage;
+}
+
+function maxTurnNumber(events: Array<{ turnId: string }>): number {
+  let max = 0;
+  for (const event of events) {
+    const match = /^t(\d+)$/.exec(event.turnId);
+    if (match) {
+      max = Math.max(max, Number(match[1]));
+    }
+  }
+  return max;
+}
+
+interface SessionRuntime {
+  sessionId: string;
+  session: AgentSession;
+  turnCounter: number;
+  busy: boolean;
+  runSeq: number;
+  abortController?: AbortController;
+  activeRunPromise?: Promise<void>;
+  pendingApprovals: Map<string, (approved: boolean) => void>;
+  panel?: vscode.WebviewPanel;
+  panelDisposables: vscode.Disposable[];
+}
+
 class NativeAgentController {
   private readonly views = new Map<ViewKind, vscode.WebviewView>();
   private readonly systemPrompt = buildDefaultSystemPrompt({
     environment: describeRuntimeEnvironment(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath),
   });
-  private readonly session = new AgentSession({
-    tools: defaultTools,
-    systemPrompt: this.systemPrompt,
-  });
-  private readonly pendingApprovals = new Map<string, (approved: boolean) => void>();
-  private abortController?: AbortController;
-  private busy = false;
-  private runSeq = 0;
+  private readonly configStore: ConfigStore;
+  private readonly sessionStore: SessionStore;
+  private readonly runtimes = new Map<string, SessionRuntime>();
+  private readonly openingSessions = new Set<string>();
+  private activeSessionId: string | null = null;
+  private balance: ProviderBalance | null = null;
   private balanceSeq = 0;
+  private initPromise?: Promise<void>;
 
   constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly output: vscode.OutputChannel,
-  ) {}
+  ) {
+    const log = (line: string): void => {
+      this.output.appendLine(line);
+    };
+    this.configStore = new ConfigStore(context, log);
+    this.sessionStore = new SessionStore(
+      context.globalStorageUri.fsPath,
+      vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+      log,
+    );
+  }
 
   resolveView(kind: ViewKind, webviewView: vscode.WebviewView): void {
     this.views.set(kind, webviewView);
@@ -246,44 +276,32 @@ class NativeAgentController {
     };
     webviewView.webview.html = this.getHtml(webviewView.webview, kind);
     webviewView.webview.onDidReceiveMessage((message: WebviewToExtensionMessage) => {
-      void this.onMessage(kind, message);
+      void this.onViewMessage(kind, message).catch((error) => {
+        this.output.appendLine(
+          `[view:${kind}] 处理消息失败：${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
     });
     webviewView.onDidDispose(() => {
       if (this.views.get(kind) === webviewView) {
         this.views.delete(kind);
       }
-      if (kind === "chat") {
-        this.abortController?.abort();
-        this.rejectAllApprovals();
-      }
     });
   }
 
-  resetFromCommand(): void {
-    this.resetSession();
-  }
-
-  async applyCopilotChatSettingOnStartup(): Promise<void> {
-    const { config } = await loadConfig(this.context);
-    await this.applyCopilotChatSetting(config.disableCopilotChat);
-  }
-
-  private async applyCopilotChatSetting(disabled: boolean): Promise<void> {
-    const configuration = vscode.workspace.getConfiguration();
-    if (configuration.inspect<boolean>(DISABLE_AI_FEATURES_SETTING)?.globalValue === disabled) {
+  async restoreCopilotChatOnStartup(): Promise<void> {
+    const legacyDisabled = await this.configStore.consumeLegacyCopilotChatPreference();
+    if (!legacyDisabled) {
       return;
     }
-    try {
+    const configuration = vscode.workspace.getConfiguration();
+    if (configuration.inspect<boolean>(DISABLE_AI_FEATURES_SETTING)?.globalValue === true) {
       await configuration.update(
         DISABLE_AI_FEATURES_SETTING,
-        disabled,
+        false,
         vscode.ConfigurationTarget.Global,
       );
-      this.output.appendLine(`[config] ${DISABLE_AI_FEATURES_SETTING}=${disabled}`);
-    } catch (error) {
-      this.output.appendLine(
-        `[config] 更新 ${DISABLE_AI_FEATURES_SETTING} 失败：${error instanceof Error ? error.message : String(error)}`,
-      );
+      this.output.appendLine(`[config] ${DISABLE_AI_FEATURES_SETTING}=false（已恢复 Copilot Chat）`);
     }
   }
 
@@ -291,44 +309,308 @@ class NativeAgentController {
     this.views.get(kind)?.webview.postMessage(message);
   }
 
-  private async onMessage(kind: ViewKind, message: WebviewToExtensionMessage): Promise<void> {
+  private postToHistory(message: ExtensionToWebviewMessage): void {
+    this.post("history", message);
+  }
+
+  private postToRuntime(runtime: SessionRuntime, message: ExtensionToWebviewMessage): void {
+    runtime.panel?.webview.postMessage(message);
+  }
+
+  private notifyHistory(level: "info" | "error", message: string): void {
+    this.postToHistory({ type: "notice", level, message });
+  }
+
+  private async ensureInitialized(): Promise<void> {
+    if (!this.initPromise) {
+      this.initPromise = this.initStorage().catch((error) => {
+        this.output.appendLine(
+          `[storage] 初始化存储失败：${error instanceof Error ? error.message : String(error)}`,
+        );
+        this.initPromise = undefined;
+      });
+    }
+    await this.initPromise;
+  }
+
+  private async initStorage(): Promise<void> {
+    await this.sessionStore.init();
+    this.broadcastSessionList();
+  }
+
+  private syncPanelTitles(): void {
+    const summaries = new Map(this.sessionStore.listSessions().map((session) => [session.id, session]));
+    for (const runtime of this.runtimes.values()) {
+      if (!runtime.panel) {
+        continue;
+      }
+      runtime.panel.title = summaries.get(runtime.sessionId)?.title ?? "新会话";
+    }
+  }
+
+  private broadcastSessionList(): void {
+    this.syncPanelTitles();
+    const open = [...this.runtimes.values()].filter((runtime) => runtime.panel);
+    const active = open.find((runtime) => runtime.panel?.active);
+    this.activeSessionId = active?.sessionId ?? open[0]?.sessionId ?? null;
+    this.postToHistory({
+      type: "session_list",
+      activeId: this.activeSessionId,
+      openIds: open.map((runtime) => runtime.sessionId),
+      sessions: this.sessionStore.listSessions(),
+    });
+  }
+
+  private async onViewMessage(
+    kind: ViewKind,
+    message: WebviewToExtensionMessage,
+  ): Promise<void> {
+    if (message.type === "init") {
+      await this.ensureInitialized();
+      const { config, apiKey, searchApiKey } = await this.configStore.load();
+      this.post(kind, {
+        type: "init",
+        config: toPublicConfig(config, apiKey, searchApiKey),
+        busy: false,
+        systemPrompt: this.systemPrompt,
+      });
+      if (kind === "history") {
+        this.broadcastSessionList();
+      }
+      return;
+    }
+    if (kind === "history") {
+      switch (message.type) {
+        case "open_session": {
+          await this.openSession(message.id);
+          break;
+        }
+        case "new_session": {
+          await this.createNewSession();
+          break;
+        }
+        case "delete_session": {
+          await this.deleteSession(message.id);
+          break;
+        }
+        case "rename_session": {
+          await this.renameSession(message.id, message.title);
+          break;
+        }
+        default:
+          break;
+      }
+      return;
+    }
+    if (kind === "settings" && message.type === "save_config") {
+      await this.saveConfig(message.config);
+    }
+  }
+
+  async createNewSession(): Promise<void> {
+    try {
+      await this.ensureInitialized();
+      const sessionId = this.sessionStore.createSessionId();
+      await this.openSession(sessionId);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.output.appendLine(`[sessions] 新建会话失败：${message}`);
+      this.notifyHistory("error", `新建会话失败：${message}`);
+    }
+  }
+
+  private buildRuntime(sessionId: string, loaded: LoadedSession | null): SessionRuntime {
+    const session = new AgentSession({ tools: defaultTools, systemPrompt: this.systemPrompt });
+    let turnCounter = 0;
+    if (loaded) {
+      session.hydrate(loaded.history);
+      turnCounter = maxTurnNumber(loaded.events);
+    } else {
+      session.reset();
+    }
+    return {
+      sessionId,
+      session,
+      turnCounter,
+      busy: false,
+      runSeq: 0,
+      pendingApprovals: new Map(),
+      panelDisposables: [],
+    };
+  }
+
+  private async openSession(sessionId: string): Promise<void> {
+    await this.ensureInitialized();
+    if (!isSafeFileId(sessionId)) {
+      this.notifyHistory("error", "非法的会话标识");
+      return;
+    }
+    const existing = this.runtimes.get(sessionId);
+    if (existing?.panel) {
+      this.activeSessionId = sessionId;
+      existing.panel.reveal(existing.panel.viewColumn, false);
+      this.broadcastSessionList();
+      return;
+    }
+    if (this.openingSessions.has(sessionId)) {
+      return;
+    }
+    this.openingSessions.add(sessionId);
+    try {
+      let runtime = this.runtimes.get(sessionId);
+      if (runtime) {
+        if (runtime.activeRunPromise) {
+          await runtime.activeRunPromise.catch(() => undefined);
+        }
+        if (this.runtimes.get(sessionId) === runtime && !runtime.panel) {
+          this.runtimes.delete(sessionId);
+          runtime = undefined;
+        } else {
+          runtime = this.runtimes.get(sessionId);
+        }
+        if (runtime?.panel) {
+          runtime.panel.reveal(runtime.panel.viewColumn, false);
+          this.broadcastSessionList();
+          return;
+        }
+      }
+      const loaded = await this.sessionStore.loadSession(sessionId);
+      const created = this.buildRuntime(sessionId, loaded);
+      this.runtimes.set(sessionId, created);
+      const panel = vscode.window.createWebviewPanel(
+        SESSION_VIEW_TYPE,
+        "新会话",
+        { viewColumn: vscode.ViewColumn.Active, preserveFocus: false },
+        {
+          enableScripts: true,
+          localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, "dist")],
+          retainContextWhenHidden: true,
+        },
+      );
+      this.attachPanel(created, panel);
+      this.activeSessionId = sessionId;
+      this.broadcastSessionList();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.output.appendLine(`[sessions] 打开会话失败：${message}`);
+      this.notifyHistory("error", `打开会话失败：${message}`);
+    } finally {
+      this.openingSessions.delete(sessionId);
+    }
+  }
+
+  async reviveSessionPanel(panel: vscode.WebviewPanel, sessionId: string): Promise<void> {
+    try {
+      await this.ensureInitialized();
+      if (!isSafeFileId(sessionId)) {
+        panel.dispose();
+        return;
+      }
+      const existing = this.runtimes.get(sessionId);
+      if (existing?.panel && existing.panel !== panel) {
+        panel.dispose();
+        return;
+      }
+      if (existing) {
+        this.attachPanel(existing, panel);
+      } else {
+        const loaded = await this.sessionStore.loadSession(sessionId);
+        const runtime = this.buildRuntime(sessionId, loaded);
+        this.runtimes.set(sessionId, runtime);
+        this.attachPanel(runtime, panel);
+      }
+      this.broadcastSessionList();
+    } catch (error) {
+      this.output.appendLine(
+        `[sessions] 恢复会话标签失败：${error instanceof Error ? error.message : String(error)}`,
+      );
+      panel.dispose();
+    }
+  }
+
+  private attachPanel(runtime: SessionRuntime, panel: vscode.WebviewPanel): void {
+    runtime.panel = panel;
+    panel.webview.options = {
+      enableScripts: true,
+      localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, "dist")],
+    };
+    panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, "assets", "agent.svg");
+    panel.webview.html = this.getHtml(panel.webview, "session", runtime.sessionId);
+    runtime.panelDisposables = [
+      panel.webview.onDidReceiveMessage((message: WebviewToExtensionMessage) => {
+        void this.onSessionMessage(runtime, message).catch((error) => {
+          this.output.appendLine(
+            `[session:${runtime.sessionId}] 处理消息失败：${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
+      }),
+      panel.onDidDispose(() => {
+        this.handlePanelDispose(runtime, panel);
+      }),
+      panel.onDidChangeViewState((event) => {
+        if (event.webviewPanel.active) {
+          this.activeSessionId = runtime.sessionId;
+          this.broadcastSessionList();
+        }
+      }),
+    ];
+  }
+
+  private handlePanelDispose(runtime: SessionRuntime, panel: vscode.WebviewPanel): void {
+    if (runtime.panel !== panel) {
+      return;
+    }
+    runtime.panel = undefined;
+    for (const disposable of runtime.panelDisposables.splice(0)) {
+      disposable.dispose();
+    }
+    runtime.abortController?.abort();
+    this.rejectAllApprovals(runtime);
+    if (!runtime.busy && this.runtimes.get(runtime.sessionId) === runtime) {
+      this.runtimes.delete(runtime.sessionId);
+    }
+    this.broadcastSessionList();
+  }
+
+  private async onSessionMessage(
+    runtime: SessionRuntime,
+    message: WebviewToExtensionMessage,
+  ): Promise<void> {
     switch (message.type) {
       case "init": {
-        const { config, apiKey, searchApiKey } = await loadConfig(this.context);
-        this.post(kind, {
+        await this.ensureInitialized();
+        const { config, apiKey, searchApiKey } = await this.configStore.load();
+        this.postToRuntime(runtime, {
           type: "init",
           config: toPublicConfig(config, apiKey, searchApiKey),
-          busy: this.busy,
+          busy: runtime.busy,
           systemPrompt: this.systemPrompt,
         });
-        if (kind === "chat") {
-          void this.refreshBalance(config, apiKey);
-        }
+        const loaded = await this.sessionStore.loadSession(runtime.sessionId);
+        this.postToRuntime(runtime, {
+          type: "session_loaded",
+          sessionId: runtime.sessionId,
+          events: loaded?.events ?? [],
+        });
+        this.postToRuntime(runtime, { type: "balance", balance: this.balance });
+        void this.refreshBalance(config, apiKey);
         break;
       }
       case "send_prompt": {
-        await this.runPrompt(message.text, normalizeImages(message.images));
+        await this.runPrompt(runtime, message.text, normalizeImages(message.images));
         break;
       }
       case "approval_response": {
-        this.resolveApproval(message.requestId, Boolean(message.approved));
+        this.resolveApproval(runtime, message.requestId, Boolean(message.approved));
         break;
       }
       case "abort": {
-        this.abortController?.abort();
-        this.rejectAllApprovals();
-        break;
-      }
-      case "new_session": {
-        this.resetSession();
-        break;
-      }
-      case "save_config": {
-        await this.saveConfig(message.config);
+        runtime.abortController?.abort();
+        this.rejectAllApprovals(runtime);
         break;
       }
       case "export_html": {
-        await this.exportHtml(String(message.bodyHtml ?? ""));
+        await this.exportHtml(runtime, String(message.bodyHtml ?? ""));
         break;
       }
       case "open_url": {
@@ -338,7 +620,52 @@ class NativeAgentController {
         }
         break;
       }
+      default:
+        break;
     }
+  }
+
+  private async deleteSession(sessionId: string): Promise<void> {
+    await this.ensureInitialized();
+    const runtime = this.runtimes.get(sessionId);
+    if (runtime?.busy) {
+      this.notifyHistory("error", "该会话正在运行，请先停止或等待完成后再删除");
+      this.broadcastSessionList();
+      return;
+    }
+    try {
+      await this.sessionStore.deleteSession(sessionId);
+      if (runtime) {
+        if (runtime.activeRunPromise) {
+          await runtime.activeRunPromise.catch(() => undefined);
+        }
+        const panel = runtime.panel;
+        runtime.panel = undefined;
+        this.runtimes.delete(sessionId);
+        for (const disposable of runtime.panelDisposables.splice(0)) {
+          disposable.dispose();
+        }
+        panel?.dispose();
+      }
+      this.broadcastSessionList();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.output.appendLine(`[sessions] 删除会话失败：${message}`);
+      this.notifyHistory("error", `删除会话失败：${message}`);
+      this.broadcastSessionList();
+    }
+  }
+
+  private async renameSession(sessionId: string, title: string): Promise<void> {
+    await this.ensureInitialized();
+    try {
+      await this.sessionStore.renameSession(sessionId, title);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.output.appendLine(`[sessions] 重命名会话失败：${message}`);
+      this.notifyHistory("error", `重命名会话失败：${message}`);
+    }
+    this.broadcastSessionList();
   }
 
   private async refreshBalance(config: AgentConfig, apiKey: string | undefined): Promise<void> {
@@ -354,11 +681,18 @@ class NativeAgentController {
     if (seq !== this.balanceSeq) {
       return;
     }
-    this.post("chat", { type: "balance", balance });
+    this.balance = balance;
+    for (const runtime of this.runtimes.values()) {
+      this.postToRuntime(runtime, { type: "balance", balance });
+    }
   }
 
-  private async runPrompt(text: string, images: ImageAttachment[] = []): Promise<void> {
-    if (this.busy) {
+  private async runPrompt(
+    runtime: SessionRuntime,
+    text: string,
+    images: ImageAttachment[] = [],
+  ): Promise<void> {
+    if (runtime.busy) {
       return;
     }
     const input = String(text ?? "").trim();
@@ -366,35 +700,224 @@ class NativeAgentController {
       return;
     }
 
-    this.busy = true;
-    const runId = ++this.runSeq;
-    this.abortController = new AbortController();
+    runtime.busy = true;
+    const runId = ++runtime.runSeq;
+    const abortController = new AbortController();
+    runtime.abortController = abortController;
     const startedAt = Date.now();
+    const run = this.executePrompt(runtime, runId, input, images, startedAt, abortController);
+    runtime.activeRunPromise = run;
+    try {
+      await run;
+    } finally {
+      if (runtime.activeRunPromise === run) {
+        runtime.activeRunPromise = undefined;
+      }
+    }
+  }
+
+  private async executePrompt(
+    runtime: SessionRuntime,
+    runId: number,
+    input: string,
+    images: ImageAttachment[],
+    startedAt: number,
+    abortController: AbortController,
+  ): Promise<void> {
+    const sessionId = runtime.sessionId;
     let modelLabel = "";
     let activeConfig: AgentConfig | undefined;
     let activeApiKey: string | undefined;
+    let persistenceWarned = false;
+    let turnId = "";
+    let ended = false;
+    let currentStep: BuildingStep | undefined;
+    const persistTasks: Promise<void>[] = [];
 
-    const onEvent = (event: AgentEvent): void => {
-      if (runId !== this.runSeq) {
+    const reportPersistError = (error: unknown): void => {
+      const message = error instanceof Error ? error.message : String(error);
+      this.output.appendLine(`[storage] 写入会话失败：${message}`);
+      if (!persistenceWarned) {
+        persistenceWarned = true;
+        this.postToRuntime(runtime, {
+          type: "notice",
+          level: "error",
+          message: `持久化写入失败：${message}。本次对话仍可继续，但重启后可能丢失记录。`,
+        });
+      }
+    };
+
+    const enqueuePersist = (task: () => Promise<void>): void => {
+      persistTasks.push(task().catch(reportPersistError));
+    };
+
+    const ensureStep = (now: number): BuildingStep => {
+      if (!currentStep) {
+        currentStep = { index: 0, startedAt: now, reasoning: "", content: "", toolCalls: [] };
+      }
+      return currentStep;
+    };
+
+    const closeStep = (endedAt: number, interrupted: boolean): void => {
+      if (!currentStep) {
         return;
       }
-      let outputEvent = event;
-      if (
-        (event.type === "done" || event.type === "aborted" || event.type === "error") &&
-        event.meta === undefined
-      ) {
-        const finishedAt = Date.now();
-        outputEvent = {
-          ...event,
-          meta: {
-            model: modelLabel || "未知模型",
-            elapsedMs: finishedAt - startedAt,
-            timestamp: finishedAt,
-          },
-        };
+      const step = currentStep;
+      currentStep = undefined;
+      if (!step.reasoning && !step.content && step.toolCalls.length === 0) {
+        return;
       }
+      const toolCalls: SessionToolCallRecord[] = step.toolCalls.map((tool) => ({
+        id: tool.id,
+        name: tool.name,
+        arguments: tool.arguments,
+        status: tool.status ?? "error",
+        result:
+          tool.result ??
+          JSON.stringify({ error: interrupted ? "已中止" : "工具未返回结果" }),
+        ...(tool.startedAt !== undefined ? { startedAt: tool.startedAt } : {}),
+        endedAt: tool.endedAt ?? endedAt,
+      }));
+      const record: SessionStepRecord = {
+        type: "step",
+        turnId,
+        index: step.index,
+        startedAt: step.startedAt,
+        endedAt,
+        ...(step.reasoning ? { reasoning: step.reasoning } : {}),
+        ...(step.content ? { content: step.content } : {}),
+        ...(toolCalls.length > 0 ? { toolCalls } : {}),
+        ...(step.usage ? { usage: step.usage } : {}),
+        ...(interrupted ? { interrupted: true } : {}),
+      };
+      enqueuePersist(() => this.sessionStore.appendStep(sessionId, record));
+    };
+
+    const persistTurnEnd = (
+      ts: number,
+      finishReason: "completed" | "max_steps" | "aborted" | "error",
+      error: string | undefined,
+      meta: TurnMeta | undefined,
+    ): void => {
+      if (!turnId || ended) {
+        return;
+      }
+      ended = true;
+      const record: SessionTurnEndRecord = {
+        type: "turn_end",
+        turnId,
+        ts,
+        finishReason,
+        ...(error ? { error } : {}),
+        ...(meta ? { meta } : {}),
+      };
+      enqueuePersist(() => this.sessionStore.appendTurnEnd(sessionId, record));
+    };
+
+    const onEvent = (event: AgentEvent): void => {
+      if (runId !== runtime.runSeq) {
+        return;
+      }
+      const now = Date.now();
+      let outputEvent: AgentEvent = event;
+      let persistedMeta: TurnMeta | undefined;
+      if (event.type === "done" || event.type === "aborted" || event.type === "error") {
+        persistedMeta = event.meta ?? {
+          model: modelLabel || "未知模型",
+          elapsedMs: now - startedAt,
+          timestamp: now,
+        };
+        outputEvent = { ...event, meta: persistedMeta };
+      }
+
+      switch (event.type) {
+        case "assistant_start": {
+          closeStep(now, false);
+          currentStep = {
+            index: event.step,
+            startedAt: now,
+            reasoning: "",
+            content: "",
+            toolCalls: [],
+          };
+          break;
+        }
+        case "reasoning_delta": {
+          ensureStep(now).reasoning += event.delta;
+          break;
+        }
+        case "text_delta": {
+          ensureStep(now).content += event.delta;
+          break;
+        }
+        case "step_usage": {
+          ensureStep(now).usage = event.usage;
+          break;
+        }
+        case "tool_start": {
+          const step = ensureStep(now);
+          const existing = step.toolCalls.find((tool) => tool.id === event.call.id);
+          if (existing) {
+            existing.name = event.call.name;
+            existing.arguments = event.call.arguments;
+            existing.startedAt = now;
+          } else {
+            step.toolCalls.push({
+              id: event.call.id,
+              name: event.call.name,
+              arguments: event.call.arguments,
+              startedAt: now,
+            });
+          }
+          break;
+        }
+        case "tool_result": {
+          const step = ensureStep(now);
+          const status: "done" | "error" = event.ok ? "done" : "error";
+          const existing = step.toolCalls.find((tool) => tool.id === event.callId);
+          if (existing) {
+            existing.status = status;
+            existing.result = event.content;
+            if (event.arguments) {
+              existing.arguments = event.arguments;
+            }
+            existing.endedAt = now;
+          } else {
+            step.toolCalls.push({
+              id: event.callId,
+              name: event.name,
+              arguments: event.arguments ?? {},
+              status,
+              result: event.content,
+              endedAt: now,
+            });
+          }
+          break;
+        }
+        case "done": {
+          closeStep(now, false);
+          persistTurnEnd(persistedMeta?.timestamp ?? now, event.finishReason, undefined, persistedMeta);
+          break;
+        }
+        case "aborted": {
+          closeStep(now, true);
+          persistTurnEnd(persistedMeta?.timestamp ?? now, "aborted", undefined, persistedMeta);
+          break;
+        }
+        case "error": {
+          closeStep(now, true);
+          persistTurnEnd(
+            persistedMeta?.timestamp ?? now,
+            "error",
+            event.message,
+            persistedMeta,
+          );
+          break;
+        }
+      }
+
       if (outputEvent.type === "tool_result" && outputEvent.content.length > MAX_UI_TOOL_RESULT) {
-        this.post("chat", {
+        this.postToRuntime(runtime, {
           type: "agent_event",
           event: {
             ...outputEvent,
@@ -403,21 +926,45 @@ class NativeAgentController {
         });
         return;
       }
-      this.post("chat", { type: "agent_event", event: outputEvent });
+      this.postToRuntime(runtime, { type: "agent_event", event: outputEvent });
     };
 
     try {
-      const { config, apiKey, searchApiKey } = await loadConfig(this.context);
+      await this.ensureInitialized();
+      const { config, apiKey, searchApiKey } = await this.configStore.load();
       activeConfig = config;
       activeApiKey = apiKey;
       modelLabel = modelDisplayName(config);
-      this.session.setTools(config.searchProvider === "off" ? coreTools : defaultTools);
+      runtime.turnCounter += 1;
+      turnId = `t${runtime.turnCounter}`;
+      let shouldGenerateTitle = false;
+      let fallbackTitle = "";
+      try {
+        const result = await this.sessionStore.appendUser(sessionId, {
+          turnId,
+          ts: startedAt,
+          content: input,
+          images,
+        });
+        shouldGenerateTitle = result.created;
+        fallbackTitle = result.fallbackTitle;
+      } catch (error) {
+        reportPersistError(error);
+      }
+      this.broadcastSessionList();
+      if (shouldGenerateTitle) {
+        void this.generateSessionTitle(sessionId, fallbackTitle, input, config, apiKey);
+      }
+
+      runtime.session.setTools(
+        config.searchProvider === "off" ? coreTools : defaultTools,
+      );
       const searchProvider = createSearchProvider(
         config.searchProvider,
         searchApiKey?.trim() || apiKey,
       );
       const host = new VsCodeAgentHost(
-        (request) => this.requestApproval(request),
+        (request) => this.requestApproval(runtime, request),
         this.output,
         searchProvider,
       );
@@ -428,120 +975,172 @@ class NativeAgentController {
         debugPrompt ? (line) => this.output.appendLine(line) : undefined,
       );
       this.output.appendLine(
-        `[run ${runId}] provider=${config.provider} model=${config.model} search=${config.searchProvider} images=${images.length} prompt=${JSON.stringify(input.slice(0, 120))}`,
+        `[run ${runId}] session=${sessionId} provider=${config.provider} model=${config.model} search=${config.searchProvider} images=${images.length} prompt=${JSON.stringify(input.slice(0, 120))}`,
       );
-      await this.session.send(
+      await runtime.session.send(
         input,
         {
           host,
           model,
-          signal: this.abortController.signal,
+          signal: abortController.signal,
           onEvent,
         },
         images,
       );
     } catch (error) {
-      if (runId === this.runSeq) {
+      if (runId === runtime.runSeq) {
         const finishedAt = Date.now();
-        this.post("chat", {
+        const message = error instanceof Error ? error.message : String(error);
+        const meta: TurnMeta = {
+          model: modelLabel || "未知模型",
+          elapsedMs: finishedAt - startedAt,
+          timestamp: finishedAt,
+        };
+        this.output.appendLine(`[run ${runId}] 运行失败：${message}`);
+        this.postToRuntime(runtime, {
           type: "agent_event",
-          event: {
-            type: "error",
-            message: error instanceof Error ? error.message : String(error),
-            meta: {
-              model: modelLabel || "未知模型",
-              elapsedMs: finishedAt - startedAt,
-              timestamp: finishedAt,
-            },
-          },
+          event: { type: "error", message, meta },
         });
+        if (turnId && !ended) {
+          closeStep(finishedAt, true);
+          persistTurnEnd(finishedAt, "error", message, meta);
+        }
       }
     } finally {
-      if (runId === this.runSeq) {
-        this.busy = false;
-        this.abortController = undefined;
+      await Promise.allSettled(persistTasks);
+      if (runId === runtime.runSeq) {
+        runtime.busy = false;
+        runtime.abortController = undefined;
         if (activeConfig) {
           void this.refreshBalance(activeConfig, activeApiKey);
         }
+        if (!runtime.panel && this.runtimes.get(sessionId) === runtime) {
+          this.runtimes.delete(sessionId);
+        }
+        this.broadcastSessionList();
       }
     }
   }
 
-  private resetSession(): void {
-    this.runSeq++;
-    this.abortController?.abort();
-    this.abortController = undefined;
-    this.rejectAllApprovals();
-    this.busy = false;
-    this.session.reset();
-    this.post("chat", { type: "session_reset" });
-  }
-
-  private requestApproval(request: ApprovalRequest): Promise<boolean> {
-    if (!this.views.has("chat")) {
+  private requestApproval(runtime: SessionRuntime, request: ApprovalRequest): Promise<boolean> {
+    if (!runtime.panel) {
       return Promise.resolve(false);
     }
     this.output.appendLine(
-      `[approval] id=${request.id} tool=${request.toolName} summary=${request.summary}`,
+      `[approval] id=${request.id} session=${runtime.sessionId} tool=${request.toolName} summary=${request.summary}`,
     );
     return new Promise<boolean>((resolve) => {
-      this.pendingApprovals.set(request.id, resolve);
-      this.post("chat", { type: "approval_request", request });
+      runtime.pendingApprovals.set(request.id, resolve);
+      this.postToRuntime(runtime, { type: "approval_request", request });
     });
   }
 
-  private resolveApproval(requestId: string, approved: boolean): void {
-    const resolve = this.pendingApprovals.get(requestId);
+  private resolveApproval(
+    runtime: SessionRuntime,
+    requestId: string,
+    approved: boolean,
+  ): void {
+    const resolve = runtime.pendingApprovals.get(requestId);
     if (!resolve) {
       return;
     }
-    this.pendingApprovals.delete(requestId);
+    runtime.pendingApprovals.delete(requestId);
     resolve(approved);
-    this.post("chat", { type: "approval_resolved", requestId, approved });
+    this.postToRuntime(runtime, { type: "approval_resolved", requestId, approved });
   }
 
-  private rejectAllApprovals(): void {
-    if (this.pendingApprovals.size === 0) {
+  private rejectAllApprovals(runtime: SessionRuntime): void {
+    if (runtime.pendingApprovals.size === 0) {
       return;
     }
-    const pending = [...this.pendingApprovals.entries()];
-    this.pendingApprovals.clear();
+    const pending = [...runtime.pendingApprovals.entries()];
+    runtime.pendingApprovals.clear();
     for (const [requestId, resolve] of pending) {
       resolve(false);
-      this.post("chat", { type: "approval_resolved", requestId, approved: false });
+      this.postToRuntime(runtime, { type: "approval_resolved", requestId, approved: false });
+    }
+  }
+
+  private async generateSessionTitle(
+    sessionId: string,
+    fallbackTitle: string,
+    input: string,
+    config: AgentConfig,
+    apiKey: string | undefined,
+  ): Promise<void> {
+    const promptInput = input.trim();
+    if (config.provider === "mock" || !promptInput) {
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TITLE_TIMEOUT_MS);
+    try {
+      const model = createModelClient({ ...config, searchProvider: "off" }, apiKey);
+      const response = await model.complete(
+        [
+          { role: "system", content: TITLE_SYSTEM_PROMPT },
+          { role: "user", content: promptInput.slice(0, 2000) },
+        ],
+        [],
+        { signal: controller.signal },
+      );
+      if (!response.text.trim()) {
+        this.output.appendLine(`[title] session=${sessionId} 模型未返回标题内容，保留默认标题`);
+        return;
+      }
+      const applied = await this.sessionStore.applyGeneratedTitle(
+        sessionId,
+        fallbackTitle,
+        response.text,
+      );
+      if (applied) {
+        this.output.appendLine(`[title] session=${sessionId} 已用当前模型生成标题：${applied}`);
+        this.broadcastSessionList();
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.output.appendLine(
+        `[title] session=${sessionId} 生成会话标题失败，保留默认标题：${message}`,
+      );
+    } finally {
+      clearTimeout(timer);
     }
   }
 
   private async saveConfig(input: SaveConfigInput): Promise<void> {
-    const provider = input.provider === "openai" ? "openai" : "mock";
-    const searchProvider: SearchProviderId =
-      input.searchProvider === "off" ? "off" : "deepseek";
-    const config: AgentConfig = {
-      provider,
-      baseUrl: String(input.baseUrl ?? "").trim() || DEFAULT_CONFIG.baseUrl,
-      model: String(input.model ?? "").trim() || DEFAULT_CONFIG.model,
-      searchProvider,
-      disableCopilotChat: input.disableCopilotChat !== false,
-    };
-    await this.context.globalState.update(CONFIG_KEY, config);
-    await this.applyCopilotChatSetting(config.disableCopilotChat);
-    if (typeof input.apiKey === "string" && input.apiKey.trim()) {
-      await this.context.secrets.store(API_KEY_SECRET, input.apiKey.trim());
+    try {
+      const { config, apiKey, searchApiKey } = await this.configStore.save(input);
+      const publicConfig = toPublicConfig(config, apiKey, searchApiKey);
+      this.post("settings", { type: "config_saved", config: publicConfig });
+      for (const runtime of this.runtimes.values()) {
+        this.postToRuntime(runtime, { type: "config_saved", config: publicConfig });
+      }
+      void this.refreshBalance(config, apiKey);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.output.appendLine(`[config] 保存设置失败：${message}`);
+      this.post("settings", {
+        type: "notice",
+        level: "error",
+        message: `保存设置失败：${message}`,
+      });
+      for (const runtime of this.runtimes.values()) {
+        this.postToRuntime(runtime, {
+          type: "notice",
+          level: "error",
+          message: `保存设置失败：${message}`,
+        });
+      }
     }
-    if (typeof input.searchApiKey === "string" && input.searchApiKey.trim()) {
-      await this.context.secrets.store(SEARCH_API_KEY_SECRET, input.searchApiKey.trim());
-    }
-    const apiKey = await this.context.secrets.get(API_KEY_SECRET);
-    const searchApiKey = await this.context.secrets.get(SEARCH_API_KEY_SECRET);
-    const publicConfig = toPublicConfig(config, apiKey, searchApiKey);
-    this.post("settings", { type: "config_saved", config: publicConfig });
-    this.post("chat", { type: "config_saved", config: publicConfig });
-    void this.refreshBalance(config, apiKey);
   }
 
-  private async exportHtml(bodyHtml: string): Promise<void> {
+  private async exportHtml(runtime: SessionRuntime, bodyHtml: string): Promise<void> {
     if (!bodyHtml.trim()) {
-      this.post("chat", { type: "notice", level: "error", message: "当前没有可导出的对话内容" });
+      this.postToRuntime(runtime, {
+        type: "notice",
+        level: "error",
+        message: "当前没有可导出的对话内容",
+      });
       return;
     }
     try {
@@ -590,13 +1189,13 @@ ${bodyHtml}
 </body>
 </html>`;
       await vscode.workspace.fs.writeFile(target, Buffer.from(html, "utf8"));
-      this.post("chat", {
+      this.postToRuntime(runtime, {
         type: "notice",
         level: "info",
         message: `对话已导出：${target.fsPath}`,
       });
     } catch (error) {
-      this.post("chat", {
+      this.postToRuntime(runtime, {
         type: "notice",
         level: "error",
         message: `导出失败：${error instanceof Error ? error.message : String(error)}`,
@@ -604,7 +1203,7 @@ ${bodyHtml}
     }
   }
 
-  private getHtml(webview: vscode.Webview, kind: ViewKind): string {
+  private getHtml(webview: vscode.Webview, kind: WebviewKind, sessionId?: string): string {
     const nonce = crypto.randomBytes(16).toString("hex");
     const scriptUri = webview.asWebviewUri(
       vscode.Uri.joinPath(this.context.extensionUri, "dist", "webview.js"),
@@ -622,6 +1221,7 @@ ${bodyHtml}
       `font-src ${webview.cspSource}`,
       `script-src 'nonce-${nonce}'`,
     ].join("; ");
+    const sessionAttr = sessionId ? ` data-session-id="${sessionId}"` : "";
 
     return `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -634,7 +1234,7 @@ ${bodyHtml}
   <title>Native Agent POC</title>
 </head>
 <body>
-  <div id="root" data-view="${kind}"></div>
+  <div id="root" data-view="${kind}"${sessionAttr}></div>
   <script nonce="${nonce}" src="${scriptUri.toString()}"></script>
 </body>
 </html>`;
@@ -656,17 +1256,17 @@ export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel("Native Agent POC");
   const controller = new NativeAgentController(context, output);
   const webviewOptions = { webviewOptions: { retainContextWhenHidden: true } };
-  void controller.applyCopilotChatSettingOnStartup().catch((error) => {
+  void controller.restoreCopilotChatOnStartup().catch((error) => {
     output.appendLine(
-      `[config] 初始化 Copilot Chat 设置失败：${error instanceof Error ? error.message : String(error)}`,
+      `[config] 恢复 Copilot Chat 设置失败：${error instanceof Error ? error.message : String(error)}`,
     );
   });
 
   context.subscriptions.push(
     output,
     vscode.window.registerWebviewViewProvider(
-      CHAT_VIEW_TYPE,
-      new NativeAgentViewProvider(controller, "chat"),
+      HISTORY_VIEW_TYPE,
+      new NativeAgentViewProvider(controller, "history"),
       webviewOptions,
     ),
     vscode.window.registerWebviewViewProvider(
@@ -674,8 +1274,18 @@ export function activate(context: vscode.ExtensionContext): void {
       new NativeAgentViewProvider(controller, "settings"),
       webviewOptions,
     ),
+    vscode.window.registerWebviewPanelSerializer(SESSION_VIEW_TYPE, {
+      deserializeWebviewPanel: async (panel, state) => {
+        const sessionId = (state as { sessionId?: unknown } | undefined)?.sessionId;
+        if (typeof sessionId !== "string" || !isSafeFileId(sessionId)) {
+          panel.dispose();
+          return;
+        }
+        await controller.reviveSessionPanel(panel, sessionId);
+      },
+    }),
     vscode.commands.registerCommand("nativeAgent.newSession", () => {
-      controller.resetFromCommand();
+      void controller.createNewSession();
     }),
     vscode.commands.registerCommand("nativeAgent.openSettings", async () => {
       await vscode.commands

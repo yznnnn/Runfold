@@ -1,0 +1,351 @@
+# 持久化（配置、凭据与会话历史）
+
+本文约定 Native Agent 的本地持久化方案：用户设置、敏感凭据与会话历史统一存放在扩展专属数据目录中，替代当前仅靠 `globalState`、`secrets` 与 Webview 内存/`setState` 缓存的临时状态。
+
+> 状态：已实现。会话的 Turn / Step 结构以 [session-model.md](./session-model.md) 为准。
+
+## 设计原则
+
+1. **单一数据源、单一目录**：配置、凭据、会话历史全部保存在 `context.globalStorageUri` 下，不再读写 `globalState` 与 `secrets`。
+2. **不放进扩展安装目录**：`context.extensionUri` 会在扩展升级时被覆盖，只用于存放构建产物与静态资源。
+3. **三类数据分文件存放**：`settings.json`（普通配置）、`credentials.json`（API Key）、`sessions/`（会话历史），便于备份、排查与避免凭据随配置外泄。
+4. **会话采用 append-only 事件日志**：按 Step 落盘，不存 token 级流式增量，不反复整体重写会话文件。
+5. **崩溃安全**：JSON 文件原子替换写入，JSONL 追加写入并容忍不完整的最后一行。
+6. **不进入工作区与 Git**：数据位于 code-server 服务端用户数据目录，天然按用户隔离，不污染仓库。
+7. **不持久化临时状态**：系统提示词（含日期与运行环境）、待审批请求、流式游标、正在执行的工具、`busy` 状态都只存在于运行时。
+
+## 目录布局
+
+```text
+<globalStorageUri>/
+├─ settings.json                         # 用户设置
+├─ credentials.json                      # API Key 等凭据
+└─ sessions/
+   └─ <workspace-key>/                   # 按工作区隔离
+      ├─ index.json                      # 会话索引（列表摘要）
+      ├─ <session-id>.jsonl              # 单会话事件日志（追加写）
+      └─ <session-id>.assets/            # 该会话的图片附件
+         └─ <asset-name>
+```
+
+- `globalStorageUri` 是 VS Code / code-server 为扩展分配的数据目录。本机开发环境对应 `dev-env/code-server/data/user-data/User/globalStorage/<扩展 id>/`，首次写入时自动创建。
+- 数据保存在服务端磁盘，浏览器刷新、断线重连、扩展宿主重启都不会丢失；换浏览器访问同一 code-server 看到的也是同一份数据。
+
+### 工作区 key
+
+会话按工作区隔离，目录名由工作区根目录生成：`<目录名>-<哈希前 8 位>`，例如 `code-server-agent-3f9a2c1b`。
+
+- 规范化：`path.resolve(workspaceRoot)`，Windows 下计算哈希前先转小写；哈希为完整路径的 SHA-256 十六进制串。
+- 目录名：取 basename，非法字符（非字母数字、`.`、`_`、`-`）替换为 `_`，小写并截断到 32 字符，为空时用 `workspace`。
+- 未打开工作区时固定使用 `no-workspace`。
+
+## settings.json
+
+```json
+{
+  "schemaVersion": 1,
+  "provider": "openai",
+  "baseUrl": "https://api.deepseek.com/v1",
+  "model": "deepseek-chat",
+  "searchProvider": "deepseek"
+}
+```
+
+- 字段与 `AgentConfig` 一一对应；读取时逐字段校验，缺失或非法值回退到 `DEFAULT_CONFIG` 的默认值，与现有 `loadConfig()` 的归一化规则一致。
+- 保留 `schemaVersion` 用于后续迁移；未知字段忽略。
+- 写入使用「同目录临时文件 + `rename`」原子替换，避免写出半个 JSON。
+- 文件不存在且没有可迁移的旧配置时，不主动创建空文件，首次保存设置时再写入。
+- 旧版本的 `disableCopilotChat` 字段已移除：启动时清理该字段，并在其曾为 `true` 且 `chat.disableAIFeatures` 仍为 `true` 时把系统设置恢复为 `false`，将右侧栏归还给 Copilot Chat。
+
+### 从 globalState 迁移
+
+- 仅当 `settings.json` 不存在时执行一次：读取 `globalState["nativeAgent.config"]`，按上述规则归一化后原子写入 `settings.json`。
+- 写入成功后删除旧键（`context.globalState.update(CONFIG_KEY, undefined)`），避免两份数据源并存；删除失败只记录日志，不影响使用。
+- `settings.json` 已存在时完全忽略 `globalState`，不再合并。
+
+## credentials.json
+
+```json
+{
+  "schemaVersion": 1,
+  "apiKey": "sk-...",
+  "searchApiKey": "sk-..."
+}
+```
+
+- 对应现有 `API_KEY_SECRET`（`nativeAgent.apiKey`）与 `SEARCH_API_KEY_SECRET`（`nativeAgent.searchApiKey`）；某个 Key 未设置时省略该字段或为空串。
+- 设置页仍只向 Webview 返回 `hasApiKey` / `hasSearchApiKey` 布尔值，绝不回传明文 Key。
+- 不得出现在 Output 日志、调试提示词输出、错误信息、HTML 导出内容中。
+
+### 从 SecretStorage 迁移
+
+- 仅当 `credentials.json` 不存在时执行一次：读取 `context.secrets` 中的两个旧 Key，任一存在即原子写入 `credentials.json`。
+- 写入成功后调用 `secrets.delete` 删除旧条目；写入失败则保留旧条目并回退到读取 `secrets`，下次启动重试迁移。
+- `credentials.json` 已存在时完全忽略 `secrets`。
+
+### 安全说明
+
+- 凭据以明文存放在服务端磁盘上。code-server 的 SecretStorage 实际也由服务端磁盘托管，因此集中存放不显著扩大风险，但文件更易被直接查看或随目录打包。
+- POSIX 上尽量将 `credentials.json` 权限设为 `0600`（`chmod` 失败只记录日志）；Windows 依赖用户目录 ACL，不做额外加密。
+- 文档与 README 中需提示：共享服务器、备份或打包数据目录时注意保护 `credentials.json`。
+
+## 会话存储
+
+### index.json
+
+```json
+{
+  "schemaVersion": 1,
+  "workspaceRoot": "C:\\Users\\<user>\\project\\code-server-agent\\dev-env\\workspace",
+  "activeSessionId": "8f1c2d3e-...",
+  "sessions": [
+    {
+      "id": "8f1c2d3e-...",
+      "title": "帮我看下这个文件",
+      "createdAt": 1766000000000,
+      "updatedAt": 1766000012000,
+      "model": "deepseek-chat",
+      "stepCount": 3
+    }
+  ]
+}
+```
+
+- 只保存列表展示需要的摘要，不保存消息内容；会话总数可能很多时列表加载只读此文件。
+- `sessions` 按 `updatedAt` 降序。
+- `title` 新建会话时先写入首条用户消息的摘要（合并空白、截断到 40 个字符，空内容用「新会话」）；OpenAI 兼容模式下随后异步调用当前配置模型生成简洁标题并覆盖默认标题，不阻塞对话；Mock 模型、请求失败、超时或空响应时保留默认摘要。重命名只修改索引，不重写会话日志；用户手动重命名优先于生成结果（写回前校验当前标题仍为默认摘要，避免覆盖）。
+- `activeSessionId` 记录上次打开的会话；缺失或指向不存在的会话时回退到最近更新的会话，空工作区为 `null`。
+- `stepCount` 为已落盘的 Step 事件数；`model` 取最近一个 `turn_end.meta.model`。
+- 更新时机：会话首次收到用户输入、Turn 结束、切换会话、重命名、删除。索引采用原子写入。
+- 索引不是唯一数据源：缺失或损坏时扫描该工作区下所有 `*.jsonl` 重建（标题回退为首条 `user` 内容的摘要，时间取事件时间戳，Step 数计数，模型取最后一个 `turn_end`），重建后原子写回；模型生成或手动重命名的标题仅保存在索引中，索引损坏重建时会退回首条消息摘要。
+
+### `<session-id>.jsonl`
+
+- `session-id` 使用 `crypto.randomUUID()`，全局唯一，跨工作区不冲突。
+- 每行一个 JSON 对象，单行序列化（不换行）；UTF-8；第一条记录固定为会话头，之后按发生顺序追加。
+- 所有时间字段均为毫秒级 Unix 时间戳（number）。
+
+#### 会话头（第一行）
+
+```json
+{"type":"session","schemaVersion":1,"id":"8f1c2d3e-...","workspaceRoot":"C:\\Users\\<user>\\project\\code-server-agent\\dev-env\\workspace","createdAt":1766000000000}
+```
+
+- 会话文件在首次真正发送用户输入时才创建（新会话但未发言不落盘），头部只写一次、不修改。
+- 不存系统提示词：恢复会话时由扩展宿主按当前日期与运行环境重新生成，避免环境信息过期。
+
+#### 用户消息 `user`
+
+```json
+{"type":"user","turnId":"t1","ts":1766000001000,"content":"帮我看下这个文件","images":[{"name":"shot.png","asset":"c1a2b3d4.png"}]}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `turnId` | 会话内递增的 Turn 标识，如 `t1`、`t2`；同时作为该 Turn 对应助手消息的标识 |
+| `ts` | 用户提交时间 |
+| `content` | 用户输入文本，可能为空串（仅图片） |
+| `images` | 可选；`name` 为原始文件名（展示用），`asset` 为 `.assets/` 下的纯文件名 |
+
+- 在 Turn 开始时立即追加，图片同步解码写入 `.assets/`。
+
+#### Step `step`
+
+```json
+{
+  "type": "step",
+  "turnId": "t1",
+  "index": 0,
+  "startedAt": 1766000001100,
+  "endedAt": 1766000003200,
+  "reasoning": "先读取文件确认内容。",
+  "content": "我先读取一下文件。",
+  "toolCalls": [
+    {
+      "id": "call_abc",
+      "name": "read_file",
+      "arguments": { "path": "README.md" },
+      "status": "done",
+      "result": "{\"content\":\"...\"}",
+      "startedAt": 1766000002100,
+      "endedAt": 1766000003100
+    }
+  ],
+  "usage": {
+    "promptTokens": 100,
+    "completionTokens": 20,
+    "reasoningTokens": 10,
+    "cachedTokens": 0
+  }
+}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `turnId` / `index` | 所属 Turn 与该 Turn 内从 0 递增的 Step 序号 |
+| `startedAt` / `endedAt` | Step 起止时间；`endedAt` 用于恢复界面上的步骤耗时 |
+| `reasoning` | 思考内容，可为空串或省略 |
+| `content` | 正文内容，可为空串或省略 |
+| `toolCalls` | 可选；为空或省略表示该 Step 无工具调用 |
+| `usage` | 可选；该 Step 的 token 用量 |
+| `interrupted` | 可选布尔值；`true` 表示被中止或出错的未完成 Step，见下文 |
+
+`toolCalls[]` 字段：
+
+| 字段 | 说明 |
+|---|---|
+| `id` / `name` / `arguments` | 与模型返回的 `ToolCall` 一致 |
+| `status` | `"done"` 或 `"error"`（含审批被拒绝、工具执行失败、未知工具） |
+| `result` | **完整**回传给模型的结果文本（即写入 `role: "tool"` 消息的 `content`），不是界面截断后的版本 |
+| `startedAt` / `endedAt` | 可选；工具执行起止时间，用于恢复界面耗时展示 |
+
+写入规则：
+
+- 流式期间只在内存累积，**Step 结束时**才追加一条 `step` 记录；不保存 `reasoning_delta` / `text_delta`。
+- 正常完成的 Step 不写 `interrupted`。落盘时机为：下一个 `assistant_start` 到达时落盘上一个 Step；`done`（`completed` / `max_steps`）到达时落盘最后一个 Step。
+- `aborted` / `error` 时，若当前 Step 已有累积内容或工具记录，追加一条 `interrupted: true` 的 Step 仅用于界面还原，不参与模型上下文重建（原因见「恢复与回放」）。
+- 没有任何内容、正文与工具调用的空 Step 不落盘。
+- 工具结果保存模型可见的完整内容；界面 12000 字符截断（`MAX_UI_TOOL_RESULT`）只发生在展示层，不写回日志。
+
+#### Turn 结束 `turn_end`
+
+```json
+{"type":"turn_end","turnId":"t1","ts":1766000004000,"finishReason":"completed","meta":{"model":"deepseek-chat","elapsedMs":3000,"timestamp":1766000004000}}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `turnId` / `ts` | 所属 Turn 与结束时间 |
+| `finishReason` | `"completed"` \| `"max_steps"` \| `"aborted"` \| `"error"`，与 `session-model.md` 的 Turn 终点一致 |
+| `error` | 可选；`finishReason: "error"` 时的错误信息，用于恢复助手消息内的错误展示 |
+| `meta` | 可选；`TurnMeta`（模型名、本轮耗时、结束时间戳） |
+
+- 每个已开始的 Turn 最终都应有一条 `turn_end`（包括中止与错误）。
+- 读取时遇到未知 `type`、未知字段或缺失的可选字段一律忽略；`schemaVersion` 高于当前支持的版本时仅记录警告并尽力只读解析，不覆盖原文件。
+
+### 附件 `.assets/`
+
+- 文件名由随机 id + 按 MIME 推导的扩展名组成（如 `c1a2b3d4.png`），白名单为 png / jpg / jpeg / webp / gif。
+- 用户提交时把 `ImageAttachment.dataUrl` 解码为二进制写入；事件中只记录纯文件名。
+- 读取图片时校验 `asset` 不含路径分隔符和 `..`，仅允许读取本会话 `.assets/` 下的文件；文件缺失时跳过该图片并记录日志，不阻断会话加载。
+- 删除会话时连同 `.assets/` 目录一起删除。
+
+## 写入顺序与崩溃恢复
+
+```text
+用户提交
+  → 写附件（若有）
+  → 追加 user 事件
+  → 更新 index（首次创建会话条目、标题、activeSessionId）
+  → 模型流式输出（仅内存）
+  → Step 完成 → 追加 step 事件
+  → …后续 Step…
+  → 追加 turn_end 事件
+  → 更新 index（updatedAt、model、stepCount）
+```
+
+- 单会话的写操作（附件写入、事件追加、索引更新）按顺序串行排队，不阻塞 Agent 循环。
+- 事件追加使用 `appendFile`，每条记录以 `\n` 结尾；不要求逐条 fsync。
+- 读取 JSONL 时：
+  - 最后一行解析失败（通常是写到一半崩溃）直接丢弃；
+  - 中间行解析失败跳过并记录日志，继续解析后续记录。
+- 崩溃最多丢失当前未结束的 Step 与其后的 `turn_end`：已开始的 Turn 若缺少 `turn_end`，恢复时按中断 Turn 处理（不显示轮次元信息，界面不处于 streaming 状态）。
+- 同一窗口内由扩展宿主串行写入；多窗口同时打开同一工作区时，不同会话文件互不影响，`index.json` 以最后一次原子写入为准，后续如出现冲突再引入锁或合并策略。
+
+## 恢复与回放
+
+持久化日志同时是界面展示与模型上下文的唯一来源，不在日志之外另存第二份消息列表。
+
+### 重建模型上下文（`AgentSession`）
+
+加载会话时先重置会话，再按日志顺序重建 `ChatMessage[]`，系统提示词始终使用扩展宿主当前生成的版本并置于首位：
+
+| 日志记录 | 重建结果 |
+|---|---|
+| `user` | `role: "user"` 消息，`content` 取自记录；图片从 `.assets/` 读回并转成 data URL 放入 `images` |
+| `step`（非 `interrupted`） | `role: "assistant"` 消息，含 `content`、`reasoning`（非空时）、`toolCalls`（非空时） |
+| `step.toolCalls[]` | 每个调用对应一条 `role: "tool"` 消息，`toolCallId` / `toolName` 取自调用，`content` 为 `result` |
+
+- 工具结果消息紧跟在其所属 assistant 消息之后，顺序与 `toolCalls` 一致。
+- `reasoning` 原样保留到 `ChatMessage.reasoning`，满足 DeepSeek 等模型带工具调用时回传 `reasoning_content` 的要求。
+- **`interrupted: true` 的 Step 不进入模型上下文**：中止可能发生在多个工具调用之间，此时 assistant 的 `toolCalls` 与已产生的 tool 结果并不完整，直接回放会产生缺少配对的非法消息。被中止的 Turn 在模型上下文中退化为「只有用户消息、没有回复」，与用户实际没有收到完整回复一致。
+- 会话头中的 `workspaceRoot` 仅供展示与索引重建，不改变当前工作区；切换工作区后从对应 `<workspace-key>` 目录加载。
+- `AgentSession` 需要提供从历史消息恢复的入口（如 `hydrate(history: ChatMessage[])`），行为等价于：清空 `messages`，写入当前系统提示词，再按上表顺序追加历史消息。
+
+### 重建界面状态
+
+Webview 不再自行从 `setState` 恢复消息，而由扩展宿主在初始化或切换会话时下发日志记录（或等价的快照），按 Turn 聚合还原：
+
+| 日志记录 | 界面结构 |
+|---|---|
+| `user` | `UiUserMessage`：`content`、`images`（读取附件还原 data URL）、`timestamp = ts` |
+| `step` | 当前 Turn 的 `UiAssistantStep`：`reasoning`、`content`、`usage`、`startedAt` / `endedAt` |
+| `step.toolCalls[]` | `UiToolCall`：`callId = id`、`name`、`argsText` 由 `arguments` 格式化、`status` 映射为 `done` / `error`、`result`、起止时间 |
+| `turn_end` | 该 Turn 助手消息的 `meta`、`error`；关闭 streaming 状态 |
+
+- 会话累计统计（回合数、总 Tokens）由各 Step 的 `usage` 与 `turn_end` 数量直接汇总，无需额外持久化。
+- 被中止且没有任何正文与工具调用的 Turn 沿用 `session-model.md` 的展示规则（补「（已停止）」占位）；被中止但已有部分内容的 Step 以非 streaming 状态展示已保存内容。
+- 恢复后的会话再次发送消息时，新 Turn 的 `turnId` 在会话内已有最大值基础上递增，Step `index` 在每个 Turn 内从 0 重新计数。
+
+## 界面结构与前后端协作
+
+界面布局：
+
+- **左侧 Native Agent 面板**：包含「会话历史」与「模型设置」两个视图。会话历史列出当前工作区的会话（已打开标签的会话带蓝点，当前活跃标签高亮），支持点击打开、行内重命名与两步确认删除；视图标题栏的 `+` 新建会话。模型设置沿用表单保存配置与凭据。
+- **中间编辑器区**：每个会话是一个普通 `WebviewPanel` 编辑器标签，可并排、拆分、关闭；标签标题与会话标题同步；通过 `WebviewPanelSerializer` 在刷新或重连后恢复打开的标签。
+- **右侧栏**：不再由 Native Agent 占用，归还给 GitHub Copilot Chat；扩展不再写入 `chat.disableAIFeatures`，并清理旧版本留下的禁用状态。
+
+扩展宿主按 `sessionId` 持有会话运行时（`SessionRuntime`：独立的 `AgentSession`、运行状态、中止控制器与待审批队列），多个标签可以各自独立运行与审批；事件、审批与通知按面板路由。会话状态的唯一权威仍是扩展宿主，Webview 只负责展示与发送操作指令。
+
+| 操作 | 行为 |
+|---|---|
+| 会话历史 `init` | 读取工作区索引，通过 `session_list` 下发会话列表、已打开标签 `openIds` 与当前活跃 `activeId` |
+| 会话标签 `init` | 扩展宿主创建/恢复该 `sessionId` 的运行时并从日志恢复模型上下文，向面板下发 `init`、`session_loaded` 与 `balance` |
+| 新建会话 | 视图标题栏 `+` 或历史视图 `new_session` 创建新会话 id 并打开空标签；新会话首次发言前不写入 `index.json` 与 JSONL |
+| 打开会话 | 历史项派发 `open_session`：若标签已存在则 `reveal` 聚焦，否则新建编辑器标签并加载日志 |
+| 发送首个用户输入 | 若为空会话，追加会话头与首条 `user` 事件并创建索引条目，标签先显示首条消息摘要；OpenAI 兼容模式下异步调用当前模型生成标题，完成后更新索引、历史列表与已打开标签标题（15 秒超时，失败保留摘要） |
+| 删除会话 | 若该会话正在运行则拒绝并提示；否则删除 `.jsonl`、`.assets/`、索引条目并关闭对应编辑器标签 |
+| 重命名会话 | 仅更新索引中的 `title`，同步刷新历史列表与已打开标签标题 |
+| 关闭编辑器标签 | 关闭不删除会话；若正在运行或等待审批，中止当前 Turn 并按 interrupted / aborted 落盘，随后释放运行时 |
+
+消息协议：
+
+- 历史/设置视图 → 扩展：`init`、`new_session`、`open_session { id }`、`delete_session { id }`、`rename_session { id, title }`、`save_config { config }`。
+- 会话面板 → 扩展：`init`、`send_prompt`、`approval_response`、`abort`、`export_html`、`open_url`。
+- 扩展 → 历史/设置视图：`init`、`session_list { activeId, openIds, sessions }`、`config_saved`、`notice`。
+- 扩展 → 会话面板：`init`、`session_loaded { sessionId, events }`、`agent_event`、`approval_request`、`approval_resolved`、`balance`、`config_saved`、`notice`。
+- 会话面板的 `vscode.setState({ sessionId })` 仅用于 `WebviewPanelSerializer` 恢复标签，不保存消息数组；历史/设置视图不保存界面状态。升级前旧 Webview 缓存中的消息不迁移，旧的 `globalState` / `secrets` 数据按前述迁移规则处理。
+
+## 异常处理
+
+- **写入失败不阻断对话**：持久化写入失败时记录到 Output 面板，并向 Webview 发送一次 `notice`（error 级别）提示，本次对话继续在内存中完成；后续写入继续尝试。
+- **读取损坏**：`settings.json` / `credentials.json` 解析失败时记录警告并使用默认值（凭据视为未设置），不自动覆盖损坏文件，待用户下次保存时再原子替换。
+- **凭据日志脱敏**：任何日志、错误消息、导出内容都不得包含 `credentials.json` 中的值。
+- **目录不存在**：写入前按需 `mkdir -p` 创建 `sessions/<workspace-key>` 与会话 `.assets/` 目录。
+
+## 实现映射
+
+| 模块 | 位置 | 职责 |
+|---|---|---|
+| 日志记录类型 | [session-log.ts](../packages/agent-core/src/session-log.ts) | 会话头、`user`、`step`、`turn_end` 与列表摘要等类型定义 |
+| 通用存储工具 | [storage.ts](../packages/extension/src/storage.ts) | 原子写 JSON / 文件、容错读取、工作区 key 生成、文件名校验 |
+| 配置与凭据 | [config-store.ts](../packages/extension/src/config-store.ts) | `settings.json` / `credentials.json` 读写、字段归一化、从 `globalState` 与 `secrets` 一次性迁移、清理旧 Copilot Chat 配置 |
+| 会话存储 | [session-store.ts](../packages/extension/src/session-store.ts) | 会话索引与 JSONL 追加、附件读写、索引重建、模型历史与回放事件构建、写入串行队列 |
+| 会话恢复 | [agent.ts](../packages/agent-core/src/agent.ts) | `AgentSession.hydrate()` 从历史 `ChatMessage[]` 恢复模型上下文 |
+| 扩展宿主接入 | [extension.ts](../packages/extension/src/extension.ts) | 多会话运行时、编辑器标签 `WebviewPanel` + Serializer、左侧历史/设置视图、事件边界落盘、审批与会话管理 |
+| Webview UI | [App.tsx](../packages/webview/src/App.tsx) | 按 `data-view` 拆分为 `session`（编辑器会话面板）、`history`（左侧会话列表）、`settings`（左侧设置表单）三种模式 |
+
+已实现范围：
+
+1. **设置与凭据迁移**：启动加载配置时完成旧数据迁移，`globalState` 与 `secrets` 中的旧条目在写入成功后删除；清理旧 `disableCopilotChat` 并恢复 `chat.disableAIFeatures`。
+2. **会话落盘与恢复**：按事件边界追加 `step` / `turn_end`，图片写入 `.assets/`，重启扩展宿主或刷新页面后恢复界面与模型上下文；多个会话标签各自独立运行。
+3. **会话标签与左侧历史**：会话以普通编辑器标签打开（标题跟随会话标题，刷新后由 Serializer 恢复），左侧 Native Agent 面板提供会话历史列表与模型设置；支持新建、打开、重命名、删除与状态同步。
+
+## 非目标与后续演进
+
+- 保留策略（按数量或天数清理）、导出 Markdown / JSONL、手动备份。
+- 全文搜索、大量会话时改用 SQLite 索引（JSONL 日志格式保持不变）。
+- 凭据加密或接回系统钥匙串；多设备同步。
+- 项目级共享配置文件（如仓库内 `.agent/settings.json`）与用户级设置的覆盖规则。
+- 跨工作区统一会话视图。
+- 上下文压缩、超长工具结果外溢与子 Agent 会话的独立持久化。

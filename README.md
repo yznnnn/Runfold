@@ -77,12 +77,16 @@ pwsh scripts/code-server.ps1
 
 - **Mock 模式（默认）**：无需 API Key。发送任意消息会离线演示
   `read_file -> write_file -> edit_file -> run_command`，其中后三步需要点击“允许”审批。
-- **真实模型**：点击右上角“设置”，选择 `OpenAI 兼容接口`，填写：
+- **真实模型**：在左侧 Native Agent 面板的“模型设置”视图选择 `OpenAI 兼容接口`，填写：
   - Base URL：如 `https://api.deepseek.com/v1`
   - 模型：如 `deepseek-flash`
-  - API Key：保存在 VS Code `SecretStorage` 中，不会写入源码或配置文件
+  - API Key：与其他配置、会话历史一起保存在扩展专属数据目录（`globalStorageUri` 下），不写入源码；凭据为明文存储，注意保护该目录
 - **联网搜索**：设置中默认开启 `DeepSeek Search API`，搜索 API Key 留空时复用上方模型 API Key；可单独填写或选择关闭
-- 点击“新会话”可清空当前对话上下文
+- 设置、凭据与会话历史持久化在扩展数据目录，刷新页面或重启扩展宿主后可继续历史对话
+- 左侧 Native Agent 面板包含“会话历史”和“模型设置”两个视图；点击历史会话会在中间编辑器区打开普通会话标签页，可并排/拆分多个会话，标签标题与会话标题同步
+- 会话标题由当前配置的模型根据首条用户消息自动生成（Mock 模式或生成失败时回退为首条消息摘要），也可在历史列表中手动重命名
+- 会话历史视图标题栏的 `+` 新建会话标签；历史项支持重命名、删除，删除会同步关闭对应标签
+- 右侧栏归还给 GitHub Copilot Chat；旧版本写入的 `chat.disableAIFeatures` 禁用状态会在启动时自动恢复
 
 ## 工具集
 
@@ -142,9 +146,8 @@ code-server 4.151 的 Windows 版会把命令行传入的文件夹路径（`C:\.
 
 当前仍是学习型 POC，尚未实现：
 
-- 会话持久化（重启扩展进程后对话丢失）
 - 上下文 token 估算、裁剪与摘要压缩
-- Markdown 渲染、diff 预览、checkpoint 回滚
+- diff 预览、checkpoint 回滚
 - 细粒度审批策略（命令白名单、只读自动放行等）
 - 多工作区、多会话并发
 - Anthropic 等非 OpenAI 兼容模型协议

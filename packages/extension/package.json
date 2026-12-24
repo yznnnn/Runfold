@@ -13,21 +13,15 @@
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
-    "onStartupFinished"
+    "onStartupFinished",
+    "onWebviewPanel:nativeAgent.session"
   ],
   "contributes": {
     "viewsContainers": {
       "activitybar": [
         {
           "id": "nativeAgent",
-          "title": "设置",
-          "icon": "assets/agent.svg"
-        }
-      ],
-      "secondarySidebar": [
-        {
-          "id": "nativeAgentChat",
-          "title": "对话",
+          "title": "Native Agent",
           "icon": "assets/agent.svg"
         }
       ]
@@ -35,18 +29,16 @@
     "views": {
       "nativeAgent": [
         {
+          "id": "nativeAgent.history",
+          "name": "会话历史",
+          "type": "webview",
+          "contextualTitle": "会话历史"
+        },
+        {
           "id": "nativeAgent.settings",
           "name": "模型设置",
           "type": "webview",
-          "contextualTitle": "设置"
-        }
-      ],
-      "nativeAgentChat": [
-        {
-          "id": "nativeAgent.chat",
-          "name": "对话",
-          "type": "webview",
-          "contextualTitle": "对话"
+          "contextualTitle": "模型设置"
         }
       ]
     },
@@ -65,14 +57,9 @@
     "menus": {
       "view/title": [
         {
-          "command": "nativeAgent.openSettings",
-          "when": "view == nativeAgent.chat",
-          "group": "navigation@1"
-        },
-        {
           "command": "nativeAgent.newSession",
-          "when": "view == nativeAgent.chat",
-          "group": "navigation@2"
+          "when": "view == nativeAgent.history",
+          "group": "navigation@1"
         }
       ]
     }

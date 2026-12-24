@@ -1,9 +1,16 @@
 import { createRoot } from "react-dom/client";
-import { App } from "./App";
+import { App, type ViewKind } from "./App";
+import { vscode } from "./vscodeApi";
 import "./styles.css";
 
 const container = document.getElementById("root");
 if (container) {
-  const mode = container.dataset.view === "settings" ? "settings" : "chat";
+  const view = container.dataset.view;
+  const mode: ViewKind = view === "settings" ? "settings" : view === "history" ? "history" : "session";
+  const sessionId = container.dataset.sessionId;
+  if (sessionId) {
+    // 供 WebviewPanelSerializer 恢复编辑器标签时读取会话标识
+    vscode.setState({ sessionId });
+  }
   createRoot(container).render(<App mode={mode} />);
 }

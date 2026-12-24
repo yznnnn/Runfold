@@ -1,5 +1,15 @@
 import { Fragment, useEffect, useReducer, useRef, useState } from "react";
-import { Brain, ChevronDown, ScrollText, Wrench } from "lucide-react";
+import {
+  Brain,
+  Check,
+  ChevronDown,
+  History,
+  Pencil,
+  ScrollText,
+  Trash2,
+  Wrench,
+  X,
+} from "lucide-react";
 import { MarkdownView } from "./MarkdownView";
 import { vscode } from "./vscodeApi";
 import type {
@@ -14,6 +24,7 @@ import type {
   TokenUsage,
   TurnMeta,
 } from "../../agent-core/src/types";
+import type { SessionReplayEvent, SessionSummary } from "../../agent-core/src/session-log";
 
 const MAX_ATTACHMENTS = 4;
 const MAX_IMAGE_FILE_BYTES = 4 * 1024 * 1024;
@@ -94,6 +105,7 @@ interface UiState {
 type Action =
   | { type: "local_submit"; text: string; images?: ImageAttachment[]; timestamp: number }
   | { type: "local_reset" }
+  | { type: "load_session"; events: SessionReplayEvent[] }
   | { type: "sync_busy"; busy: boolean }
   | { type: "agent_event"; event: AgentEvent }
   | { type: "approval_request"; request: ApprovalRequest }
@@ -107,61 +119,88 @@ const INITIAL_STATE: UiState = {
   busy: false,
 };
 
-function normalizePersistedAssistant(raw: Record<string, unknown>): UiAssistantMessage {
-  const rawSteps = raw.steps;
-  const steps: UiAssistantStep[] = Array.isArray(rawSteps)
-    ? rawSteps.map((item) => {
-        const step = (item ?? {}) as Partial<UiAssistantStep>;
-        return {
-          reasoning: typeof step.reasoning === "string" ? step.reasoning : "",
-          content: typeof step.content === "string" ? step.content : "",
-          toolCalls: Array.isArray(step.toolCalls) ? step.toolCalls : [],
-          ...(step.usage && typeof step.usage === "object" ? { usage: step.usage } : {}),
-          ...(typeof step.startedAt === "number" ? { startedAt: step.startedAt } : {}),
-          ...(typeof step.endedAt === "number" ? { endedAt: step.endedAt } : {}),
-        };
-      })
-    : [
-        {
-          // 兼容旧版持久化格式：一条助手消息只有一个 step 的内容
-          reasoning: typeof raw.reasoning === "string" ? raw.reasoning : "",
-          content: typeof raw.content === "string" ? raw.content : "",
-          toolCalls: Array.isArray(raw.toolCalls) ? (raw.toolCalls as UiToolCall[]) : [],
-        },
-      ];
-  return {
-    id: typeof raw.id === "string" ? raw.id : "",
-    role: "assistant",
-    steps: steps.length > 0 ? steps : [emptyStep()],
-    streaming: false,
-    ...(typeof raw.error === "string" ? { error: raw.error } : {}),
-    ...(raw.meta && typeof raw.meta === "object" ? { meta: raw.meta as TurnMeta } : {}),
-  };
-}
+/** 从持久化会话日志重建界面状态 */
+function buildUiStateFromEvents(events: SessionReplayEvent[]): UiState {
+  let seq = 0;
+  const messages: UiMessage[] = [];
+  const assistants = new Map<string, UiAssistantMessage>();
 
-function loadPersistedState(): UiState {
-  const saved = vscode.getState() as { seq?: unknown; messages?: unknown } | undefined;
-  if (!saved || !Array.isArray(saved.messages)) {
-    return INITIAL_STATE;
-  }
-  const messages = saved.messages.flatMap((item): UiMessage[] => {
-    if (!item || typeof item !== "object") {
-      return [];
+  const ensureAssistant = (turnId: string): UiAssistantMessage => {
+    let assistant = assistants.get(turnId);
+    if (!assistant) {
+      seq += 1;
+      assistant = { id: `a-${seq}`, role: "assistant", steps: [], streaming: false };
+      assistants.set(turnId, assistant);
+      messages.push(assistant);
     }
-    const raw = item as Record<string, unknown>;
-    if (raw.role === "assistant") {
-      return [normalizePersistedAssistant(raw)];
-    }
-    if (raw.role === "user") {
-      return [raw as unknown as UiUserMessage];
-    }
-    return [];
-  });
-  return {
-    ...INITIAL_STATE,
-    seq: typeof saved.seq === "number" ? saved.seq : messages.length * 2,
-    messages,
+    return assistant;
   };
+
+  for (const event of events) {
+    if (event.type === "user") {
+      seq += 1;
+      messages.push({
+        id: `u-${seq}`,
+        role: "user",
+        content: event.content,
+        timestamp: event.ts,
+        ...(event.images && event.images.length > 0 ? { images: event.images } : {}),
+      });
+      continue;
+    }
+    if (event.type === "step") {
+      const assistant = ensureAssistant(event.turnId);
+      assistant.steps.push({
+        reasoning: event.reasoning ?? "",
+        content: event.content ?? "",
+        toolCalls: (event.toolCalls ?? []).map((tool) => ({
+          callId: tool.id,
+          name: tool.name,
+          argsText: JSON.stringify(tool.arguments ?? {}, null, 2),
+          status: tool.status,
+          result: tool.result,
+          ...(tool.startedAt !== undefined ? { startedAt: tool.startedAt } : {}),
+          ...(tool.endedAt !== undefined ? { endedAt: tool.endedAt } : {}),
+        })),
+        ...(event.usage ? { usage: event.usage } : {}),
+        startedAt: event.startedAt,
+        endedAt: event.endedAt,
+      });
+      continue;
+    }
+    // turn_end
+    const assistant =
+      assistants.get(event.turnId) ??
+      (event.finishReason === "error" || event.finishReason === "aborted"
+        ? ensureAssistant(event.turnId)
+        : undefined);
+    if (!assistant) {
+      continue;
+    }
+    if (event.finishReason === "aborted") {
+      const hasOutput = assistant.steps.some(
+        (step) => step.content.length > 0 || step.toolCalls.length > 0,
+      );
+      if (!hasOutput) {
+        if (assistant.steps.length === 0) {
+          assistant.steps.push(emptyStep(event.ts));
+        }
+        const last = assistant.steps[assistant.steps.length - 1]!;
+        if (!last.content) {
+          assistant.steps[assistant.steps.length - 1] = { ...last, content: "（已停止）" };
+        }
+      }
+    }
+    if (event.error) {
+      assistant.error = event.error;
+    }
+    if (event.meta) {
+      assistant.meta = event.meta;
+    }
+    assistant.streaming = false;
+  }
+
+  return { ...INITIAL_STATE, seq, messages };
 }
 
 function createAssistant(state: UiState, startedAt = Date.now()): { state: UiState; id: string } {
@@ -405,6 +444,10 @@ function reducer(state: UiState, action: Action): UiState {
     }
     case "local_reset":
       return { ...INITIAL_STATE, seq: state.seq + 1 };
+    case "load_session": {
+      const built = buildUiStateFromEvents(action.events);
+      return { ...built, busy: state.busy };
+    }
     case "sync_busy":
       return { ...state, busy: action.busy };
     case "approval_request":
@@ -455,6 +498,181 @@ function formatTimestamp(ms: number): string {
     `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
     `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.` +
     `${pad(date.getMilliseconds(), 3)}`
+  );
+}
+
+function formatSessionTime(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) {
+    return "";
+  }
+  const date = new Date(ms);
+  const pad = (value: number): string => String(value).padStart(2, "0");
+  return (
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
+    `${pad(date.getHours())}:${pad(date.getMinutes())}`
+  );
+}
+
+interface SessionHistoryPanelProps {
+  sessions: SessionSummary[];
+  activeId: string | null;
+  openIds: string[];
+  busy: boolean;
+  editingId: string | null;
+  editingTitle: string;
+  confirmDeleteId: string | null;
+  onLoad: (id: string) => void;
+  onStartRename: (session: SessionSummary) => void;
+  onEditingTitleChange: (title: string) => void;
+  onSubmitRename: (id: string) => void;
+  onCancelRename: () => void;
+  onRequestDelete: (id: string) => void;
+  onConfirmDelete: (id: string) => void;
+  onCancelDelete: () => void;
+}
+
+function SessionHistoryPanel({
+  sessions,
+  activeId,
+  openIds,
+  busy,
+  editingId,
+  editingTitle,
+  confirmDeleteId,
+  onLoad,
+  onStartRename,
+  onEditingTitleChange,
+  onSubmitRename,
+  onCancelRename,
+  onRequestDelete,
+  onConfirmDelete,
+  onCancelDelete,
+}: SessionHistoryPanelProps) {
+  return (
+    <div className="history-panel">
+      {sessions.length === 0 && (
+        <div className="history-empty">
+          <History size={18} strokeWidth={1.5} aria-hidden="true" />
+          <span>暂无历史会话，点击标题栏 + 新建会话</span>
+        </div>
+      )}
+      {sessions.map((session) => {
+        const isActive = session.id === activeId;
+        const isOpen = openIds.includes(session.id);
+        const isEditing = editingId === session.id;
+        const isConfirming = confirmDeleteId === session.id;
+        return (
+          <div
+            key={session.id}
+            className={`history-item${isActive ? " active" : ""}${busy ? " busy" : ""}`}
+          >
+            {isEditing ? (
+              <form
+                className="history-edit"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  onSubmitRename(session.id);
+                }}
+              >
+                <input
+                  autoFocus
+                  value={editingTitle}
+                  maxLength={40}
+                  onChange={(event) => onEditingTitleChange(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      onCancelRename();
+                    }
+                  }}
+                  aria-label="会话标题"
+                />
+                <button
+                  type="submit"
+                  className="history-action"
+                  title="保存"
+                  aria-label="保存"
+                  disabled={!editingTitle.trim()}
+                >
+                  <Check size={12} strokeWidth={2} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="history-action"
+                  title="取消"
+                  aria-label="取消"
+                  onClick={onCancelRename}
+                >
+                  <X size={12} strokeWidth={2} aria-hidden="true" />
+                </button>
+              </form>
+            ) : isConfirming ? (
+              <>
+                <span className="history-confirm-label">删除该会话？</span>
+                <div className="history-confirm-actions">
+                  <button
+                    type="button"
+                    className="history-confirm-delete"
+                    onClick={() => onConfirmDelete(session.id)}
+                  >
+                    删除
+                  </button>
+                  <button
+                    type="button"
+                    className="history-confirm-cancel"
+                    onClick={onCancelDelete}
+                  >
+                    取消
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="history-main"
+                  disabled={busy}
+                  onClick={() => onLoad(session.id)}
+                  title={session.title}
+                >
+                  <span className="history-title-row">
+                    {isOpen && <span className="history-open-dot" title="已在标签页打开" />}
+                    <span className="history-title">{session.title}</span>
+                  </span>
+                  <span className="history-meta">
+                    {formatSessionTime(session.updatedAt)} · {session.stepCount} 步
+                    {session.model ? ` · ${session.model}` : ""}
+                  </span>
+                </button>
+                <div className="history-actions">
+                  <button
+                    type="button"
+                    className="history-action"
+                    title="重命名"
+                    aria-label="重命名"
+                    disabled={busy}
+                    onClick={() => onStartRename(session)}
+                  >
+                    <Pencil size={12} strokeWidth={1.75} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="history-action danger"
+                    title="删除"
+                    aria-label="删除"
+                    disabled={busy}
+                    onClick={() => onRequestDelete(session.id)}
+                  >
+                    <Trash2 size={12} strokeWidth={1.75} aria-hidden="true" />
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -882,7 +1100,6 @@ interface DraftConfig {
   apiKey: string;
   searchProvider: SearchProviderId;
   searchApiKey: string;
-  disableCopilotChat: boolean;
 }
 
 function SettingsPanel({
@@ -963,20 +1180,11 @@ function SettingsPanel({
           />
         </label>
       )}
-      <label className="checkbox-field">
-        <input
-          type="checkbox"
-          checked={draft.disableCopilotChat}
-          onChange={(event) => onChange({ disableCopilotChat: event.target.checked })}
-        />
-        <span>禁用 GitHub Copilot Chat（右侧仅保留 Native Agent 对话）</span>
-      </label>
       <div className="settings-hint">
         Mock 模式无需 API Key，可离线验证完整 Agent 链路。OpenAI 兼容模式支持任何提供
         /chat/completions 的服务（如 OpenAI、DeepSeek、本地模型网关）。
         联网搜索通过 DeepSeek Search / Fetch API 获取实时信息，搜索词与抓取的网页地址会发送给该服务；
         未单独配置搜索 API Key 时复用上方模型 API Key。
-        勾选“禁用 GitHub Copilot Chat”会关闭 VS Code 内置 AI 功能（chat.disableAIFeatures）。
       </div>
       <div className="settings-actions">
         <button className="btn primary" onClick={onSave}>
@@ -1151,26 +1359,40 @@ function CameraCapture({
   );
 }
 
-type ViewKind = "chat" | "settings";
+export type ViewKind = "session" | "history" | "settings";
 
-export function App({ mode }: { mode: ViewKind }) {
-  const [state, dispatch] = useReducer(reducer, undefined, loadPersistedState);
+interface NoticeState {
+  level: "info" | "error";
+  message: string;
+}
+
+function NoticeBanner({
+  notice,
+  onClose,
+}: {
+  notice: NoticeState | null;
+  onClose: () => void;
+}) {
+  if (!notice) {
+    return null;
+  }
+  return (
+    <div className={`notice notice-${notice.level}`}>
+      <span>{notice.message}</span>
+      <button className="notice-close" onClick={onClose}>
+        关闭
+      </button>
+    </div>
+  );
+}
+
+function SessionApp() {
+  const [state, dispatch] = useReducer(reducer, INITIAL_STATE);
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [systemPrompt, setSystemPrompt] = useState("");
   const [balance, setBalance] = useState<ProviderBalance | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
-  const [draft, setDraft] = useState<DraftConfig>({
-    provider: "mock",
-    baseUrl: "https://api.openai.com/v1",
-    model: "gpt-4o-mini",
-    apiKey: "",
-    searchProvider: "deepseek",
-    searchApiKey: "",
-    disableCopilotChat: true,
-  });
-  const [notice, setNotice] = useState<{ level: "info" | "error"; message: string } | null>(
-    null,
-  );
+  const [notice, setNotice] = useState<NoticeState | null>(null);
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<ImageAttachment[]>([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -1229,27 +1451,25 @@ export function App({ mode }: { mode: ViewKind }) {
         case "config_saved": {
           setConfig(message.config);
           setBalance(null);
-          setDraft((current) => ({ ...current, apiKey: "", searchApiKey: "" }));
-          if (mode === "settings") {
-            setNotice({ level: "info", message: "设置已保存" });
-          }
           break;
         }
         case "balance": {
           setBalance(message.balance);
           break;
         }
-        case "session_reset": {
-          dispatch({ type: "local_reset" });
+        case "session_loaded": {
+          dispatch({ type: "load_session", events: message.events });
           setAttachments([]);
-          setNotice(null);
           setCameraOpen(false);
+          setNotice(null);
           break;
         }
         case "notice": {
           setNotice({ level: message.level, message: message.message });
           break;
         }
+        default:
+          break;
       }
     };
 
@@ -1264,56 +1484,11 @@ export function App({ mode }: { mode: ViewKind }) {
   }, []);
 
   useEffect(() => {
-    if (mode === "chat") {
-      vscode.setState({ seq: state.seq, messages: state.messages });
-    }
-  }, [mode, state.seq, state.messages]);
-
-  useEffect(() => {
     const element = listRef.current;
     if (element) {
       element.scrollTop = element.scrollHeight;
     }
   }, [state.messages, state.pendingApprovals]);
-
-  useEffect(() => {
-    if (mode !== "settings") {
-      return;
-    }
-    const base = config ?? {
-      provider: "mock" as AgentProvider,
-      baseUrl: "https://api.openai.com/v1",
-      model: "gpt-4o-mini",
-      hasApiKey: false,
-      searchProvider: "deepseek" as SearchProviderId,
-      hasSearchApiKey: false,
-      disableCopilotChat: true,
-    };
-    setDraft({
-      provider: base.provider,
-      baseUrl: base.baseUrl,
-      model: base.model,
-      apiKey: "",
-      searchProvider: base.searchProvider,
-      searchApiKey: "",
-      disableCopilotChat: base.disableCopilotChat,
-    });
-  }, [mode, config]);
-
-  const saveSettings = () => {
-    vscode.postMessage({
-      type: "save_config",
-      config: {
-        provider: draft.provider,
-        baseUrl: draft.baseUrl,
-        model: draft.model,
-        apiKey: draft.apiKey.trim() || undefined,
-        searchProvider: draft.searchProvider,
-        searchApiKey: draft.searchApiKey.trim() || undefined,
-        disableCopilotChat: draft.disableCopilotChat,
-      },
-    });
-  };
 
   const addFiles = async (files: File[]) => {
     const imageFiles = files.filter((file) => file.type.startsWith("image/"));
@@ -1386,284 +1561,456 @@ export function App({ mode }: { mode: ViewKind }) {
 
   return (
     <div className="agent-root">
-      {notice && (
-        <div className={`notice notice-${notice.level}`}>
-          <span>{notice.message}</span>
-          <button className="notice-close" onClick={() => setNotice(null)}>
-            关闭
-          </button>
+      <NoticeBanner notice={notice} onClose={() => setNotice(null)} />
+
+      <div className="messages" ref={listRef}>
+        {systemPrompt && (
+          <details className="fold-block system-prompt-block">
+            <summary className="fold-summary">
+              <FoldChevron />
+              <ScrollText className="fold-icon" size={12} strokeWidth={1.75} aria-hidden="true" />
+              <span className="fold-title">系统提示词</span>
+            </summary>
+            <div className="fold-body">
+              <pre>{systemPrompt}</pre>
+            </div>
+          </details>
+        )}
+        {state.messages.length === 0 && (
+          <div className="empty-state">
+            <h3>Native Agent POC</h3>
+            <p>在下方输入任务，Agent 会读取工作区、调用工具并在需要时向你申请审批。</p>
+            <p>
+              默认使用 Mock 模型离线演示完整链路：read_file、write_file、edit_file、run_command。
+            </p>
+            <p>开启联网搜索后可使用 web_search、web_fetch 获取实时信息，回答会附带来源链接。</p>
+            <p>在左侧“模型设置”中可切换为 OpenAI 兼容模型并配置联网搜索。</p>
+          </div>
+        )}
+        {state.messages.map((message, index) => (
+          <Fragment key={message.id}>
+            {message.role === "user" && index > 0 && (
+              <div className="turn-divider" aria-hidden="true">
+                <span className="turn-divider-line" />
+                <span className="turn-divider-dot" />
+                <span className="turn-divider-line" />
+              </div>
+            )}
+            <MessageView message={message} />
+          </Fragment>
+        ))}
+      </div>
+
+      {state.pendingApprovals.map((request) => (
+        <ApprovalCard key={request.id} request={request} onRespond={respondApproval} />
+      ))}
+
+      <div
+        className="composer"
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault();
+          void addFiles(Array.from(event.dataTransfer.files));
+        }}
+      >
+        {attachments.length > 0 && (
+          <div className="attachment-list">
+            {attachments.map((image, index) => (
+              <div className="attachment-item" key={`${image.name ?? "image"}-${index}`}>
+                <img src={image.dataUrl} alt={image.name ?? `图片 ${index + 1}`} />
+                <button
+                  className="attachment-remove"
+                  title="移除图片"
+                  aria-label="移除图片"
+                  onClick={() =>
+                    setAttachments((current) => current.filter((_, i) => i !== index))
+                  }
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="10"
+                    height="10"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="3"
+                    strokeLinecap="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 6l12 12M18 6L6 18" />
+                  </svg>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        <textarea
+          value={input}
+          onChange={(event) => setInput(event.target.value)}
+          onPaste={(event) => {
+            const files: File[] = [];
+            for (const item of Array.from(event.clipboardData.items)) {
+              if (item.kind === "file" && item.type.startsWith("image/")) {
+                const file = item.getAsFile();
+                if (file) {
+                  files.push(file);
+                }
+              }
+            }
+            if (files.length > 0) {
+              event.preventDefault();
+              void addFiles(files);
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              submit();
+            }
+          }}
+          placeholder="描述任务，可粘贴或拖入图片"
+          rows={2}
+        />
+        <div className="composer-actions">
+          <div className="composer-left">
+            <button
+              className="icon-button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={state.busy || attachments.length >= MAX_ATTACHMENTS}
+              title="添加图片（也支持粘贴或拖拽）"
+              aria-label="添加图片"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="3" y="3" width="18" height="18" rx="3" />
+                <circle cx="8.5" cy="8.5" r="1.5" />
+                <path d="M21 15l-5-5L5 21" />
+              </svg>
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              hidden
+              onChange={(event) => {
+                const files = Array.from(event.target.files ?? []);
+                event.target.value = "";
+                void addFiles(files);
+              }}
+            />
+            <button
+              className="icon-button"
+              onClick={() => setCameraOpen(true)}
+              disabled={state.busy || attachments.length >= MAX_ATTACHMENTS}
+              title="拍照（摄像头）"
+              aria-label="拍照"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+                <circle cx="12" cy="13" r="3.5" />
+              </svg>
+            </button>
+            <button
+              className="icon-button"
+              onClick={exportConversation}
+              disabled={state.messages.length === 0}
+              title="导出对话为 HTML"
+              aria-label="导出对话为 HTML"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 4v11" />
+                <path d="M7 11l5 5 5-5" />
+                <path d="M5 19h14" />
+              </svg>
+            </button>
+          </div>
+          <div className="composer-right">
+            {balance && (
+              <>
+                <span
+                  className={`composer-balance${balance.available === false ? " unavailable" : ""}`}
+                  title={
+                    `${balance.source ? `${balance.source} ` : ""}账户余额：` +
+                    `${formatBalance(balance)}${balance.available === false ? "（不可用）" : ""}`
+                  }
+                >
+                  余额 {formatBalance(balance)}
+                </span>
+                {config && <span className="composer-status-sep">·</span>}
+              </>
+            )}
+            {config && (
+              <span className="composer-model" title={`当前模型：${configModelLabel(config)}`}>
+                {configModelLabel(config)}
+              </span>
+            )}
+            {state.busy && (
+              <button
+                className="icon-button"
+                onClick={() => vscode.postMessage({ type: "abort" })}
+                title="停止"
+                aria-label="停止"
+              >
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+                  <rect x="6" y="6" width="12" height="12" rx="2" />
+                </svg>
+              </button>
+            )}
+            <button
+              className="icon-button primary"
+              onClick={submit}
+              disabled={state.busy || (input.trim().length === 0 && attachments.length === 0)}
+              title="发送（Enter）"
+              aria-label="发送"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 19V5" />
+                <path d="M5 12l7-7 7 7" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+      {sessionUsage.usage && hasUsage(sessionUsage.usage) && (
+        <div className="composer-stats">
+          {sessionUsage.turns} 回合 · Tokens {formatUsageSummary(sessionUsage.usage)}
         </div>
       )}
 
-      {mode === "settings" ? (
-        <SettingsPanel
-          draft={draft}
-          config={config}
-          onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))}
-          onSave={saveSettings}
-        />
-      ) : (
-        <>
-          <div className="messages" ref={listRef}>
-            {systemPrompt && (
-              <details className="fold-block system-prompt-block">
-                <summary className="fold-summary">
-                  <FoldChevron />
-                  <ScrollText className="fold-icon" size={12} strokeWidth={1.75} aria-hidden="true" />
-                  <span className="fold-title">系统提示词</span>
-                </summary>
-                <div className="fold-body">
-                  <pre>{systemPrompt}</pre>
-                </div>
-              </details>
-            )}
-            {state.messages.length === 0 && (
-              <div className="empty-state">
-                <h3>Native Agent POC</h3>
-                <p>在下方输入任务，Agent 会读取工作区、调用工具并在需要时向你申请审批。</p>
-                <p>
-                  默认使用 Mock 模型离线演示完整链路：read_file、write_file、edit_file、run_command。
-                </p>
-                <p>
-                  开启联网搜索后可使用 web_search、web_fetch 获取实时信息，回答会附带来源链接。
-                </p>
-                <p>在左侧“设置”中可切换为 OpenAI 兼容模型并配置联网搜索。</p>
-              </div>
-            )}
-            {state.messages.map((message, index) => (
-              <Fragment key={message.id}>
-                {message.role === "user" && index > 0 && (
-                  <div className="turn-divider" aria-hidden="true">
-                    <span className="turn-divider-line" />
-                    <span className="turn-divider-dot" />
-                    <span className="turn-divider-line" />
-                  </div>
-                )}
-                <MessageView message={message} />
-              </Fragment>
-            ))}
-          </div>
-
-          {state.pendingApprovals.map((request) => (
-            <ApprovalCard key={request.id} request={request} onRespond={respondApproval} />
-          ))}
-
-          <div
-            className="composer"
-            onDragOver={(event) => event.preventDefault()}
-            onDrop={(event) => {
-              event.preventDefault();
-              void addFiles(Array.from(event.dataTransfer.files));
-            }}
-          >
-            {attachments.length > 0 && (
-              <div className="attachment-list">
-                {attachments.map((image, index) => (
-                  <div className="attachment-item" key={`${image.name ?? "image"}-${index}`}>
-                    <img src={image.dataUrl} alt={image.name ?? `图片 ${index + 1}`} />
-                    <button
-                      className="attachment-remove"
-                      title="移除图片"
-                      aria-label="移除图片"
-                      onClick={() =>
-                        setAttachments((current) => current.filter((_, i) => i !== index))
-                      }
-                    >
-                      <svg
-                        viewBox="0 0 24 24"
-                        width="10"
-                        height="10"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="3"
-                        strokeLinecap="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M6 6l12 12M18 6L6 18" />
-                      </svg>
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-            <textarea
-              value={input}
-              onChange={(event) => setInput(event.target.value)}
-              onPaste={(event) => {
-                const files: File[] = [];
-                for (const item of Array.from(event.clipboardData.items)) {
-                  if (item.kind === "file" && item.type.startsWith("image/")) {
-                    const file = item.getAsFile();
-                    if (file) {
-                      files.push(file);
-                    }
-                  }
-                }
-                if (files.length > 0) {
-                  event.preventDefault();
-                  void addFiles(files);
-                }
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                  event.preventDefault();
-                  submit();
-                }
-              }}
-              placeholder="描述任务，可粘贴或拖入图片"
-              rows={2}
-            />
-            <div className="composer-actions">
-              <div className="composer-left">
-                <button
-                  className="icon-button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={state.busy || attachments.length >= MAX_ATTACHMENTS}
-                  title="添加图片（也支持粘贴或拖拽）"
-                  aria-label="添加图片"
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    width="16"
-                    height="16"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <rect x="3" y="3" width="18" height="18" rx="3" />
-                    <circle cx="8.5" cy="8.5" r="1.5" />
-                    <path d="M21 15l-5-5L5 21" />
-                  </svg>
-                </button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  hidden
-                  onChange={(event) => {
-                    const files = Array.from(event.target.files ?? []);
-                    event.target.value = "";
-                    void addFiles(files);
-                  }}
-                />
-                <button
-                  className="icon-button"
-                  onClick={() => setCameraOpen(true)}
-                  disabled={state.busy || attachments.length >= MAX_ATTACHMENTS}
-                  title="拍照（摄像头）"
-                  aria-label="拍照"
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    width="16"
-                    height="16"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
-                    <circle cx="12" cy="13" r="3.5" />
-                  </svg>
-                </button>
-                <button
-                  className="icon-button"
-                  onClick={exportConversation}
-                  disabled={state.messages.length === 0}
-                  title="导出对话为 HTML"
-                  aria-label="导出对话为 HTML"
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    width="16"
-                    height="16"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M12 4v11" />
-                    <path d="M7 11l5 5 5-5" />
-                    <path d="M5 19h14" />
-                  </svg>
-                </button>
-              </div>
-              <div className="composer-right">
-                {balance && (
-                  <>
-                    <span
-                      className={`composer-balance${balance.available === false ? " unavailable" : ""}`}
-                      title={
-                        `${balance.source ? `${balance.source} ` : ""}账户余额：` +
-                        `${formatBalance(balance)}${balance.available === false ? "（不可用）" : ""}`
-                      }
-                    >
-                      余额 {formatBalance(balance)}
-                    </span>
-                    {config && <span className="composer-status-sep">·</span>}
-                  </>
-                )}
-                {config && (
-                  <span className="composer-model" title={`当前模型：${configModelLabel(config)}`}>
-                    {configModelLabel(config)}
-                  </span>
-                )}
-                {state.busy && (
-                  <button
-                    className="icon-button"
-                    onClick={() => vscode.postMessage({ type: "abort" })}
-                    title="停止"
-                    aria-label="停止"
-                  >
-                    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
-                      <rect x="6" y="6" width="12" height="12" rx="2" />
-                    </svg>
-                  </button>
-                )}
-                <button
-                  className="icon-button primary"
-                  onClick={submit}
-                  disabled={state.busy || (input.trim().length === 0 && attachments.length === 0)}
-                  title="发送（Enter）"
-                  aria-label="发送"
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    width="16"
-                    height="16"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M12 19V5" />
-                    <path d="M5 12l7-7 7 7" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-          </div>
-          {sessionUsage.usage && hasUsage(sessionUsage.usage) && (
-            <div className="composer-stats">
-              {sessionUsage.turns} 回合 · Tokens {formatUsageSummary(sessionUsage.usage)}
-            </div>
-          )}
-        </>
-      )}
-
-      {mode === "chat" && cameraOpen && (
+      {cameraOpen && (
         <CameraCapture onCapture={handleCameraCapture} onClose={() => setCameraOpen(false)} />
       )}
     </div>
   );
+}
+
+function HistoryApp() {
+  const [notice, setNotice] = useState<NoticeState | null>(null);
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [openIds, setOpenIds] = useState<string[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handler = (event: MessageEvent<ExtensionToWebviewMessage>) => {
+      const message = event.data;
+      switch (message.type) {
+        case "session_list": {
+          setSessions(message.sessions);
+          setActiveId(message.activeId);
+          setOpenIds(message.openIds);
+          setEditingId((current) =>
+            current && message.sessions.some((session) => session.id === current) ? current : null,
+          );
+          setConfirmDeleteId((current) =>
+            current && message.sessions.some((session) => session.id === current) ? current : null,
+          );
+          break;
+        }
+        case "notice": {
+          setNotice({ level: message.level, message: message.message });
+          break;
+        }
+        default:
+          break;
+      }
+    };
+    window.addEventListener("message", handler);
+    vscode.postMessage({ type: "init" });
+    return () => window.removeEventListener("message", handler);
+  }, []);
+
+  const openSession = (id: string) => {
+    vscode.postMessage({ type: "open_session", id });
+  };
+
+  const startRename = (session: SessionSummary) => {
+    setConfirmDeleteId(null);
+    setEditingId(session.id);
+    setEditingTitle(session.title);
+  };
+
+  const submitRename = (id: string) => {
+    const title = editingTitle.trim();
+    if (!title) {
+      return;
+    }
+    vscode.postMessage({ type: "rename_session", id, title });
+    setEditingId(null);
+    setEditingTitle("");
+  };
+
+  const cancelRename = () => {
+    setEditingId(null);
+    setEditingTitle("");
+  };
+
+  const requestDelete = (id: string) => {
+    setEditingId(null);
+    setEditingTitle("");
+    setConfirmDeleteId(id);
+  };
+
+  const confirmDelete = (id: string) => {
+    vscode.postMessage({ type: "delete_session", id });
+    setConfirmDeleteId(null);
+  };
+
+  return (
+    <div className="agent-root">
+      <NoticeBanner notice={notice} onClose={() => setNotice(null)} />
+      <SessionHistoryPanel
+        sessions={sessions}
+        activeId={activeId}
+        openIds={openIds}
+        busy={false}
+        editingId={editingId}
+        editingTitle={editingTitle}
+        confirmDeleteId={confirmDeleteId}
+        onLoad={openSession}
+        onStartRename={startRename}
+        onEditingTitleChange={setEditingTitle}
+        onSubmitRename={submitRename}
+        onCancelRename={cancelRename}
+        onRequestDelete={requestDelete}
+        onConfirmDelete={confirmDelete}
+        onCancelDelete={() => setConfirmDeleteId(null)}
+      />
+    </div>
+  );
+}
+
+function SettingsApp() {
+  const [config, setConfig] = useState<PublicConfig | null>(null);
+  const [notice, setNotice] = useState<NoticeState | null>(null);
+  const [draft, setDraft] = useState<DraftConfig>({
+    provider: "mock",
+    baseUrl: "https://api.openai.com/v1",
+    model: "gpt-4o-mini",
+    apiKey: "",
+    searchProvider: "deepseek",
+    searchApiKey: "",
+  });
+
+  useEffect(() => {
+    const handler = (event: MessageEvent<ExtensionToWebviewMessage>) => {
+      const message = event.data;
+      switch (message.type) {
+        case "init": {
+          setConfig(message.config);
+          break;
+        }
+        case "config_saved": {
+          setConfig(message.config);
+          setNotice({ level: "info", message: "设置已保存" });
+          break;
+        }
+        case "notice": {
+          setNotice({ level: message.level, message: message.message });
+          break;
+        }
+        default:
+          break;
+      }
+    };
+    window.addEventListener("message", handler);
+    vscode.postMessage({ type: "init" });
+    return () => window.removeEventListener("message", handler);
+  }, []);
+
+  useEffect(() => {
+    const base = config ?? {
+      provider: "mock" as AgentProvider,
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-4o-mini",
+      hasApiKey: false,
+      searchProvider: "deepseek" as SearchProviderId,
+      hasSearchApiKey: false,
+    };
+    setDraft({
+      provider: base.provider,
+      baseUrl: base.baseUrl,
+      model: base.model,
+      apiKey: "",
+      searchProvider: base.searchProvider,
+      searchApiKey: "",
+    });
+  }, [config]);
+
+  const saveSettings = () => {
+    vscode.postMessage({
+      type: "save_config",
+      config: {
+        provider: draft.provider,
+        baseUrl: draft.baseUrl,
+        model: draft.model,
+        apiKey: draft.apiKey.trim() || undefined,
+        searchProvider: draft.searchProvider,
+        searchApiKey: draft.searchApiKey.trim() || undefined,
+      },
+    });
+  };
+
+  return (
+    <div className="agent-root">
+      <NoticeBanner notice={notice} onClose={() => setNotice(null)} />
+      <SettingsPanel
+        draft={draft}
+        config={config}
+        onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))}
+        onSave={saveSettings}
+      />
+    </div>
+  );
+}
+
+export function App({ mode }: { mode: ViewKind }) {
+  if (mode === "history") {
+    return <HistoryApp />;
+  }
+  if (mode === "settings") {
+    return <SettingsApp />;
+  }
+  return <SessionApp />;
 }

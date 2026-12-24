@@ -1,3 +1,5 @@
+import type { SessionReplayEvent, SessionSummary } from "./session-log";
+
 export type AgentProvider = "mock" | "openai";
 
 export type SearchProviderId = "off" | "deepseek";
@@ -7,7 +9,6 @@ export interface AgentConfig {
   baseUrl: string;
   model: string;
   searchProvider: SearchProviderId;
-  disableCopilotChat: boolean;
 }
 
 export interface PublicConfig extends AgentConfig {
@@ -135,7 +136,15 @@ export type AgentEvent =
   | { type: "text_delta"; delta: string }
   | { type: "step_usage"; usage: TokenUsage }
   | { type: "tool_start"; call: ToolCall }
-  | { type: "tool_result"; callId: string; name: string; ok: boolean; content: string }
+  | {
+      type: "tool_result";
+      callId: string;
+      name: string;
+      ok: boolean;
+      content: string;
+      /** 本次工具调用的参数；用于持久化未产生 tool_start 的调用（审批被拒绝、未知工具） */
+      arguments?: Record<string, unknown>;
+    }
   | { type: "done"; finishReason: "completed" | "max_steps"; meta?: TurnMeta }
   | { type: "aborted"; meta?: TurnMeta }
   | { type: "error"; message: string; meta?: TurnMeta };
@@ -183,7 +192,6 @@ export interface SaveConfigInput {
   apiKey?: string;
   searchProvider?: SearchProviderId;
   searchApiKey?: string;
-  disableCopilotChat?: boolean;
 }
 
 export type WebviewToExtensionMessage =
@@ -192,6 +200,9 @@ export type WebviewToExtensionMessage =
   | { type: "approval_response"; requestId: string; approved: boolean }
   | { type: "abort" }
   | { type: "new_session" }
+  | { type: "open_session"; id: string }
+  | { type: "delete_session"; id: string }
+  | { type: "rename_session"; id: string; title: string }
   | { type: "save_config"; config: SaveConfigInput }
   | { type: "export_html"; bodyHtml: string }
   | { type: "open_url"; url: string };
@@ -203,5 +214,11 @@ export type ExtensionToWebviewMessage =
   | { type: "approval_resolved"; requestId: string; approved: boolean }
   | { type: "config_saved"; config: PublicConfig }
   | { type: "balance"; balance: ProviderBalance | null }
-  | { type: "session_reset" }
+  | {
+      type: "session_list";
+      activeId: string | null;
+      openIds: string[];
+      sessions: SessionSummary[];
+    }
+  | { type: "session_loaded"; sessionId: string | null; events: SessionReplayEvent[] }
   | { type: "notice"; level: "info" | "error"; message: string };

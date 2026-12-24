@@ -10,7 +10,7 @@ dev-env/
     code-server-4.151.0-windows-amd64/   # 运行时（已 gitignore）
     data/
       config.yaml                        # 本地实验配置（auth: none）
-      user-data/                         # VS Code / code-server 用户数据、coder.json、SecretStorage
+      user-data/                         # VS Code / code-server 用户数据、coder.json、扩展数据目录
       extensions/                        # 本地安装的扩展
   workspace/                             # code-server 打开的示例工作区（Agent 操作目录）
     hello.txt
@@ -97,11 +97,13 @@ pwsh scripts/code-server.ps1 --install-extension .\dist\native-agent-poc.vsix --
   `read_file -> write_file -> edit_file -> run_command`，其中后三步需要点击“允许”审批。
 - 使用真实模型：点击面板右上角“设置”，选择 `OpenAI 兼容接口`，填写 Base URL、模型名与 API Key。
   - DeepSeek 示例：Base URL `https://api.deepseek.com/v1`，模型 `deepseek-flash`
-  - API Key 保存在 VS Code `SecretStorage` 中，不写入源码或项目配置
+  - 模型配置、API Key 与会话历史统一保存在扩展数据目录
+    `dev-env/code-server/data/user-data/User/globalStorage/poc.native-agent-poc/`
+    下的 `settings.json`、`credentials.json` 与 `sessions/`，不写入源码或项目配置；其中 `credentials.json` 为明文，备份或共享数据目录时注意保护
 - 联网搜索：设置中默认选择 `DeepSeek Search API`，使用 DeepSeek 的 `/v1/tools/search` 与 `/v1/tools/fetch`；
   搜索 API Key 留空时复用模型 API Key，也可单独填写或选择关闭。启用后 Agent 可使用
   `web_search` / `web_fetch` 两个只读工具，回答附带来源链接。
-- 如果清空了 `dev-env/code-server/data/`，扩展、模型配置和 API Key 都会丢失，需要重新安装扩展并重新填写。
+- 如果清空了 `dev-env/code-server/data/`，扩展、模型配置、API Key 与会话历史都会丢失，需要重新安装扩展并重新填写。
 
 ## Windows 下 Explorer 加载问题记录
 

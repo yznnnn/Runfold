@@ -92,7 +92,7 @@ assistant_start(step)           # 开启一个 step（同一 turn 内可多次�
 | 渲染 | `MessageView` (`AssistantMessageView` / `AssistantStepView`) | 整个 turn 的步骤包在顶层可折叠「执行过程」容器中（箭头 + 「执行过程 · S 个步骤 · 工具调用 N 次」，工具数为 0 时不显示工具统计，默认展开）；多 step 时每个 step 有可折叠收缩条「步骤 N · 工具调用 M 次」，各级收缩条左对齐；step 内按「思考 → 工具执行 → 正文」顺序渲染，思考与每个工具调用使用统一折叠块样式；仅最后一个 step 在流式期间显示光标与「思考中...」占位 |
 | 终点收尾 | `done` / `aborted` / `error` 分支 | 关闭 `streaming`、写入本轮 `meta`、清空 `activeAssistantId` 与待审批 |
 
-持久化兼容：`loadPersistedState()` 会把旧版单 step 格式（顶层 `reasoning` / `content` / `toolCalls`）自动归一化为一个 step，历史记录不会因升级丢失。
+持久化：Webview 不再读取 `vscode.setState` 中的消息缓存，而是由扩展宿主通过 `session_loaded` 下发会话日志事件重建界面，详见 [persistence.md](./persistence.md)。
 
 ## 与主流 Harness 的对照
 
@@ -105,8 +105,9 @@ assistant_start(step)           # 开启一个 step（同一 turn 内可多次�
 
 ## 后续演进（尚未实现）
 
+已实现：append-only 会话事件日志与回放（Turn / Step 级持久化与历史会话恢复），见 [persistence.md](./persistence.md)。
+
 - 运行中追加/排队用户输入：需要允许运行中提交消息，并把 turn 终点改为「无待执行工具且无排队输入」；
-- append-only 会话事件日志与回放：当前 `messages` 与 Webview 状态是内存/快照，尚未持久化 step 级事件；
 - 子 Agent：每个子 Agent 拥有独立 Session/Turn/Step，父 Agent 视委派为一次工具调用；
 - 显式计划状态（todo_write / plan）、上下文压缩与超长工具结果外溢；
 - Step 级元信息（每步耗时、token 用量、结束原因）。
