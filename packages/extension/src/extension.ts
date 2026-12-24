@@ -12,6 +12,7 @@ import {
   createModelClient,
   createSearchProvider,
   defaultTools,
+  normalizeContextItem,
   normalizeContexts,
   parseImageDataUrl,
   readImageDimensions,
@@ -599,6 +600,61 @@ class NativeAgentController {
     return { error: "只能添加当前工作区内的文件" };
   }
 
+  /** 选择与会话面板不同的编辑器分组，已有其他分组则复用，否则分屏打开 */
+  private resolveContextTargetColumn(runtime: SessionRuntime): vscode.ViewColumn {
+    const sessionColumn = runtime.panel?.viewColumn;
+    if (sessionColumn === undefined) {
+      return vscode.ViewColumn.Beside;
+    }
+    const others = vscode.window.tabGroups.all.filter(
+      (group) => group.viewColumn !== sessionColumn,
+    );
+    if (others.length === 0) {
+      return vscode.ViewColumn.Beside;
+    }
+    others.sort(
+      (a, b) => Math.abs(a.viewColumn - sessionColumn) - Math.abs(b.viewColumn - sessionColumn),
+    );
+    return others[0]!.viewColumn;
+  }
+
+  /** 打开上下文引用的文件；选区上下文会同时选中对应行范围 */
+  async openContext(runtime: SessionRuntime, raw: ChatContextItem): Promise<void> {
+    try {
+      const context = normalizeContextItem(raw);
+      if (!context) {
+        return;
+      }
+      const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
+      if (!workspaceFolder) {
+        vscode.window.showWarningMessage("请先打开工作区文件夹");
+        return;
+      }
+      const uri = vscode.Uri.joinPath(workspaceFolder.uri, ...context.path.split("/"));
+      const document = await vscode.workspace.openTextDocument(uri);
+      const editor = await vscode.window.showTextDocument(document, {
+        viewColumn: this.resolveContextTargetColumn(runtime),
+        preview: false,
+        preserveFocus: false,
+      });
+      if (context.kind !== "selection" || document.lineCount === 0) {
+        return;
+      }
+      const startLine = Math.min(Math.max(1, context.startLine), document.lineCount);
+      const endLine = Math.min(Math.max(startLine, context.endLine), document.lineCount);
+      const range = new vscode.Range(
+        new vscode.Position(startLine - 1, 0),
+        new vscode.Position(endLine - 1, document.lineAt(endLine - 1).text.length),
+      );
+      editor.selection = new vscode.Selection(range.start, range.end);
+      editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.output.appendLine(`[context] 打开上下文文件失败：${message}`);
+      vscode.window.showErrorMessage(`打开文件失败：${message}`);
+    }
+  }
+
   async addFileContext(uri?: vscode.Uri): Promise<void> {
     try {
       const providedUri =
@@ -894,6 +950,10 @@ class NativeAgentController {
       }
       case "export_html": {
         await this.exportHtml(runtime, String(message.bodyHtml ?? ""));
+        break;
+      }
+      case "open_context": {
+        await this.openContext(runtime, message.context);
         break;
       }
       case "open_url": {

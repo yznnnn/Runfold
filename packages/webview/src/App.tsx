@@ -1697,11 +1697,18 @@ function AssistantMessageView({ message }: { message: UiAssistantMessage }) {
 
 function ContextChipView({ item }: { item: ChatContextItem }) {
   const range = contextRangeLabel(item);
+  const description = formatContextDescription(item);
   return (
-    <span className="context-chip" title={formatContextDescription(item)}>
+    <button
+      type="button"
+      className="context-chip context-chip-button"
+      title={`${description}（点击打开）`}
+      aria-label={`打开 ${description}`}
+      onClick={() => vscode.postMessage({ type: "open_context", context: item })}
+    >
       <span className="context-chip-name">{contextFileName(item)}</span>
       {range && <span className="context-chip-range">{range}</span>}
-    </span>
+    </button>
   );
 }
 

@@ -300,6 +300,7 @@ export type WebviewToExtensionMessage =
   | { type: "get_session_details" }
   | { type: "save_config"; config: SaveConfigInput }
   | { type: "export_html"; bodyHtml: string }
+  | { type: "open_context"; context: ChatContextItem }
   | { type: "open_url"; url: string };
 
 export type ExtensionToWebviewMessage =

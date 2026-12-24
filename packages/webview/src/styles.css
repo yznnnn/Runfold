@@ -521,6 +521,16 @@ body {
   white-space: nowrap;
 }
 
+.context-chip-button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.context-chip-button:hover {
+  border-color: var(--vscode-focusBorder, #007fd4);
+  background: rgba(128, 128, 128, 0.24);
+}
+
 .context-chip-name,
 .context-chip-range {
   min-width: 0;
