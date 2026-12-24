@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   History,
+  Info,
   Pencil,
   ScrollText,
   Trash2,
@@ -21,6 +22,7 @@ import type {
   ProviderBalance,
   PublicConfig,
   SearchProviderId,
+  SessionDetails,
   TokenUsage,
   TurnMeta,
 } from "../../agent-core/src/types";
@@ -69,6 +71,8 @@ interface UiAssistantStep {
   content: string;
   toolCalls: UiToolCall[];
   usage?: TokenUsage;
+  /** 模型请求耗时（毫秒，不含工具执行时间），用于计算输出 token 速度 */
+  generationMs?: number;
   startedAt?: number;
   endedAt?: number;
 }
@@ -150,6 +154,14 @@ function buildUiStateFromEvents(events: SessionReplayEvent[]): UiState {
     }
     if (event.type === "step") {
       const assistant = ensureAssistant(event.turnId);
+      const generationMs =
+        typeof event.generationMs === "number"
+          ? event.generationMs
+          : event.usage &&
+              (event.toolCalls ?? []).length === 0 &&
+              event.endedAt >= event.startedAt
+            ? event.endedAt - event.startedAt
+            : undefined;
       assistant.steps.push({
         reasoning: event.reasoning ?? "",
         content: event.content ?? "",
@@ -163,6 +175,7 @@ function buildUiStateFromEvents(events: SessionReplayEvent[]): UiState {
           ...(tool.endedAt !== undefined ? { endedAt: tool.endedAt } : {}),
         })),
         ...(event.usage ? { usage: event.usage } : {}),
+        ...(generationMs !== undefined && generationMs >= 0 ? { generationMs } : {}),
         startedAt: event.startedAt,
         endedAt: event.endedAt,
       });
@@ -298,9 +311,16 @@ function applyAgentEvent(state: UiState, event: AgentEvent): UiState {
       }));
     }
     case "step_usage": {
+      const now = Date.now();
       const { state: next, id } = ensureActive(state);
       return updateAssistant(next, id, (message) =>
-        updateLastStep(message, (step) => ({ ...step, usage: event.usage })),
+        updateLastStep(message, (step) => ({
+          ...step,
+          usage: event.usage,
+          ...(step.startedAt !== undefined
+            ? { generationMs: Math.max(0, now - step.startedAt) }
+            : {}),
+        })),
       );
     }
     case "tool_start": {
@@ -753,12 +773,37 @@ function hasUsage(usage: TokenUsage | undefined): usage is TokenUsage {
   return !!usage && (usage.promptTokens > 0 || usage.completionTokens > 0);
 }
 
-function summarizeSessionUsage(messages: UiMessage[]): { turns: number; usage?: TokenUsage } {
+function formatTokenSpeed(speed: number): string {
+  if (!Number.isFinite(speed) || speed <= 0) {
+    return "";
+  }
+  const rounded = speed >= 100 ? Math.round(speed) : Math.round(speed * 10) / 10;
+  return `${rounded.toLocaleString("en-US")} tok/s`;
+}
+
+function summarizeSessionUsage(messages: UiMessage[]): {
+  turns: number;
+  usage?: TokenUsage;
+  speed?: number;
+} {
   let turns = 0;
   let usage: TokenUsage | undefined;
+  let outputTokens = 0;
+  let generationMs = 0;
   for (const message of messages) {
     if (message.role !== "assistant") {
       continue;
+    }
+    for (const step of message.steps) {
+      if (!step.usage || step.generationMs === undefined || step.generationMs <= 0) {
+        continue;
+      }
+      const stepOutputTokens =
+        step.usage.completionTokens || step.usage.reasoningTokens || 0;
+      if (stepOutputTokens > 0) {
+        outputTokens += stepOutputTokens;
+        generationMs += step.generationMs;
+      }
     }
     const turnUsage = sumStepsUsage(message.steps);
     if (hasUsage(turnUsage)) {
@@ -766,7 +811,9 @@ function summarizeSessionUsage(messages: UiMessage[]): { turns: number; usage?: 
       usage = addUsage(usage, turnUsage);
     }
   }
-  return { turns, usage };
+  const speed =
+    generationMs > 0 && outputTokens > 0 ? outputTokens / (generationMs / 1000) : undefined;
+  return { turns, usage, ...(speed !== undefined ? { speed } : {}) };
 }
 
 function toolDurationMs(tool: UiToolCall): number | undefined {
@@ -1401,10 +1448,13 @@ function SessionApp() {
   const [balance, setBalance] = useState<ProviderBalance | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [notice, setNotice] = useState<NoticeState | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [details, setDetails] = useState<SessionDetails | null>(null);
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<ImageAttachment[]>([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const detailsOverlayRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let pendingDelta = "";
@@ -1472,6 +1522,10 @@ function SessionApp() {
           setNotice(null);
           break;
         }
+        case "session_details": {
+          setDetails(message.details);
+          break;
+        }
         case "notice": {
           setNotice({ level: message.level, message: message.message });
           break;
@@ -1497,6 +1551,21 @@ function SessionApp() {
       element.scrollTop = element.scrollHeight;
     }
   }, [state.messages, state.pendingApprovals]);
+
+  useEffect(() => {
+    if (!detailsOpen) {
+      return;
+    }
+    detailsOverlayRef.current?.focus({ preventScroll: true });
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setDetailsOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [detailsOpen]);
 
   const addFiles = async (files: File[]) => {
     const imageFiles = files.filter((file) => file.type.startsWith("image/"));
@@ -1563,6 +1632,12 @@ function SessionApp() {
       return;
     }
     vscode.postMessage({ type: "export_html", bodyHtml: buildExportBody(container) });
+  };
+
+  const openDetails = () => {
+    setDetails(null);
+    setDetailsOpen(true);
+    vscode.postMessage({ type: "get_session_details" });
   };
 
   const sessionUsage = summarizeSessionUsage(state.messages);
@@ -1760,6 +1835,14 @@ function SessionApp() {
                 <path d="M5 19h14" />
               </svg>
             </button>
+            <button
+              className="icon-button"
+              onClick={openDetails}
+              title="会话详情"
+              aria-label="会话详情"
+            >
+              <Info size={16} strokeWidth={1.8} aria-hidden="true" />
+            </button>
           </div>
           <div className="composer-right">
             {balance && (
@@ -1821,6 +1904,67 @@ function SessionApp() {
       {sessionUsage.usage && hasUsage(sessionUsage.usage) && (
         <div className="composer-stats">
           {sessionUsage.turns} 回合 · Tokens {formatUsageSummary(sessionUsage.usage)}
+          {sessionUsage.speed !== undefined &&
+            ` · 生成速度 ${formatTokenSpeed(sessionUsage.speed)}`}
+        </div>
+      )}
+
+      {detailsOpen && (
+        <div
+          ref={detailsOverlayRef}
+          className="details-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="会话详情"
+          tabIndex={-1}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setDetailsOpen(false);
+            }
+          }}
+        >
+          <div className="details-modal">
+            <div className="details-modal-header">
+              <span className="details-modal-title">
+                <Info size={14} strokeWidth={1.75} aria-hidden="true" />
+                会话详情
+              </span>
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => setDetailsOpen(false)}
+                title="关闭"
+                aria-label="关闭"
+              >
+                <X size={14} strokeWidth={2} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="details-body">
+              {details ? (
+                <dl className="details-list">
+                  <div className="details-row">
+                    <dt>会话 ID</dt>
+                    <dd>
+                      <code>{details.sessionId}</code>
+                    </dd>
+                  </div>
+                  <div className="details-row">
+                    <dt>存储地址</dt>
+                    <dd>
+                      <code className="details-path">{details.filePath}</code>
+                    </dd>
+                  </div>
+                  {!details.exists && (
+                    <div className="details-hint">
+                      会话尚未写入磁盘，将在发送首条消息后创建。
+                    </div>
+                  )}
+                </dl>
+              ) : (
+                <div className="details-loading">加载中…</div>
+              )}
+            </div>
+          </div>
         </div>
       )}
 

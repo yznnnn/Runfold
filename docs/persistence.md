@@ -188,6 +188,7 @@
 | `content` | 正文内容，可为空串或省略 |
 | `toolCalls` | 可选；为空或省略表示该 Step 无工具调用 |
 | `usage` | 可选；该 Step 的 token 用量 |
+| `generationMs` | 可选；模型请求耗时（毫秒，从 Step 开始到收到 `step_usage`，不含后续工具执行时间），用于统计平均输出 token 速度 |
 | `interrupted` | 可选布尔值；`true` 表示被中止或出错的未完成 Step，见下文 |
 
 `toolCalls[]` 字段：
@@ -283,7 +284,7 @@ Webview 不再自行从 `setState` 恢复消息，而由扩展宿主在初始化
 | `step.toolCalls[]` | `UiToolCall`：`callId = id`、`name`、`argsText` 由 `arguments` 格式化、`status` 映射为 `done` / `error`、`result`、起止时间 |
 | `turn_end` | 该 Turn 助手消息的 `meta`、`error`；关闭 streaming 状态 |
 
-- 会话累计统计（回合数、总 Tokens）由各 Step 的 `usage` 与 `turn_end` 数量直接汇总，无需额外持久化。
+- 会话累计统计（回合数、总 Tokens、平均生成速度）由各 Step 的 `usage`、`generationMs` 与 `turn_end` 数量直接汇总，无需额外持久化；旧日志缺少 `generationMs` 时，对无工具调用的 Step 回退使用 `endedAt - startedAt` 估算生成耗时。
 - 被中止且没有任何正文与工具调用的 Turn 沿用 `session-model.md` 的展示规则（补「（已停止）」占位）；被中止但已有部分内容的 Step 以非 streaming 状态展示已保存内容。
 - 恢复后的会话再次发送消息时，新 Turn 的 `turnId` 在会话内已有最大值基础上递增，Step `index` 在每个 Turn 内从 0 重新计数。
 

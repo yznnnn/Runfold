@@ -43,6 +43,8 @@ export interface SessionStepRecord {
   content?: string;
   toolCalls?: SessionToolCallRecord[];
   usage?: TokenUsage;
+  /** 模型请求耗时（毫秒，不含工具执行时间），用于统计输出 token 速度 */
+  generationMs?: number;
   interrupted?: boolean;
 }
 

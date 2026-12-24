@@ -6,6 +6,7 @@ import {
   type ChatMessage,
   type ImageAttachment,
   type PersistedUserImage,
+  type SessionDetails,
   type SessionEventRecord,
   type SessionHeaderRecord,
   type SessionIndex,
@@ -166,6 +167,9 @@ function normalizeEventRecord(raw: Record<string, unknown>): SessionEventRecord 
         ...(typeof raw.content === "string" && raw.content ? { content: raw.content } : {}),
         ...(toolCalls ? { toolCalls } : {}),
         ...(isRecord(raw.usage) ? { usage: raw.usage as unknown as TokenUsage } : {}),
+        ...(typeof raw.generationMs === "number" && raw.generationMs >= 0
+          ? { generationMs: raw.generationMs }
+          : {}),
         ...(raw.interrupted === true ? { interrupted: true } : {}),
       };
     }
@@ -393,6 +397,19 @@ export class SessionStore {
 
   createSessionId(): string {
     return crypto.randomUUID();
+  }
+
+  async getSessionDetails(sessionId: string): Promise<SessionDetails> {
+    this.assertSessionId(sessionId);
+    const filePath = this.sessionFile(sessionId);
+    let exists = false;
+    try {
+      await fs.access(filePath);
+      exists = true;
+    } catch {
+      // 尚未发言的新会话还没有会话文件
+    }
+    return { sessionId, filePath, exists };
   }
 
   async flush(): Promise<void> {

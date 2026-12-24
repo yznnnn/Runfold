@@ -213,6 +213,7 @@ interface BuildingStep {
   content: string;
   toolCalls: BuildingToolCall[];
   usage?: TokenUsage;
+  generationMs?: number;
 }
 
 function maxTurnNumber(events: Array<{ turnId: string }>): number {
@@ -609,6 +610,19 @@ class NativeAgentController {
         this.rejectAllApprovals(runtime);
         break;
       }
+      case "get_session_details": {
+        try {
+          const details = await this.sessionStore.getSessionDetails(runtime.sessionId);
+          this.postToRuntime(runtime, { type: "session_details", details });
+        } catch (error) {
+          this.postToRuntime(runtime, {
+            type: "notice",
+            level: "error",
+            message: `读取会话详情失败：${error instanceof Error ? error.message : String(error)}`,
+          });
+        }
+        break;
+      }
       case "export_html": {
         await this.exportHtml(runtime, String(message.bodyHtml ?? ""));
         break;
@@ -788,6 +802,7 @@ class NativeAgentController {
         ...(step.content ? { content: step.content } : {}),
         ...(toolCalls.length > 0 ? { toolCalls } : {}),
         ...(step.usage ? { usage: step.usage } : {}),
+        ...(step.generationMs !== undefined ? { generationMs: step.generationMs } : {}),
         ...(interrupted ? { interrupted: true } : {}),
       };
       enqueuePersist(() => this.sessionStore.appendStep(sessionId, record));
@@ -851,7 +866,9 @@ class NativeAgentController {
           break;
         }
         case "step_usage": {
-          ensureStep(now).usage = event.usage;
+          const step = ensureStep(now);
+          step.usage = event.usage;
+          step.generationMs = Math.max(0, now - step.startedAt);
           break;
         }
         case "tool_start": {

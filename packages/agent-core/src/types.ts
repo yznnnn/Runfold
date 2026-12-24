@@ -194,6 +194,14 @@ export interface SaveConfigInput {
   searchApiKey?: string;
 }
 
+export interface SessionDetails {
+  sessionId: string;
+  /** 会话 JSONL 文件的绝对路径 */
+  filePath: string;
+  /** 会话文件是否已写入磁盘（未发言的新会话为 false） */
+  exists: boolean;
+}
+
 export type WebviewToExtensionMessage =
   | { type: "init" }
   | { type: "send_prompt"; text: string; images?: ImageAttachment[] }
@@ -203,6 +211,7 @@ export type WebviewToExtensionMessage =
   | { type: "open_session"; id: string }
   | { type: "delete_session"; id: string }
   | { type: "rename_session"; id: string; title: string }
+  | { type: "get_session_details" }
   | { type: "save_config"; config: SaveConfigInput }
   | { type: "export_html"; bodyHtml: string }
   | { type: "open_url"; url: string };
@@ -221,4 +230,5 @@ export type ExtensionToWebviewMessage =
       sessions: SessionSummary[];
     }
   | { type: "session_loaded"; sessionId: string | null; events: SessionReplayEvent[] }
+  | { type: "session_details"; details: SessionDetails }
   | { type: "notice"; level: "info" | "error"; message: string };
