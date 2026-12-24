@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import * as crypto from "node:crypto";
 import {
   AgentSession,
+  buildDefaultSystemPrompt,
   coreTools,
   createModelClient,
   createSearchProvider,
@@ -17,7 +18,7 @@ import {
   type SearchProviderId,
   type WebviewToExtensionMessage,
 } from "../../agent-core/src/index";
-import { VsCodeAgentHost } from "./host";
+import { describeRuntimeEnvironment, VsCodeAgentHost } from "./host";
 import { fetchProviderBalance } from "./balance";
 
 const CONFIG_KEY = "nativeAgent.config";
@@ -101,7 +102,12 @@ function modelDisplayName(config: AgentConfig): string {
 
 class NativeAgentController {
   private readonly views = new Map<ViewKind, vscode.WebviewView>();
-  private readonly session = new AgentSession({ tools: defaultTools });
+  private readonly session = new AgentSession({
+    tools: defaultTools,
+    systemPrompt: buildDefaultSystemPrompt({
+      environment: describeRuntimeEnvironment(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath),
+    }),
+  });
   private readonly pendingApprovals = new Map<string, (approved: boolean) => void>();
   private abortController?: AbortController;
   private busy = false;

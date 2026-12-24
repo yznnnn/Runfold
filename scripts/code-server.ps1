@@ -36,6 +36,8 @@ $paths = @("--config", $config, "--user-data-dir", $userData, "--extensions-dir"
 
 if ($args.Count -eq 0) {
     $port = if ($env:CODE_SERVER_PORT) { $env:CODE_SERVER_PORT } else { "8080" }
+    # 回写实际端口，供扩展宿主在系统提示词中提示 Agent 避开该端口
+    $env:CODE_SERVER_PORT = $port
     $startArgs = @(
         "--bind-addr", "127.0.0.1:$port",
         "--auth", "none",

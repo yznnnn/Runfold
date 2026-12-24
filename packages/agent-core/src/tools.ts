@@ -55,7 +55,8 @@ const editFileSpec: ToolSpec = {
 
 const runCommandSpec: ToolSpec = {
   name: "run_command",
-  description: "在工作区根目录执行 shell 命令并返回退出码与输出。此操作需要用户审批。",
+  description:
+    "在工作区根目录执行 shell 命令并返回退出码与输出（Windows 为 cmd.exe，其他平台为 bash，具体见系统提示词的运行环境）。此操作需要用户审批。",
   parameters: {
     type: "object",
     properties: {
