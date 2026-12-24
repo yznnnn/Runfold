@@ -2,7 +2,7 @@
 
 本文记录 code-server 原生 Agent 的浏览器控制方案：使用内置工具驱动无头浏览器，并将浏览器画面实时投射到 code-server 的编辑器标签页中，让用户可以看到 Agent 的每一步操作。联网搜索不在本文范围内（见 [mcp-and-skills.md](./mcp-and-skills.md)）。
 
-当前状态：Phase 1、Phase 2（连续画面投影、页面查找、标签页、控制台/网络日志、对话框处理、投影面板恢复）以及 Phase 2.5 低延迟投影与自适应视口均已实现，并在本地 code-server（Windows + 无头 Edge）验证通过；`executablePath` 配置 / Chromium 下载引导与人工接管（Phase 3）待实施。
+当前状态：Phase 1、Phase 2（连续画面投影、页面查找、标签页、控制台/网络日志、对话框处理、投影面板恢复）、Phase 2.5 低延迟投影与自适应视口，以及 Phase 3 手动公网浏览器与人工接管均已实现，并在本地 code-server（Windows + 无头 Edge）验证通过；`executablePath` 配置 / Chromium 下载引导、独立持久化 profile 与 WebRTC 等进一步优化仍待按需实施。
 
 ## 一、目标与非目标
 
@@ -236,10 +236,17 @@ Webview → 扩展：
 ```ts
 type BrowserPanelCommand =
   | { type: "ready" }
-  | { type: "frame_ack"; seq: number }
-  | { type: "navigate"; url: string }   // 后续手动浏览预留
-  | { type: "back" }                    // 后续手动浏览预留
-  | { type: "reload" };                 // 后续手动浏览预留
+  | { type: "frame_ack"; seq: number } // 兼容保留，低延迟模式已不再阻塞下一帧
+  | { type: "resize"; width: number; height: number }
+  | { type: "navigate"; url: string }
+  | { type: "back" }
+  | { type: "forward" }
+  | { type: "reload" }
+  | { type: "takeover"; enabled: boolean }
+  | { type: "mouse"; action: "move" | "down" | "up"; x: number; y: number; button?: "left" | "middle" | "right"; clickCount?: number }
+  | { type: "wheel"; deltaX: number; deltaY: number; x: number; y: number }
+  | { type: "key"; key: string; modifiers?: Array<"Alt" | "Control" | "Meta" | "Shift"> }
+  | { type: "text"; text: string };
 ```
 
 ### 动作坐标叠加
@@ -426,3 +433,63 @@ type BrowserPanelCommand =
 - 后端探针：会话创建前设置 `600×900` 视口生效；运行中调整到 `800×500` 后页面 `window.innerWidth/innerHeight` 同步变为 `800×500`；超限尺寸 `3000×2000` 夹取为 `1400×1000`；新标签页继承当前视口；连续画面在 900ms 内收到 13 帧（50ms 一次的页面更新），帧尺寸与视口一致。
 - code-server 端到端：模型调用 `browser_navigate` / `browser_click` / `browser_snapshot`，页面自报尺寸 `523×955` 与投影容器尺寸 `523×955` 完全一致（此前为固定 `1280×720`）；画布左上角像素为页面背景色 `#edf7ff`，无留白；模型回合结束后对画布连续 10 次采样得到 10 个不同画面，画面更新流畅。
 - 后续可选：增加帧时间戳埋点量化各段耗时，并根据 Webview 绘制耗时/丢帧率实现自适应帧率与弱网回退。
+
+## 十六、Phase 3：手动公网浏览器与人工接管
+
+实现状态：已完成并验证。
+
+### 独立手动浏览器
+
+- 新增命令 `nativeAgent.openBrowser`（「打开浏览器」）：可从命令面板执行，也作为「会话历史」视图标题栏的地球图标按钮出现。
+- 每次打开生成独立浏览器会话标识 `manual-<随机hex>`，对应一个投影标签页；**不依赖 Agent 会话**，不创建会话日志文件。
+- 浏览器能力未启用时给出提示，不打开面板。
+- 手动浏览器面板与 Agent 投影面板共用同一套 `BrowserSession` / `BrowserPanelManager` / Webview 前端：地址栏、导航按钮、自适应视口、连续画面与投影恢复均复用。
+- 关闭手动浏览器标签页即关闭对应 `BrowserSession` 并清理期望流/视口状态；刷新后通过 WebviewPanelSerializer 恢复面板，再次导航时按需重建会话。
+
+### 地址栏与导航
+
+- 面板工具栏提供后退、前进、刷新按钮与地址栏；地址栏回车后发送 `navigate` 指令。
+- URL 规范化：带协议按原样校验；`localhost`、`127.x`、`10.x`、`192.168.x`、`172.16-31.x` 等本地/内网地址默认补 `http://`，其余补 `https://`；仍由 `validateBrowserUrl` 拒绝非 http/https 与云元数据/链路本地地址。
+- 面板指令由 `BrowserPanelManager.onCommand` 转发到控制器，直接调用 `BrowserSession` 方法（用户手动操作不经过模型审批）；导航失败等错误通过面板 `state(error)` 展示。
+- 新增 `BrowserSession.goForward()` 与 `reload()`，动作类型扩展 `forward` / `reload`，投影页显示对应动作提示。
+
+### 人工接管输入
+
+- 工具栏「接管 / 交还」按钮切换接管模式；接管时头部显示「手动接管」徽标，画面区域覆盖透明交互层捕获指针事件，并聚焦隐藏 textarea 捕获键盘与输入法。
+- 输入转发协议（Webview → 扩展）：
+  - `mouse`：`move` / `down` / `up`，携带逻辑视口坐标、按键（left/middle/right）与 `clickCount`（双击自动累计）；
+  - `wheel`：滚轮 `deltaX/deltaY` 与坐标；
+  - `key`：非文本按键与修饰键组合（如 `Enter`、`Backspace`、`Tab`、方向键、`Control+a`）；
+  - `text`：普通字符、输入法提交文本与粘贴文本。
+- 坐标映射：Webview 按 Canvas 绘制矩形（含缩放与居中偏移）把指针坐标换算成页面逻辑视口 CSS 像素；自适应视口下绘制矩形与视口一致。
+- 扩展侧 `BrowserSession` 提供 `inputMouse/inputWheel/inputKey/inputText`，通过单一会话输入队列串行执行，避免鼠标按下/抬起与按键顺序错乱；鼠标移动在 Webview 侧 16ms 节流。
+- 文本框输入走 `page.keyboard.insertText()`，支持中文输入法组合提交；`compositionstart` 期间不转发中间拼音；粘贴事件读取剪贴板文本直接发送 `text`；普通可打印字符由隐藏 textarea 的 input 事件统一转发。
+- 已知限制：按键以按下即转发 `press` 为主，不支持长按连续保持；页面内复制（Ctrl+C）与下载/文件上传尚未支持；手动浏览与 Agent 共用同一临时隔离上下文，不持久化登录态。
+
+### 验证结果
+
+- 后端探针：`back` / `goForward` / `reload` 页面与动作事件正确；人工输入注入可点击固定坐标按钮、在输入框填入「你好」、发送 Enter 触发按键事件、滚轮累计 120；全屏 textarea 点击后输入「手动接管输入测试」成功。
+- code-server 端到端：通过命令面板「打开浏览器」打开独立浏览器标签页（无会话标签、无新增会话日志文件）；地址栏打开页面、页面背景铺满容器；导航到 `/page2` 后后退、前进、刷新均正确；打开手动接管页后点击「接管」，通过真实鼠标点击与输入文本使画布中心像素从 `#eef7ff` 变为 `#ffddaa`，点击「交还」后交互层关闭。
+
+## 十七、延迟优化的外部调研与后续方向
+
+已实施的低延迟改造（立即 ack、25fps 上限、latest-wins、原始 base64 + `createImageBitmap`、自适应视口）与社区实践一致：
+
+- CDP `Page.startScreencast` 每帧以 base64 负载随控制通道发送，且**必须确认当前帧后浏览器才会发送下一帧**；在派发/序列化前立即 `screencastFrameAck` 是降低延迟的常见做法（确认时要使用事件里的 `sessionId`）。我们的实现与该做法一致。
+- `startScreencast` 支持 `format`（jpeg/png）、`quality`（仅 JPEG）、`maxWidth` / `maxHeight`（Chrome 保持宽高比且不会放大）与 `everyNthFrame`；我们通过自适应视口把逻辑尺寸控制在 1400×1000 内，避免大容器二次缩放。
+- VS Code Webview API 的 `webview.postMessage` 只面向 JSON 可序列化数据；官方更新说明明确提到发送 `Uint8Array` 接收方得到的是普通对象，因此当前使用原始 base64 传输是兼容且正确的选择，而不是直接传二进制。
+
+仍可继续优化的方向：
+
+1. **本地二进制通道**：如果 base64 编解码或 Webview IPC 成为瓶颈，可由扩展启动仅绑定 `127.0.0.1` 的短期 WebSocket/MessagePort 通道推送 JPEG/WebP 二进制帧，Webview 直接 `Blob + createImageBitmap`；需要额外端口、鉴权与 `connect-src` CSP 配置，复杂度中等。WebRTC（VP8/H.264 硬件编码）可进一步追求 <200ms 远程观感，但引入信令、编码与 ICE 等大量基础设施，当前场景不划算。
+2. **自适应帧率/画质**：依据 Webview 解码耗时、丢帧率与 `postMessage` 拥塞情况动态在 10–30fps 与 JPEG 45–70 间调整；静态页面降帧，动画/视频场景优先保证帧率而非分辨率。
+3. **耗时埋点**：在帧事件中附带 CDP 时间戳、扩展转发时间、Webview 解码完成与 Canvas 绘制时间，量化各段延迟后再决定是否引入二进制通道。
+4. **输入链路**：当前人工接管鼠标移动 16ms 节流、输入队列串行；若需更低输入延迟，可改用 CDP `Input.dispatchMouseEvent` / `dispatchKeyEvent` 直发并做移动事件合并（只保留最新坐标）。
+
+参考资料：
+- [Screencast | RubyCDP（Page.startScreencast 参数说明）](https://docs.rubycdp.com/docs/ferrum/screencast/)
+- [erdgeist.org（CDP screencast 立即 ack 与 sessionId 说明）](https://erdgeist.org/blog/)
+- [VS Code Webview API（postMessage 仅发送 JSON 可序列化数据）](https://code.visualstudio.com/api/extension-guides/webview)
+- [VS Code v1.56 Release Notes（Uint8Array 传递限制说明）](https://code.visualstudio.com/updates/v1_56)
+- [Live Streaming Test Runs with WebRTC | QA Wolf](https://www.qawolf.com/blog/live-streaming-test-runs)
+- [WebRTC Screen Sharing | LiveAPI](https://liveapi.com/blog/webrtc-screen-sharing/)
