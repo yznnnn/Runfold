@@ -5,10 +5,12 @@ function stringProp(description: string) {
   return { type: "string", description };
 }
 
+const IMAGE_FILE_PATTERN = /\.(png|jpe?g|webp|gif)$/i;
+
 const readFileSpec: ToolSpec = {
   name: "read_file",
   description:
-    "读取工作区内的文本文件。可用 startLine / endLine 指定 1-based 行范围，不传时默认返回前 500 行。",
+    "读取工作区内的文本文件。可用 startLine / endLine 指定 1-based 行范围，不传时默认返回前 500 行。也可以读取图片文件（PNG/JPEG/WebP/GIF），会把图片作为视觉内容附在工具结果之后（需要当前模型支持图片输入）。",
   parameters: {
     type: "object",
     properties: {
@@ -236,6 +238,22 @@ export const coreTools: ToolDefinition[] = [
     spec: readFileSpec,
     async execute(args, { host }) {
       const path = asString(args.path, "path");
+      if (IMAGE_FILE_PATTERN.test(path) && host.readImage) {
+        const image = await host.readImage(path);
+        return {
+          ok: true,
+          content: json({
+            path,
+            type: "image",
+            mime: image.mime,
+            bytes: image.bytes,
+            ...(image.width !== undefined ? { width: image.width } : {}),
+            ...(image.height !== undefined ? { height: image.height } : {}),
+            message: "图片内容已随工具结果附带，可直接查看图片。",
+          }),
+          images: [image.attachment],
+        };
+      }
       const result = await host.readFile(path, {
         startLine: asOptionalNumber(args.startLine),
         endLine: asOptionalNumber(args.endLine),

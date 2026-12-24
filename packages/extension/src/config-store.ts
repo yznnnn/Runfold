@@ -14,6 +14,7 @@ export const DEFAULT_CONFIG: AgentConfig = {
   baseUrl: "https://api.openai.com/v1",
   model: "gpt-4o-mini",
   searchProvider: "deepseek",
+  supportsVision: true,
 };
 
 export interface LoadedConfig {
@@ -42,6 +43,7 @@ function normalizeConfig(raw: unknown): AgentConfig {
         ? stored.model.trim()
         : DEFAULT_CONFIG.model,
     searchProvider: stored.searchProvider === "off" ? "off" : "deepseek",
+    supportsVision: stored.supportsVision !== false,
   };
 }
 
@@ -116,6 +118,7 @@ export class ConfigStore {
       baseUrl: String(input.baseUrl ?? "").trim() || DEFAULT_CONFIG.baseUrl,
       model: String(input.model ?? "").trim() || DEFAULT_CONFIG.model,
       searchProvider: input.searchProvider === "off" ? "off" : "deepseek",
+      supportsVision: input.supportsVision !== false,
     };
     await atomicWriteJson(this.settingsPath, {
       schemaVersion: CONFIG_SCHEMA_VERSION,

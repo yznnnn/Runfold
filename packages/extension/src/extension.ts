@@ -5,11 +5,15 @@ import * as os from "node:os";
 import * as path from "node:path";
 import {
   AgentSession,
+  MAX_IMAGE_DIMENSION,
   buildDefaultSystemPrompt,
   coreTools,
   createModelClient,
   createSearchProvider,
   defaultTools,
+  parseImageDataUrl,
+  readImageDimensions,
+  sniffImageMime,
   type AgentConfig,
   type AgentEvent,
   type ApprovalRequest,
@@ -37,7 +41,8 @@ import { isSafeFileId } from "./storage";
 const MAX_UI_TOOL_RESULT = 12000;
 const MAX_IMAGES_PER_MESSAGE = 4;
 const MAX_IMAGE_DATA_URL_LENGTH = 8 * 1024 * 1024;
-const IMAGE_DATA_URL_PATTERN = /^data:image\/[a-z0-9.+-]+;base64,/i;
+const IMAGE_NORMALIZATION_TIMEOUT_MS = 20000;
+const IMAGE_NORMALIZATION_CACHE_LIMIT = 32;
 const HISTORY_VIEW_TYPE = "nativeAgent.history";
 const SETTINGS_VIEW_TYPE = "nativeAgent.settings";
 const SESSION_VIEW_TYPE = "nativeAgent.session";
@@ -48,23 +53,63 @@ const TITLE_SYSTEM_PROMPT =
 type ViewKind = "history" | "settings";
 type WebviewKind = "session" | ViewKind;
 
+function positiveInt(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? Math.round(value)
+    : undefined;
+}
+
+/**
+ * 校验单张图片附件：按文件头字节识别真实格式（不信任声明的 MIME），
+ * 重写规范 data URL，并补齐归一化后的尺寸信息。
+ */
+function normalizeImageAttachment(raw: unknown, fallbackName?: string): ImageAttachment | null {
+  if (!raw || typeof raw !== "object") {
+    return null;
+  }
+  const record = raw as Record<string, unknown>;
+  const dataUrl = record.dataUrl;
+  if (typeof dataUrl !== "string" || dataUrl.length > MAX_IMAGE_DATA_URL_LENGTH) {
+    return null;
+  }
+  const parsed = parseImageDataUrl(dataUrl);
+  if (!parsed) {
+    return null;
+  }
+  const bytes = Buffer.from(parsed.base64, "base64");
+  if (bytes.length === 0) {
+    return null;
+  }
+  const mime = sniffImageMime(bytes);
+  if (!mime) {
+    return null;
+  }
+  const dims = readImageDimensions(bytes);
+  if (dims && (dims.width > MAX_IMAGE_DIMENSION || dims.height > MAX_IMAGE_DIMENSION)) {
+    return null;
+  }
+  const width = positiveInt(record.width) ?? dims?.width;
+  const height = positiveInt(record.height) ?? dims?.height;
+  const rawName = typeof record.name === "string" && record.name ? record.name : fallbackName;
+  return {
+    dataUrl: `data:${mime};base64,${bytes.toString("base64")}`,
+    ...(rawName ? { name: rawName.slice(0, 120) } : {}),
+    ...(width !== undefined ? { width } : {}),
+    ...(height !== undefined ? { height } : {}),
+  };
+}
+
 function normalizeImages(raw: unknown): ImageAttachment[] {
   if (!Array.isArray(raw)) {
     return [];
   }
   const images: ImageAttachment[] = [];
   for (const item of raw) {
-    const dataUrl = (item as { dataUrl?: unknown } | null)?.dataUrl;
-    if (typeof dataUrl !== "string" || !IMAGE_DATA_URL_PATTERN.test(dataUrl)) {
+    const image = normalizeImageAttachment(item);
+    if (!image) {
       continue;
     }
-    if (dataUrl.length > MAX_IMAGE_DATA_URL_LENGTH) {
-      continue;
-    }
-    const name = (item as { name?: unknown } | null)?.name;
-    images.push(
-      typeof name === "string" && name ? { dataUrl, name: name.slice(0, 120) } : { dataUrl },
-    );
+    images.push(image);
     if (images.length >= MAX_IMAGES_PER_MESSAGE) {
       break;
     }
@@ -243,6 +288,7 @@ interface BuildingToolCall {
   arguments: Record<string, unknown>;
   status?: "done" | "error";
   result?: string;
+  images?: ImageAttachment[];
   startedAt?: number;
   endedAt?: number;
 }
@@ -278,6 +324,10 @@ interface SessionRuntime {
   activeRunPromise?: Promise<void>;
   pendingApprovals: Map<string, (approved: boolean) => void>;
   pendingQuestions: Map<string, (response: UserQuestionResponse) => void>;
+  pendingImageRequests: Map<
+    string,
+    (response: { image?: ImageAttachment; error?: string }) => void
+  >;
   panel?: vscode.WebviewPanel;
   panelDisposables: vscode.Disposable[];
 }
@@ -291,6 +341,8 @@ class NativeAgentController {
   private readonly sessionStore: SessionStore;
   private readonly runtimes = new Map<string, SessionRuntime>();
   private readonly openingSessions = new Set<string>();
+  /** 工具读取图片的归一化结果缓存（按原始 data URL 哈希，LRU 淘汰） */
+  private readonly imageNormalizationCache = new Map<string, ImageAttachment>();
   private activeSessionId: string | null = null;
   private balance: ProviderBalance | null = null;
   private balanceSeq = 0;
@@ -479,6 +531,7 @@ class NativeAgentController {
       runSeq: 0,
       pendingApprovals: new Map(),
       pendingQuestions: new Map(),
+      pendingImageRequests: new Map(),
       panelDisposables: [],
     };
   }
@@ -611,6 +664,7 @@ class NativeAgentController {
     runtime.abortController?.abort();
     this.rejectAllApprovals(runtime);
     this.rejectAllQuestions(runtime);
+    this.rejectAllImageRequests(runtime, "会话已关闭");
     if (!runtime.busy && this.runtimes.get(runtime.sessionId) === runtime) {
       this.runtimes.delete(runtime.sessionId);
     }
@@ -653,10 +707,15 @@ class NativeAgentController {
         this.resolveQuestion(runtime, message.requestId, normalizeQuestionResponse(message.response));
         break;
       }
+      case "normalize_image_response": {
+        this.resolveImageNormalization(runtime, message);
+        break;
+      }
       case "abort": {
         runtime.abortController?.abort();
         this.rejectAllApprovals(runtime);
         this.rejectAllQuestions(runtime);
+        this.rejectAllImageRequests(runtime, "已中止");
         break;
       }
       case "get_session_details": {
@@ -838,6 +897,7 @@ class NativeAgentController {
         result:
           tool.result ??
           JSON.stringify({ error: interrupted ? "已中止" : "工具未返回结果" }),
+        ...(tool.images && tool.images.length > 0 ? { images: tool.images } : {}),
         ...(tool.startedAt !== undefined ? { startedAt: tool.startedAt } : {}),
         endedAt: tool.endedAt ?? endedAt,
       }));
@@ -944,6 +1004,9 @@ class NativeAgentController {
           if (existing) {
             existing.status = status;
             existing.result = event.content;
+            if (event.images && event.images.length > 0) {
+              existing.images = event.images;
+            }
             if (event.arguments) {
               existing.arguments = event.arguments;
             }
@@ -955,6 +1018,7 @@ class NativeAgentController {
               arguments: event.arguments ?? {},
               status,
               result: event.content,
+              ...(event.images && event.images.length > 0 ? { images: event.images } : {}),
               endedAt: now,
             });
           }
@@ -1025,6 +1089,14 @@ class NativeAgentController {
       runtime.session.setTools(
         config.searchProvider === "off" ? coreTools : defaultTools,
       );
+      runtime.session.setSupportsVision(config.supportsVision);
+      if (images.length > 0 && !config.supportsVision) {
+        this.postToRuntime(runtime, {
+          type: "notice",
+          level: "info",
+          message: `当前模型未启用视觉输入，本轮 ${images.length} 张图片已对模型省略；可在模型设置中开启“支持图片输入（视觉）”。`,
+        });
+      }
       const searchProvider = createSearchProvider(
         config.searchProvider,
         searchApiKey?.trim() || apiKey,
@@ -1034,6 +1106,7 @@ class NativeAgentController {
         (request) => this.requestQuestion(runtime, request),
         this.output,
         searchProvider,
+        (dataUrl, name) => this.normalizeImageForModel(runtime, dataUrl, name),
       );
       const debugPrompt = process.env.NATIVE_AGENT_DEBUG_PROMPT === "1";
       const model = createModelClient(
@@ -1042,7 +1115,7 @@ class NativeAgentController {
         debugPrompt ? (line) => this.output.appendLine(line) : undefined,
       );
       this.output.appendLine(
-        `[run ${runId}] session=${sessionId} provider=${config.provider} model=${config.model} search=${config.searchProvider} images=${images.length} prompt=${JSON.stringify(input.slice(0, 120))}`,
+        `[run ${runId}] session=${sessionId} provider=${config.provider} model=${config.model} search=${config.searchProvider} vision=${config.supportsVision} images=${images.length} prompt=${JSON.stringify(input.slice(0, 120))}`,
       );
       await runtime.session.send(
         input,
@@ -1126,6 +1199,91 @@ class NativeAgentController {
       resolve(false);
       this.postToRuntime(runtime, { type: "approval_resolved", requestId, approved: false });
     }
+  }
+
+  private resolveImageNormalization(
+    runtime: SessionRuntime,
+    message: Extract<WebviewToExtensionMessage, { type: "normalize_image_response" }>,
+  ): void {
+    const resolve = runtime.pendingImageRequests.get(message.requestId);
+    if (!resolve) {
+      return;
+    }
+    runtime.pendingImageRequests.delete(message.requestId);
+    const image = normalizeImageAttachment(message.image);
+    if (image) {
+      resolve({ image });
+    } else {
+      resolve({ error: message.error || "图片归一化返回无效结果" });
+    }
+  }
+
+  private rejectAllImageRequests(runtime: SessionRuntime, reason: string): void {
+    if (runtime.pendingImageRequests.size === 0) {
+      return;
+    }
+    const pending = [...runtime.pendingImageRequests.values()];
+    runtime.pendingImageRequests.clear();
+    for (const resolve of pending) {
+      resolve({ error: reason });
+    }
+  }
+
+  private requestImageNormalization(
+    runtime: SessionRuntime,
+    dataUrl: string,
+    name: string,
+  ): Promise<ImageAttachment> {
+    if (!runtime.panel) {
+      return Promise.reject(new Error("当前没有可用的会话窗口，无法压缩图片"));
+    }
+    const requestId = crypto.randomUUID();
+    return new Promise<ImageAttachment>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (!runtime.pendingImageRequests.delete(requestId)) {
+          return;
+        }
+        reject(new Error("图片归一化超时"));
+      }, IMAGE_NORMALIZATION_TIMEOUT_MS);
+      runtime.pendingImageRequests.set(requestId, ({ image, error }) => {
+        clearTimeout(timer);
+        if (image) {
+          resolve(image);
+        } else {
+          reject(new Error(error || "图片归一化失败"));
+        }
+      });
+      this.postToRuntime(runtime, {
+        type: "normalize_image_request",
+        requestId,
+        dataUrl,
+        name,
+      });
+    });
+  }
+
+  /** 工具读取图片时复用 Webview 的 canvas 归一化管线，并缓存结果避免重复压缩 */
+  private async normalizeImageForModel(
+    runtime: SessionRuntime,
+    dataUrl: string,
+    name: string,
+  ): Promise<ImageAttachment> {
+    const cacheKey = crypto.createHash("sha256").update(dataUrl).digest("hex");
+    const cached = this.imageNormalizationCache.get(cacheKey);
+    if (cached) {
+      this.imageNormalizationCache.delete(cacheKey);
+      this.imageNormalizationCache.set(cacheKey, cached);
+      return { ...cached, ...(name ? { name } : {}) };
+    }
+    const normalized = await this.requestImageNormalization(runtime, dataUrl, name);
+    this.imageNormalizationCache.set(cacheKey, normalized);
+    if (this.imageNormalizationCache.size > IMAGE_NORMALIZATION_CACHE_LIMIT) {
+      const oldest = this.imageNormalizationCache.keys().next().value;
+      if (oldest !== undefined) {
+        this.imageNormalizationCache.delete(oldest);
+      }
+    }
+    return normalized;
   }
 
   private requestQuestion(

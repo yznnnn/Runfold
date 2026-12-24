@@ -9,6 +9,8 @@ export interface AgentConfig {
   baseUrl: string;
   model: string;
   searchProvider: SearchProviderId;
+  /** 当前模型是否支持图片输入（视觉）；关闭时图片会被省略并替换为文本占位 */
+  supportsVision: boolean;
 }
 
 export interface PublicConfig extends AgentConfig {
@@ -23,9 +25,12 @@ export interface ToolCall {
 }
 
 export interface ImageAttachment {
-  /** data:image/...;base64,... 形式的内联图片 */
+  /** data:image/...;base64,... 形式的内联图片（归一化后的最终发送内容） */
   dataUrl: string;
   name?: string;
+  /** 归一化后的像素尺寸，用于展示与 token 估算 */
+  width?: number;
+  height?: number;
 }
 
 export interface ChatMessage {
@@ -120,12 +125,23 @@ export interface WebFetchResult {
   truncated: boolean;
 }
 
+export interface ReadImageResult {
+  mime: string;
+  /** 原始文件字节数 */
+  bytes: number;
+  width?: number;
+  height?: number;
+  attachment: ImageAttachment;
+}
+
 export interface AgentHost {
   readonly workspaceRoot: string;
   readFile(
     path: string,
     options?: { startLine?: number; endLine?: number },
   ): Promise<{ content: string; totalLines: number; truncated: boolean }>;
+  /** 读取工作区内的图片文件并归一化为可发送给模型的附件（可选能力） */
+  readImage?(path: string): Promise<ReadImageResult>;
   writeFile(path: string, content: string): Promise<{ path: string; bytes: number; created: boolean }>;
   editFile(path: string, oldText: string, newText: string): Promise<{ path: string; replaced: number }>;
   runCommand(command: string, options?: { timeoutMs?: number }): Promise<CommandResult>;
@@ -179,6 +195,8 @@ export type AgentEvent =
       name: string;
       ok: boolean;
       content: string;
+      /** 工具返回的图片（如 read_file 读取图片文件） */
+      images?: ImageAttachment[];
       /** 本次工具调用的参数；用于持久化未产生 tool_start 的调用（审批被拒绝、未知工具） */
       arguments?: Record<string, unknown>;
     }
@@ -216,12 +234,15 @@ export interface ToolContext {
   callId?: string;
 }
 
+export interface ToolExecutionResult {
+  ok: boolean;
+  content: string;
+  images?: ImageAttachment[];
+}
+
 export interface ToolDefinition {
   spec: ToolSpec;
-  execute(
-    args: Record<string, unknown>,
-    ctx: ToolContext,
-  ): Promise<{ ok: boolean; content: string }>;
+  execute(args: Record<string, unknown>, ctx: ToolContext): Promise<ToolExecutionResult>;
 }
 
 export interface SaveConfigInput {
@@ -231,6 +252,7 @@ export interface SaveConfigInput {
   apiKey?: string;
   searchProvider?: SearchProviderId;
   searchApiKey?: string;
+  supportsVision?: boolean;
 }
 
 export interface SessionDetails {
@@ -244,6 +266,7 @@ export interface SessionDetails {
 export type WebviewToExtensionMessage =
   | { type: "init" }
   | { type: "send_prompt"; text: string; images?: ImageAttachment[] }
+  | { type: "normalize_image_response"; requestId: string; image?: ImageAttachment; error?: string }
   | { type: "approval_response"; requestId: string; approved: boolean }
   | { type: "answer_question"; requestId: string; response: UserQuestionResponse }
   | { type: "abort" }
@@ -271,4 +294,10 @@ export type ExtensionToWebviewMessage =
     }
   | { type: "session_loaded"; sessionId: string | null; events: SessionReplayEvent[] }
   | { type: "session_details"; details: SessionDetails }
-  | { type: "notice"; level: "info" | "error"; message: string };
+  | { type: "notice"; level: "info" | "error"; message: string }
+  | {
+      type: "normalize_image_request";
+      requestId: string;
+      dataUrl: string;
+      name?: string;
+    };

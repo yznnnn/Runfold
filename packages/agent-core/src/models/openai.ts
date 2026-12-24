@@ -93,11 +93,13 @@ function toOpenAIMessages(messages: ChatMessage[]): OpenAIRequestMessage[] {
     }
     if (message.role === "user" && message.images && message.images.length > 0) {
       const parts: OpenAIContentPart[] = [];
+      // 按界面显示顺序给图片加编号标记，让模型能把用户提示中的 #1 / 第 2 张对应到具体图片
+      message.images.forEach((image, index) => {
+        parts.push({ type: "text", text: `[图片 ${index + 1}]` });
+        parts.push({ type: "image_url", image_url: { url: image.dataUrl } });
+      });
       if (message.content) {
         parts.push({ type: "text", text: message.content });
-      }
-      for (const image of message.images) {
-        parts.push({ type: "image_url", image_url: { url: image.dataUrl } });
       }
       return { role: "user", content: parts };
     }

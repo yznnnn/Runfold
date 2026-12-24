@@ -12,9 +12,17 @@ import {
   Trash2,
   Wrench,
   X,
+  ZoomIn,
 } from "lucide-react";
+import { estimateImageTokens } from "../../agent-core/src/image";
 import { MarkdownView } from "./MarkdownView";
 import { vscode } from "./vscodeApi";
+import {
+  MAX_ATTACHMENTS,
+  MAX_SOURCE_IMAGE_BYTES,
+  normalizeImageFile,
+  normalizeImageFromDataUrl,
+} from "./image";
 import type {
   AgentEvent,
   AgentProvider,
@@ -33,23 +41,14 @@ import type {
 } from "../../agent-core/src/types";
 import type { SessionReplayEvent, SessionSummary } from "../../agent-core/src/session-log";
 
-const MAX_ATTACHMENTS = 4;
-const MAX_IMAGE_FILE_BYTES = 4 * 1024 * 1024;
 const CAMERA_START_TIMEOUT_MS = 15000;
 
-function readImageFile(file: File): Promise<ImageAttachment> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        resolve({ dataUrl: reader.result, name: file.name || undefined });
-      } else {
-        reject(new Error("读取图片失败"));
-      }
-    };
-    reader.onerror = () => reject(new Error("读取图片失败"));
-    reader.readAsDataURL(file);
-  });
+function imageMetaTitle(image: ImageAttachment, index: number): string {
+  const label = image.name ?? `图片 ${index + 1}`;
+  if (image.width && image.height) {
+    return `${label} · ${image.width}×${image.height} · 约 ${estimateImageTokens(image.width, image.height).toLocaleString("en-US")} tokens`;
+  }
+  return label;
 }
 
 interface UiToolCall {
@@ -58,6 +57,7 @@ interface UiToolCall {
   argsText: string;
   status: "running" | "done" | "error";
   result?: string;
+  images?: ImageAttachment[];
   startedAt?: number;
   endedAt?: number;
 }
@@ -176,6 +176,7 @@ function buildUiStateFromEvents(events: SessionReplayEvent[]): UiState {
           argsText: JSON.stringify(tool.arguments ?? {}, null, 2),
           status: tool.status,
           result: tool.result,
+          ...(tool.images && tool.images.length > 0 ? { images: tool.images } : {}),
           ...(tool.startedAt !== undefined ? { startedAt: tool.startedAt } : {}),
           ...(tool.endedAt !== undefined ? { endedAt: tool.endedAt } : {}),
         })),
@@ -355,11 +356,18 @@ function applyAgentEvent(state: UiState, event: AgentEvent): UiState {
         updateLastStep(message, (step) => {
           const status: UiToolCall["status"] = event.ok ? "done" : "error";
           const index = step.toolCalls.findIndex((tool) => tool.callId === event.callId);
+          const images = event.images && event.images.length > 0 ? event.images : undefined;
           const toolCalls =
             index >= 0
               ? step.toolCalls.map((tool, i) =>
                   i === index
-                    ? { ...tool, status, result: event.content, endedAt: now }
+                    ? {
+                        ...tool,
+                        status,
+                        result: event.content,
+                        ...(images ? { images } : {}),
+                        endedAt: now,
+                      }
                     : tool,
                 )
               : [
@@ -370,6 +378,7 @@ function applyAgentEvent(state: UiState, event: AgentEvent): UiState {
                     argsText: "（操作未执行）",
                     status,
                     result: event.content,
+                    ...(images ? { images } : {}),
                   } satisfies UiToolCall,
                 ];
           return { ...step, toolCalls };
@@ -996,11 +1005,90 @@ function buildExportBody(container: HTMLElement): string {
     link.textContent = button.textContent;
     button.replaceWith(link);
   });
+  // 图片预览按钮在静态导出中无交互，替换为同样式的 span，保留图片与编号
+  clone.querySelectorAll(".image-hover-hint").forEach((element) => element.remove());
+  clone.querySelectorAll<HTMLButtonElement>(".message-image-item, .tool-image-item").forEach((button) => {
+    const wrapper = document.createElement("span");
+    wrapper.className = button.className;
+    wrapper.innerHTML = button.innerHTML;
+    button.replaceWith(wrapper);
+  });
   return `<div class="export-page"><div class="messages">${clone.innerHTML}</div></div>`;
 }
 
 function FoldChevron() {
   return <ChevronDown className="fold-chevron" size={12} strokeWidth={1.75} aria-hidden="true" />;
+}
+
+interface ImagePreviewRequest {
+  dataUrl: string;
+  title?: string;
+}
+
+interface ImagePreviewContextValue {
+  open: (request: ImagePreviewRequest) => void;
+}
+
+const ImagePreviewContext = createContext<ImagePreviewContextValue>({ open: () => {} });
+
+/** 图片大图预览弹窗：点击遮罩、关闭按钮或按 Esc 关闭 */
+function ImageLightbox({
+  preview,
+  onClose,
+}: {
+  preview: ImagePreviewRequest;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  return createPortal(
+    <div
+      className="image-lightbox"
+      role="dialog"
+      aria-modal="true"
+      aria-label={preview.title ? `图片预览：${preview.title}` : "图片预览"}
+      onClick={onClose}
+    >
+      <button
+        type="button"
+        className="image-lightbox-close"
+        title="关闭"
+        aria-label="关闭"
+        onClick={onClose}
+      >
+        <X size={16} strokeWidth={2} aria-hidden="true" />
+      </button>
+      <img
+        className="image-lightbox-img"
+        src={preview.dataUrl}
+        alt={preview.title ?? "图片预览"}
+        onClick={(event) => event.stopPropagation()}
+      />
+      {preview.title && <div className="image-lightbox-caption">{preview.title}</div>}
+    </div>,
+    document.body,
+  );
+}
+
+/** 会话图片悬停时显示的「查看大图」提示（仅视觉反馈，随图片按钮一起触发点击预览） */
+function ImageHoverHint() {
+  return (
+    <span className="image-hover-hint" aria-hidden="true">
+      <span className="image-hover-hint-mark">
+        <ZoomIn size={12} strokeWidth={2} aria-hidden="true" />
+        查看大图
+      </span>
+    </span>
+  );
 }
 
 interface AskUserContextValue {
@@ -1351,6 +1439,7 @@ function AskUserToolCard({ tool, questions }: { tool: UiToolCall; questions: Use
 }
 
 function ToolCard({ tool }: { tool: UiToolCall }) {
+  const imagePreview = useContext(ImagePreviewContext);
   const askQuestions = tool.name === "ask_user" ? parseAskUserQuestions(tool.argsText) : null;
   if (askQuestions) {
     return <AskUserToolCard tool={tool} questions={askQuestions} />;
@@ -1391,6 +1480,35 @@ function ToolCard({ tool }: { tool: UiToolCall }) {
               </button>
             ))}
           </div>
+        )}
+        {tool.images && tool.images.length > 0 && (
+          <>
+            <div className="tool-section-label">图片</div>
+            <div className="tool-images">
+              {tool.images.map((image, index) => (
+                <button
+                  type="button"
+                  key={`${image.name ?? "image"}-${index}`}
+                  className="tool-image-item"
+                  title={`查看大图 · ${imageMetaTitle(image, index)}`}
+                  aria-label={`查看大图：${image.name ?? `图片 ${index + 1}`}`}
+                  onClick={() =>
+                    imagePreview.open({
+                      dataUrl: image.dataUrl,
+                      title: imageMetaTitle(image, index),
+                    })
+                  }
+                >
+                  <img
+                    src={image.dataUrl}
+                    alt={image.name ?? `图片 ${index + 1}`}
+                    title={imageMetaTitle(image, index)}
+                  />
+                  <ImageHoverHint />
+                </button>
+              ))}
+            </div>
+          </>
         )}
         <div className="tool-section-label">参数</div>
         <pre>{tool.argsText}</pre>
@@ -1557,23 +1675,41 @@ function AssistantMessageView({ message }: { message: UiAssistantMessage }) {
 }
 
 function MessageView({ message }: { message: UiMessage }) {
+  const imagePreview = useContext(ImagePreviewContext);
   if (message.role === "user") {
+    const hasText = message.content.trim().length > 0;
     return (
       <div className="message user-message">
-        <div className="bubble">
-          {message.images && message.images.length > 0 && (
-            <div className="message-images">
-              {message.images.map((image, index) => (
+        {message.images && message.images.length > 0 && (
+          <div className="message-images">
+            {message.images.map((image, index) => (
+              <button
+                type="button"
+                key={`${image.name ?? "image"}-${index}`}
+                className="message-image-item"
+                title={`查看大图 · ${imageMetaTitle(image, index)}`}
+                aria-label={`查看大图：${image.name ?? `图片 ${index + 1}`}`}
+                onClick={() =>
+                  imagePreview.open({
+                    dataUrl: image.dataUrl,
+                    title: imageMetaTitle(image, index),
+                  })
+                }
+              >
                 <img
-                  key={`${image.name ?? "image"}-${index}`}
                   src={image.dataUrl}
                   alt={image.name ?? `图片 ${index + 1}`}
+                  title={imageMetaTitle(image, index)}
                 />
-              ))}
-            </div>
-          )}
-          {message.content}
-        </div>
+                <span className="message-image-index" aria-hidden="true">
+                  {index + 1}
+                </span>
+                <ImageHoverHint />
+              </button>
+            ))}
+          </div>
+        )}
+        {hasText && <div className="bubble">{message.content}</div>}
         {message.timestamp !== undefined && (
           <div className="user-message-time">{formatTimestamp(message.timestamp)}</div>
         )}
@@ -1619,6 +1755,7 @@ interface DraftConfig {
   apiKey: string;
   searchProvider: SearchProviderId;
   searchApiKey: string;
+  supportsVision: boolean;
 }
 
 function SettingsPanel({
@@ -1663,6 +1800,14 @@ function SettingsPanel({
           spellCheck={false}
         />
       </label>
+      <label className="checkbox-field" title="关闭后，对话中的图片不会发送给模型，而是以文本占位说明省略">
+        <input
+          type="checkbox"
+          checked={draft.supportsVision}
+          onChange={(event) => onChange({ supportsVision: event.target.checked })}
+        />
+        <span>支持图片输入（视觉）</span>
+      </label>
       <label className="field">
         <span>API Key</span>
         <input
@@ -1702,6 +1847,7 @@ function SettingsPanel({
       <div className="settings-hint">
         Mock 模式无需 API Key，可离线验证完整 Agent 链路。OpenAI 兼容模式支持任何提供
         /chat/completions 的服务（如 OpenAI、DeepSeek、本地模型网关）。
+        「支持图片输入」仅在所选模型具备视觉能力时开启；关闭后图片会被省略并以文本占位告知模型。
         联网搜索通过 DeepSeek Search / Fetch API 获取实时信息，搜索词与抓取的网页地址会发送给该服务；
         未单独配置搜索 API Key 时复用上方模型 API Key。
       </div>
@@ -1911,6 +2057,7 @@ function SessionApp() {
   const [systemPrompt, setSystemPrompt] = useState("");
   const [balance, setBalance] = useState<ProviderBalance | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [imagePreview, setImagePreview] = useState<ImagePreviewRequest | null>(null);
   const [notice, setNotice] = useState<NoticeState | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [details, setDetails] = useState<SessionDetails | null>(null);
@@ -1994,6 +2141,31 @@ function SessionApp() {
           setNotice({ level: message.level, message: message.message });
           break;
         }
+        case "normalize_image_request": {
+          const { requestId, dataUrl, name } = message;
+          void (async () => {
+            try {
+              const normalized = await normalizeImageFromDataUrl(dataUrl, name);
+              vscode.postMessage({
+                type: "normalize_image_response",
+                requestId,
+                image: {
+                  dataUrl: normalized.dataUrl,
+                  ...(normalized.name ? { name: normalized.name } : {}),
+                  width: normalized.width,
+                  height: normalized.height,
+                },
+              });
+            } catch (error) {
+              vscode.postMessage({
+                type: "normalize_image_response",
+                requestId,
+                error: error instanceof Error ? error.message : "图片归一化失败",
+              });
+            }
+          })();
+          break;
+        }
         default:
           break;
       }
@@ -2032,7 +2204,9 @@ function SessionApp() {
   }, [detailsOpen]);
 
   const addFiles = async (files: File[]) => {
-    const imageFiles = files.filter((file) => file.type.startsWith("image/"));
+    const imageFiles = files.filter(
+      (file) => file.type.startsWith("image/") || /\.(png|jpe?g|webp|gif)$/i.test(file.name),
+    );
     if (imageFiles.length === 0) {
       return;
     }
@@ -2040,9 +2214,9 @@ function SessionApp() {
     const accepted: File[] = [];
     let remaining = MAX_ATTACHMENTS - attachments.length;
     for (const file of imageFiles) {
-      if (file.size > MAX_IMAGE_FILE_BYTES) {
+      if (file.size > MAX_SOURCE_IMAGE_BYTES) {
         rejected.push(
-          `${file.name || "图片"} 超过 ${Math.round(MAX_IMAGE_FILE_BYTES / 1024 / 1024)}MB 限制`,
+          `${file.name || "图片"} 超过 ${Math.round(MAX_SOURCE_IMAGE_BYTES / 1024 / 1024)}MB 限制`,
         );
         continue;
       }
@@ -2056,9 +2230,17 @@ function SessionApp() {
     const loaded: ImageAttachment[] = [];
     for (const file of accepted) {
       try {
-        loaded.push(await readImageFile(file));
-      } catch {
-        rejected.push(`${file.name || "图片"} 读取失败`);
+        const normalized = await normalizeImageFile(file);
+        loaded.push({
+          dataUrl: normalized.dataUrl,
+          ...(normalized.name ? { name: normalized.name } : {}),
+          width: normalized.width,
+          height: normalized.height,
+        });
+      } catch (error) {
+        rejected.push(
+          `${file.name || "图片"}：${error instanceof Error ? error.message : "读取失败"}`,
+        );
       }
     }
     if (loaded.length > 0) {
@@ -2114,10 +2296,11 @@ function SessionApp() {
     : undefined;
 
   return (
-    <div className="agent-root">
-      <NoticeBanner notice={notice} onClose={() => setNotice(null)} />
+    <ImagePreviewContext.Provider value={{ open: (request) => setImagePreview(request) }}>
+      <div className="agent-root">
+        <NoticeBanner notice={notice} onClose={() => setNotice(null)} />
 
-      <AskUserContext.Provider value={{ busy: state.busy, answer: answerQuestion }}>
+        <AskUserContext.Provider value={{ busy: state.busy, answer: answerQuestion }}>
         <div className="messages" ref={listRef}>
         {systemPrompt && (
           <details className="fold-block system-prompt-block">
@@ -2173,7 +2356,35 @@ function SessionApp() {
           <div className="attachment-list">
             {attachments.map((image, index) => (
               <div className="attachment-item" key={`${image.name ?? "image"}-${index}`}>
-                <img src={image.dataUrl} alt={image.name ?? `图片 ${index + 1}`} />
+                <button
+                  type="button"
+                  className="attachment-preview"
+                  title={`查看大图 · 图片 ${index + 1} · ${imageMetaTitle(image, index)}`}
+                  aria-label={`查看大图：图片 ${index + 1}`}
+                  onClick={() =>
+                    setImagePreview({
+                      dataUrl: image.dataUrl,
+                      title: `图片 ${index + 1} · ${imageMetaTitle(image, index)}`,
+                    })
+                  }
+                >
+                  <img
+                    src={image.dataUrl}
+                    alt={image.name ?? `图片 ${index + 1}`}
+                    title={`图片 ${index + 1} · ${imageMetaTitle(image, index)}`}
+                  />
+                  <span className="attachment-index" aria-hidden="true">
+                    {index + 1}
+                  </span>
+                  {image.width && image.height && (
+                    <span className="attachment-tokens">
+                      ≈{estimateImageTokens(image.width, image.height).toLocaleString("en-US")}
+                    </span>
+                  )}
+                  <span className="image-hover-hint" aria-hidden="true">
+                    <ZoomIn size={16} strokeWidth={2} aria-hidden="true" />
+                  </span>
+                </button>
                 <button
                   className="attachment-remove"
                   title="移除图片"
@@ -2223,7 +2434,7 @@ function SessionApp() {
               submit();
             }
           }}
-          placeholder="描述任务，可粘贴或拖入图片"
+          placeholder="描述任务，可粘贴或拖入图片；用 #1 指代第 1 张图"
           rows={2}
         />
         <div className="composer-actions">
@@ -2445,10 +2656,15 @@ function SessionApp() {
         </div>
       )}
 
-      {cameraOpen && (
-        <CameraCapture onCapture={handleCameraCapture} onClose={() => setCameraOpen(false)} />
-      )}
-    </div>
+        {cameraOpen && (
+          <CameraCapture onCapture={handleCameraCapture} onClose={() => setCameraOpen(false)} />
+        )}
+
+        {imagePreview && (
+          <ImageLightbox preview={imagePreview} onClose={() => setImagePreview(null)} />
+        )}
+      </div>
+    </ImagePreviewContext.Provider>
   );
 }
 
@@ -2560,6 +2776,7 @@ function SettingsApp() {
     apiKey: "",
     searchProvider: "deepseek",
     searchApiKey: "",
+    supportsVision: true,
   });
 
   useEffect(() => {
@@ -2596,6 +2813,7 @@ function SettingsApp() {
       hasApiKey: false,
       searchProvider: "deepseek" as SearchProviderId,
       hasSearchApiKey: false,
+      supportsVision: true,
     };
     setDraft({
       provider: base.provider,
@@ -2604,6 +2822,7 @@ function SettingsApp() {
       apiKey: "",
       searchProvider: base.searchProvider,
       searchApiKey: "",
+      supportsVision: base.supportsVision,
     });
   }, [config]);
 
@@ -2617,6 +2836,7 @@ function SettingsApp() {
         apiKey: draft.apiKey.trim() || undefined,
         searchProvider: draft.searchProvider,
         searchApiKey: draft.searchApiKey.trim() || undefined,
+        supportsVision: draft.supportsVision,
       },
     });
   };

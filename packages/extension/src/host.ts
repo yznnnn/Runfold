@@ -3,11 +3,18 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { spawn } from "node:child_process";
+import {
+  MAX_IMAGE_DIMENSION,
+  readImageDimensions,
+  sniffImageMime,
+} from "../../agent-core/src/image";
 import { normalizeHttpUrl, type SearchProvider } from "../../agent-core/src/search";
 import type {
   AgentHost,
   ApprovalRequest,
   CommandResult,
+  ImageAttachment,
+  ReadImageResult,
   UserQuestionRequest,
   UserQuestionResponse,
   WebFetchResult,
@@ -15,6 +22,8 @@ import type {
 } from "../../agent-core/src/types";
 
 const MAX_FILE_BYTES = 512 * 1024;
+const MAX_IMAGE_SOURCE_BYTES = 10 * 1024 * 1024;
+const MAX_IMAGE_DATA_URL_LENGTH = 8 * 1024 * 1024;
 const MAX_READ_LINES = 500;
 const MAX_OUTPUT_CHARS = 128 * 1024;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
@@ -115,6 +124,8 @@ export class VsCodeAgentHost implements AgentHost {
     private readonly questionHandler: (request: UserQuestionRequest) => Promise<UserQuestionResponse>,
     private readonly output: vscode.OutputChannel,
     private readonly searchProvider?: SearchProvider,
+    /** 归一化图片（缩放/转码/去 EXIF），由宿主通过与 Webview 共用的压缩管线实现 */
+    private readonly imageNormalizer?: (dataUrl: string, name: string) => Promise<ImageAttachment | null>,
   ) {}
 
   get workspaceRoot(): string {
@@ -157,6 +168,63 @@ export class VsCodeAgentHost implements AgentHost {
       content: lines.slice(start - 1, end).join("\n"),
       totalLines,
       truncated: end < totalLines,
+    };
+  }
+
+  async readImage(filePath: string): Promise<ReadImageResult> {
+    const absolute = this.resolvePath(filePath);
+    const stat = await fs.stat(absolute);
+    if (stat.isDirectory()) {
+      throw new Error(`不能读取目录：${filePath}`);
+    }
+    if (stat.size > MAX_IMAGE_SOURCE_BYTES) {
+      throw new Error(
+        `图片过大（${Math.round(stat.size / 1024 / 1024)} MB），上限 ${MAX_IMAGE_SOURCE_BYTES / 1024 / 1024} MB`,
+      );
+    }
+    const bytes = await fs.readFile(absolute);
+    const mime = sniffImageMime(bytes);
+    if (!mime) {
+      throw new Error(`不是受支持的图片格式：${filePath}（仅支持 PNG、JPEG、WebP、GIF）`);
+    }
+    const dims = readImageDimensions(bytes);
+    if (dims && (dims.width > MAX_IMAGE_DIMENSION || dims.height > MAX_IMAGE_DIMENSION)) {
+      throw new Error(
+        `图片尺寸过大（${dims.width}×${dims.height}），请先缩小到 ${MAX_IMAGE_DIMENSION}px 以内`,
+      );
+    }
+    const name = path.basename(absolute);
+    const originalDataUrl = `data:${mime};base64,${bytes.toString("base64")}`;
+    let attachment: ImageAttachment | null = null;
+    if (this.imageNormalizer) {
+      try {
+        attachment = await this.imageNormalizer(originalDataUrl, name);
+      } catch (error) {
+        this.log(
+          `[image] 归一化 ${filePath} 失败，将按原图发送：${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+    if (!attachment) {
+      if (originalDataUrl.length > MAX_IMAGE_DATA_URL_LENGTH) {
+        throw new Error(
+          `图片过大（${Math.round(bytes.length / 1024 / 1024)} MB）且无法压缩，请缩小图片后重试`,
+        );
+      }
+      attachment = {
+        dataUrl: originalDataUrl,
+        name,
+        ...(dims ? { width: dims.width, height: dims.height } : {}),
+      };
+    }
+    const width = attachment.width ?? dims?.width;
+    const height = attachment.height ?? dims?.height;
+    return {
+      mime,
+      bytes: bytes.length,
+      ...(width !== undefined ? { width } : {}),
+      ...(height !== undefined ? { height } : {}),
+      attachment,
     };
   }
 

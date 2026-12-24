@@ -62,6 +62,15 @@ assistant_start(step)           # 开启一个 step（同一 turn 内可多次�
 
 `ask_user` 是阻塞型工具调用：`tool_start` 发出后工具挂起等待用户在界面上的选择（一次 1-4 题，支持单选/多选/自定义回答），`answer_question` 或「跳过」产生 `tool_result` 后模型进入下一个 step。结果三态为 `answered` / `declined` / `cancelled`：跳过（`declined`）返回 `ok: true` 并在结果里提示模型按最佳判断继续；用户点击停止或关闭会话标签时，挂起的提问以 `cancelled` 解挂并按 `aborted` 结束 turn。`ask_user` 的参数（问题与选项）和结果（选择/自定义回答）作为普通 `tool_call` 记录落盘（v2 格式无需变更），回放时渲染为只读问答卡片：保留完整问题、全部选项与「其他」自定义输入，标记已选项（跳过/取消时均未选中并附对应说明）。
 
+### 图片输入与上下文治理
+
+- **入站归一化**：用户附件在 Webview 用 canvas 压缩（长边 ≤1568px、二进制 ≤1MB、纠正 EXIF 方向、透明区域垫白、单边超过 8000px 直接拒绝），扩展端按文件头字节校验真实格式（PNG/JPEG/WebP/GIF）并重写规范 data URL；已满足限制的原图直接透传。压缩结果按内容哈希缓存，避免重复编码。
+- **模型视觉能力**：`AgentConfig.supportsVision` 可配置；关闭时模型请求中全部图片被移除，并在对应消息末尾追加文本占位（含省略张数与文件名/尺寸摘要），界面仍保留原图展示。工具返回图片在无视觉能力时同样省略。
+- **历史图片上限**：支持视觉时，每次请求只回传最近 `DEFAULT_MAX_CONTEXT_IMAGES = 4` 张原图（从最新消息向前计数），更早的图片以文本占位替换（如 `[图片已省略：...；仅保留最近 4 张原图]`）。上限裁剪只作用于发给模型的请求快照，不修改会话内消息，配置变化后可恢复。
+- **工具图片**：`read_file` 读取图片文件时，工具结果附带归一化后的 `ImageAttachment[]`（`tool_result.images`）；由于 OpenAI 兼容协议中 `tool` 消息只能带文本，所有 `tool` 消息之后追加一条 `role: "user"` 的合成消息承载图片与说明（`buildToolImageMessageContent`）。工具读取图片经扩展宿主 RPC 复用 Webview 的 canvas 压缩管线，并带 LRU 缓存。
+- **token 估算**：按 Anthropic 视觉分块口径 `ceil(width/28) × ceil(height/28)` 估算单图 token，用于附件缩略图徽标与图片悬停提示。
+- **图片编号**：输入区附件缩略图与用户消息图片使用同一套 1..N 序号（移除图片后自动重新编号）；发送给模型时每张图片前插入 `[图片 N]` 文本标记并与界面顺序一致，系统提示词告知模型据此理解用户的 `#1`、`第 2 张` 等引用；带图片的 user 消息内容按「图片标记+图片 → 文本」顺序组装。
+
 ## 当前实现映射
 
 ### Agent Core
@@ -74,7 +83,8 @@ assistant_start(step)           # 开启一个 step（同一 turn 内可多次�
 | 思考块 | `ChatMessage.reasoning`、`ModelResponse.reasoning` | 来源为 DeepSeek 流式 `delta.reasoning_content`，通过 `onReasoningDelta` 上报 |
 | 正文块 | `ChatMessage.content`、`ModelResponse.text` | 流式 `delta.content`，通过 `onTextDelta` 上报 |
 | 工具调用块 | `ChatMessage.toolCalls` | 流式 `delta.tool_calls` 聚合为完整调用 |
-| 工具结果 | `role: "tool"` 消息 | 含 `toolCallId`、`toolName`、`content`，回传模型形成 observation |
+| 工具结果 | `role: "tool"` 消息 | 含 `toolCallId`、`toolName`、`content`，回传模型形成 observation；工具图片另起一条合成 `user` 消息承载 |
+| 图片治理 | `AgentSession.buildRequestMessages()`（[agent.ts](../packages/agent-core/src/agent.ts)） | 按 `supportsVision` 与最近 4 张原图上限生成请求快照，省略的图片替换为文本占位 |
 | 事件流 | `AgentEvent`（[types.ts](../packages/agent-core/src/types.ts)） | `assistant_start` / `reasoning_delta` / `text_delta` / `step_usage` / `tool_start` / `tool_result` / `done` / `aborted` / `error` |
 
 模型协议转换（[openai.ts](../packages/agent-core/src/models/openai.ts)）：
@@ -92,7 +102,7 @@ assistant_start(step)           # 开启一个 step（同一 turn 内可多次�
 | step 内容块 | `UiAssistantStep { reasoning, content, toolCalls }` | 流式事件与工具事件都作用于当前 turn 的最后一个 step |
 | 系统提示词 | `init` 消息携带 `systemPrompt` | 会话顶部展示可折叠「系统提示词」收缩条，默认收起，等内容宽展示 |
 | 耗时与用量统计 | `UiAssistantStep.startedAt/endedAt/usage/generationMs`、`UiToolCall.startedAt/endedAt` | 步骤条在步骤号后首先显示耗时，工具条显示耗时与失败摘要（exitCode/错误信息）；对话尾部元信息左侧三行展示用量摘要「总 / 输入 / 输出」，鼠标悬停「输入」显示 tooltip「缓存命中 · 未命中」，悬停「输出」显示 tooltip「思考 · 正文 · 工具调用参数」，右侧三行展示时间戳、耗时与模型名；正文与工具调用参数由剩余输出 token 按字符权重估算拆分（存在工具调用时带 `≈` 标记）；本会话累计（回合数、平均生成速度 = 输出 tokens / 模型生成耗时、总/输入/输出摘要及相同的悬停明细）单行居中显示在输入框外下方（不换行，超宽横向滚动） |
-| 渲染 | `MessageView` (`AssistantMessageView` / `AssistantStepView`) | 除最后一个 Step 外的中间步骤包在可折叠「执行过程」容器中（箭头 + 「执行过程 · S 个步骤 · 工具调用 N 次」，S 为中间步骤数，工具数为 0 时不显示工具统计，默认展开）；最后一个 Step 作为本轮最终输出渲染在执行过程之外，不参与其折叠；中间步骤各带可折叠收缩条「步骤 N · 工具调用 M 次」，各级收缩条左对齐；step 内按「思考 → 正文 → 工具执行」顺序渲染，思考与每个工具调用使用统一折叠块样式；仅最后一个 step 在流式期间显示光标与「思考中...」占位；单 Step 的 Turn 不显示执行过程容器 |
+| 渲染 | `MessageView` (`AssistantMessageView` / `AssistantStepView`) | 除最后一个 Step 外的中间步骤包在可折叠「执行过程」容器中（箭头 + 「执行过程 · S 个步骤 · 工具调用 N 次」，S 为中间步骤数，工具数为 0 时不显示工具统计，默认展开）；最后一个 Step 作为本轮最终输出渲染在执行过程之外，不参与其折叠；中间步骤各带可折叠收缩条「步骤 N · 工具调用 M 次」，各级收缩条左对齐；step 内按「思考 → 正文 → 工具执行」顺序渲染，思考与每个工具调用使用统一折叠块样式；仅最后一个 step 在流式期间显示光标与「思考中...」占位；单 Step 的 Turn 不显示执行过程容器；工具卡片可展示工具返回的图片；用户消息的图片与文本分离，图片位于文本气泡上方并带序号角标（纯图片消息不渲染空气泡）；用户图片与工具图片的悬停提示显示尺寸与估算 token，输入区附件缩略图底部显示 `≈token` 徽标；点击输入区附件缩略图、用户图片或工具图片均可弹出居中大图预览弹窗（点击遮罩、关闭按钮或按 Esc 关闭，导出 HTML 时移除按钮交互并保留图片与编号）；会话图片悬停时轻微上浮、显示主题色描边并出现「查看大图」提示遮罩，遵循 `prefers-reduced-motion` |
 | 终点收尾 | `done` / `aborted` / `error` 分支 | 关闭 `streaming`、写入本轮 `meta`、清空 `activeAssistantId` 与待审批 |
 
 持久化：Webview 不再读取 `vscode.setState` 中的消息缓存，而是由扩展宿主通过 `session_loaded` 下发会话日志事件重建界面，详见 [persistence.md](./persistence.md)。
@@ -112,5 +122,5 @@ assistant_start(step)           # 开启一个 step（同一 turn 内可多次�
 
 - 运行中追加/排队用户输入：需要允许运行中提交消息，并把 turn 终点改为「无待执行工具且无排队输入」；
 - 子 Agent：每个子 Agent 拥有独立 Session/Turn/Step，父 Agent 视委派为一次工具调用；
-- 显式计划状态（todo_write / plan）、上下文压缩与超长工具结果外溢；
+- 显式计划状态（todo_write / plan）、上下文压缩与超长工具结果外溢（图片已先通过「只保留最近 N 张原图 + 历史占位」完成第一层治理，后续会话压缩可基于占位摘要替换旧图片）；
 - Step 级元信息（每步耗时、token 用量、结束原因）。

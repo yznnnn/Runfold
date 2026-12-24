@@ -47,11 +47,12 @@
   "provider": "openai",
   "baseUrl": "https://api.deepseek.com/v1",
   "model": "deepseek-chat",
-  "searchProvider": "deepseek"
+  "searchProvider": "deepseek",
+  "supportsVision": true
 }
 ```
 
-- 字段与 `AgentConfig` 一一对应；读取时逐字段校验，缺失或非法值回退到 `DEFAULT_CONFIG` 的默认值，与现有 `loadConfig()` 的归一化规则一致。
+- 字段与 `AgentConfig` 一一对应；读取时逐字段校验，缺失或非法值回退到 `DEFAULT_CONFIG` 的默认值，与现有 `loadConfig()` 的归一化规则一致。`supportsVision` 缺省为 `true`（关闭时请求中图片被省略并替换为文本占位）。
 - 保留 `schemaVersion` 用于后续迁移；未知字段忽略。
 - 写入使用「同目录临时文件 + `rename`」原子替换，避免写出半个 JSON。
 - 文件不存在且没有可迁移的旧配置时，不主动创建空文件，首次保存设置时再写入。
@@ -138,7 +139,7 @@
 #### 用户消息 `user`
 
 ```json
-{"type":"user","turnId":"t1","ts":1766000001000,"content":"帮我看下这个文件","images":[{"name":"shot.png","asset":"c1a2b3d4.png"}]}
+{"type":"user","turnId":"t1","ts":1766000001000,"content":"帮我看下这个文件","images":[{"name":"shot.png","width":1536,"height":864,"asset":"c1a2b3d4e5f6a7b8c9d0e1f2.png"}]}
 ```
 
 | 字段 | 说明 |
@@ -146,7 +147,7 @@
 | `turnId` | 会话内递增的 Turn 标识，如 `t1`、`t2`；同时作为该 Turn 对应助手消息的标识 |
 | `ts` | 用户提交时间 |
 | `content` | 用户输入文本，可能为空串（仅图片） |
-| `images` | 可选；`name` 为原始文件名（展示用），`asset` 为 `.assets/` 下的纯文件名 |
+| `images` | 可选；`name` 为原始文件名（展示用），`width`/`height` 为归一化后的像素尺寸（可选，旧日志无此字段），`asset` 为 `.assets/` 下的纯文件名 |
 
 - 在 Turn 开始时立即追加，图片同步解码写入 `.assets/`。
 
@@ -195,6 +196,7 @@
 | `id` / `name` / `arguments` | 与模型返回的 `ToolCall` 一致 |
 | `status` | `"done"` 或 `"error"`（含审批被拒绝、工具执行失败、未知工具） |
 | `result` | **结构化对象**（如 `{ exitCode, stdout, stderr, timedOut }`），不再二次转义为 JSON 字符串；回放与模型上下文按 JSON 文本还原，非 JSON 文本原样保留。旧版 `schemaVersion: 1` 中为字符串 |
+| `images` | 可选；工具返回的图片资产引用（如 `read_file` 读取图片文件），结构同 `user.images`（`name` / `width` / `height` / `asset`） |
 | `startedAt` / `endedAt` | 可选；工具执行起止时间，用于恢复界面耗时展示 |
 
 写入规则：
@@ -224,8 +226,8 @@
 
 ### 附件 `.assets/`
 
-- 文件名由随机 id + 按 MIME 推导的扩展名组成（如 `c1a2b3d4.png`），白名单为 png / jpg / jpeg / webp / gif。
-- 用户提交时把 `ImageAttachment.dataUrl` 解码为二进制写入；事件中只记录纯文件名。
+- 文件名为**内容寻址**：二进制内容 SHA-256 前 24 位十六进制 + 按文件头字节识别的格式扩展名（如 `c1a2b3d4e5f6a7b8c9d0e1f2.png`），白名单为 png / jpg / jpeg / webp / gif；同一张图片（压缩结果一致）在会话内只落盘一次。
+- 用户提交与工具返回图片时把 `ImageAttachment.dataUrl` 解码为二进制写入（落盘不再信任 data URL 声明的 MIME，以文件头字节为准）；事件中只记录引用，不写入 data URL。
 - 读取图片时校验 `asset` 不含路径分隔符和 `..`，仅允许读取本会话 `.assets/` 下的文件；文件缺失时跳过该图片并记录日志，不阻断会话加载。
 - 删除会话时连同 `.assets/` 目录一起删除。
 
@@ -263,7 +265,7 @@
 |---|---|
 | `user` | `role: "user"` 消息，`content` 取自记录；图片从 `.assets/` 读回并转成 data URL 放入 `images` |
 | `step`（非 `interrupted`） | `role: "assistant"` 消息，含 `content`、`reasoning`（非空时）、`toolCalls`（非空时） |
-| `step.toolCalls[]`（读取时由 `tool_call` 记录或旧版内联合并而来） | 每个调用对应一条 `role: "tool"` 消息，`toolCallId` / `toolName` 取自调用，`content` 为 `result`（结构化结果按 JSON 文本还原） |
+| `step.toolCalls[]`（读取时由 `tool_call` 记录或旧版内联合并而来） | 每个调用对应一条 `role: "tool"` 消息，`toolCallId` / `toolName` 取自调用，`content` 为 `result`（结构化结果按 JSON 文本还原）；若调用带 `images`，在该 Step 的全部 `tool` 消息之后追加一条合成 `role: "user"` 消息，`images` 从 `.assets/` 读回，`content` 由 `buildToolImageMessageContent` 生成 |
 
 - 工具结果消息紧跟在其所属 assistant 消息之后，顺序与 `toolCalls` 一致。
 - `reasoning` 原样保留到 `ChatMessage.reasoning`，满足 DeepSeek 等模型带工具调用时回传 `reasoning_content` 的要求。
@@ -279,7 +281,7 @@ Webview 不再自行从 `setState` 恢复消息，而由扩展宿主在初始化
 |---|---|
 | `user` | `UiUserMessage`：`content`、`images`（读取附件还原 data URL）、`timestamp = ts` |
 | `step` | 当前 Turn 的 `UiAssistantStep`：`reasoning`、`content`、`usage`、`startedAt` / `endedAt` |
-| `step.toolCalls[]`（读取时由 `tool_call` 记录或旧版内联合并而来） | `UiToolCall`：`callId = id`、`name`、`argsText` 由 `arguments` 格式化、`status` 映射为 `done` / `error`、`result`（结构化结果按 JSON 文本还原）、起止时间 |
+| `step.toolCalls[]`（读取时由 `tool_call` 记录或旧版内联合并而来） | `UiToolCall`：`callId = id`、`name`、`argsText` 由 `arguments` 格式化、`status` 映射为 `done` / `error`、`result`（结构化结果按 JSON 文本还原）、`images`（附件还原为 data URL）、起止时间 |
 | `turn_end` | 该 Turn 助手消息的 `meta`、`error`；关闭 streaming 状态 |
 
 - 会话累计统计（回合数、总/输入/输出及缓存与思考明细、平均生成速度）由各 Step 的 `usage`、`generationMs` 与 `turn_end` 数量直接汇总，无需额外持久化；旧日志缺少 `generationMs` 时，对无工具调用的 Step 回退使用 `endedAt - startedAt` 估算生成耗时。
@@ -310,9 +312,9 @@ Webview 不再自行从 `setState` 恢复消息，而由扩展宿主在初始化
 消息协议：
 
 - 历史/设置视图 → 扩展：`init`、`new_session`、`open_session { id }`、`delete_session { id }`、`rename_session { id, title }`、`save_config { config }`。
-- 会话面板 → 扩展：`init`、`send_prompt`、`approval_response`、`abort`、`export_html`、`open_url`。
+- 会话面板 → 扩展：`init`、`send_prompt`（`images` 为 Webview 归一化后的附件，含 `width`/`height`）、`approval_response`、`normalize_image_response`、`abort`、`export_html`、`open_url`。
 - 扩展 → 历史/设置视图：`init`、`session_list { activeId, openIds, sessions }`、`config_saved`、`notice`。
-- 扩展 → 会话面板：`init`、`session_loaded { sessionId, events }`、`agent_event`、`approval_request`、`approval_resolved`、`balance`、`config_saved`、`notice`。
+- 扩展 → 会话面板：`init`、`session_loaded { sessionId, events }`、`agent_event`（`tool_result` 可带 `images`）、`approval_request`、`approval_resolved`、`normalize_image_request`（`read_file` 读取图片时请求 Webview 用 canvas 归一化）、`balance`、`config_saved`、`notice`。
 - 会话面板的 `vscode.setState({ sessionId })` 仅用于 `WebviewPanelSerializer` 恢复标签，不保存消息数组；历史/设置视图不保存界面状态。升级前旧 Webview 缓存中的消息不迁移，旧的 `globalState` / `secrets` 数据按前述迁移规则处理。
 
 ## 异常处理
@@ -329,8 +331,10 @@ Webview 不再自行从 `setState` 恢复消息，而由扩展宿主在初始化
 | 日志记录类型 | [session-log.ts](../packages/agent-core/src/session-log.ts) | 会话头、`user`、`step`、`tool_call`、`turn_end` 与列表摘要等类型定义 |
 | 通用存储工具 | [storage.ts](../packages/extension/src/storage.ts) | 原子写 JSON / 文件、容错读取、工作区 key 生成、文件名校验 |
 | 配置与凭据 | [config-store.ts](../packages/extension/src/config-store.ts) | `settings.json` / `credentials.json` 读写、字段归一化、从 `globalState` 与 `secrets` 一次性迁移、清理旧 Copilot Chat 配置 |
-| 会话存储 | [session-store.ts](../packages/extension/src/session-store.ts) | 会话索引与 JSONL 追加、附件读写、索引重建、模型历史与回放事件构建、写入串行队列 |
-| 会话恢复 | [agent.ts](../packages/agent-core/src/agent.ts) | `AgentSession.hydrate()` 从历史 `ChatMessage[]` 恢复模型上下文 |
+| 会话存储 | [session-store.ts](../packages/extension/src/session-store.ts) | 会话索引与 JSONL 追加、内容寻址附件读写、索引重建、模型历史与回放事件构建、写入串行队列 |
+| 会话恢复 | [agent.ts](../packages/agent-core/src/agent.ts) | `AgentSession.hydrate()` 从历史 `ChatMessage[]` 恢复模型上下文；请求快照按视觉能力与最近图片上限治理 |
+| 图片工具函数 | [image.ts](../packages/agent-core/src/image.ts) | 按字节识别格式、解析尺寸与 EXIF 方向、估算图片 token、工具图片说明文本 |
+| 图片归一化 | [image.ts](../packages/webview/src/image.ts) | Webview canvas 压缩（长边 1568px / 1MB）、EXIF 纠正、透明垫白、内存缓存 |
 | 扩展宿主接入 | [extension.ts](../packages/extension/src/extension.ts) | 多会话运行时、编辑器标签 `WebviewPanel` + Serializer、左侧历史/设置视图、事件边界落盘、审批与会话管理 |
 | Webview UI | [App.tsx](../packages/webview/src/App.tsx) | 按 `data-view` 拆分为 `session`（编辑器会话面板）、`history`（左侧会话列表）、`settings`（左侧设置表单）三种模式 |
 

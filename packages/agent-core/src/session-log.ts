@@ -13,6 +13,9 @@ export interface SessionHeaderRecord {
 export interface PersistedUserImage {
   name?: string;
   asset: string;
+  /** 归一化后的像素尺寸（可选，旧日志无此字段） */
+  width?: number;
+  height?: number;
 }
 
 export interface SessionUserRecord {
@@ -29,6 +32,8 @@ export interface SessionToolCallRecord {
   arguments: Record<string, unknown>;
   status: "done" | "error";
   result: string;
+  /** 工具返回的图片（如 read_file 读取图片文件）；日志解析阶段暂存资产引用，读取会话时还原为 data URL */
+  images?: ImageAttachment[];
   startedAt?: number;
   endedAt?: number;
 }
@@ -62,6 +67,7 @@ export interface SessionToolCallLogRecord {
   arguments: Record<string, unknown>;
   status: "done" | "error";
   result: unknown;
+  images?: PersistedUserImage[];
   startedAt?: number;
   endedAt?: number;
 }

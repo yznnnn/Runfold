@@ -3,6 +3,8 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import {
   SESSION_SCHEMA_VERSION,
+  buildToolImageMessageContent,
+  sniffImageMime,
   type ChatMessage,
   type ImageAttachment,
   type PersistedUserImage,
@@ -97,7 +99,13 @@ function normalizeGeneratedTitle(raw: string): string | null {
   return cleaned ? cleaned.slice(0, TITLE_MAX_LENGTH) : null;
 }
 
-function normalizeUserImages(raw: unknown): PersistedUserImage[] | undefined {
+function normalizePositiveInt(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? Math.round(value)
+    : undefined;
+}
+
+function normalizePersistedImages(raw: unknown): PersistedUserImage[] | undefined {
   if (!Array.isArray(raw)) {
     return undefined;
   }
@@ -105,9 +113,13 @@ function normalizeUserImages(raw: unknown): PersistedUserImage[] | undefined {
     if (!isRecord(item) || typeof item.asset !== "string" || !ASSET_NAME_PATTERN.test(item.asset)) {
       return [];
     }
+    const width = normalizePositiveInt(item.width);
+    const height = normalizePositiveInt(item.height);
     return [
       {
         ...(typeof item.name === "string" && item.name ? { name: item.name.slice(0, 120) } : {}),
+        ...(width !== undefined ? { width } : {}),
+        ...(height !== undefined ? { height } : {}),
         asset: item.asset,
       },
     ];
@@ -138,12 +150,17 @@ function normalizeToolCallItem(item: unknown): SessionToolCallRecord | null {
   }
   const argumentsValue = isRecord(item.arguments) ? item.arguments : {};
   const status = item.status === "error" ? "error" : "done";
+  // 日志解析阶段把图片资产引用暂存在 images 字段，loadSession 时由 toReplayEvents 还原为 data URL
+  const persistedImages = normalizePersistedImages(item.images);
   return {
     id: item.id,
     name: item.name,
     arguments: argumentsValue,
     status,
     result: normalizeToolResult(item.result),
+    ...(persistedImages
+      ? { images: persistedImages as unknown as SessionToolCallRecord["images"] }
+      : {}),
     ...(typeof item.startedAt === "number" ? { startedAt: item.startedAt } : {}),
     ...(typeof item.endedAt === "number" ? { endedAt: item.endedAt } : {}),
   };
@@ -176,6 +193,7 @@ function toToolCallLogRecord(
   turnId: string,
   stepIndex: number,
   tool: SessionToolCallRecord,
+  images?: PersistedUserImage[],
 ): SessionToolCallLogRecord {
   return {
     type: "tool_call",
@@ -186,6 +204,7 @@ function toToolCallLogRecord(
     arguments: tool.arguments,
     status: tool.status,
     result: toStructuredResult(tool.result),
+    ...(images && images.length > 0 ? { images } : {}),
     ...(tool.startedAt !== undefined ? { startedAt: tool.startedAt } : {}),
     ...(tool.endedAt !== undefined ? { endedAt: tool.endedAt } : {}),
   };
@@ -227,7 +246,9 @@ function normalizeEventRecord(raw: Record<string, unknown>): SessionEventRecord 
         turnId,
         ts: asNumber(raw.ts),
         content: typeof raw.content === "string" ? raw.content : "",
-        ...(normalizeUserImages(raw.images) ? { images: normalizeUserImages(raw.images) } : {}),
+        ...(normalizePersistedImages(raw.images)
+          ? { images: normalizePersistedImages(raw.images) }
+          : {}),
       };
     }
     case "step": {
@@ -427,12 +448,42 @@ export function buildModelHistory(events: SessionReplayEvent[]): ChatMessage[] {
       ...(event.reasoning ? { reasoning: event.reasoning } : {}),
       ...(toolCalls.length > 0 ? { toolCalls } : {}),
     });
+    const toolImageEntries: Array<{
+      toolName: string;
+      path?: string;
+      images: ImageAttachment[];
+    }> = [];
     for (const tool of event.toolCalls ?? []) {
       history.push({
         role: "tool",
         toolCallId: tool.id,
         toolName: tool.name,
         content: tool.result,
+      });
+      const images = (tool.images ?? []).filter(
+        (image): image is ImageAttachment =>
+          Boolean(image) && typeof (image as ImageAttachment).dataUrl === "string",
+      );
+      if (images.length > 0) {
+        toolImageEntries.push({
+          toolName: tool.name,
+          ...(typeof tool.arguments.path === "string" ? { path: tool.arguments.path } : {}),
+          images,
+        });
+      }
+    }
+    // 与 AgentSession 实时链路保持一致：工具图片放在所有 tool 消息之后的一条 user 消息里
+    if (toolImageEntries.length > 0) {
+      history.push({
+        role: "user",
+        content: buildToolImageMessageContent(
+          toolImageEntries.map((entry) => ({
+            toolName: entry.toolName,
+            ...(entry.path ? { path: entry.path } : {}),
+            imageCount: entry.images.length,
+          })),
+        ),
+        images: toolImageEntries.flatMap((entry) => entry.images),
       });
     }
   }
@@ -505,7 +556,16 @@ export class SessionStore {
       for (const image of input.images ?? []) {
         const asset = await this.saveAssetInternal(sessionId, image);
         if (asset) {
-          persistedImages.push({ ...(image.name ? { name: image.name.slice(0, 120) } : {}), asset });
+          persistedImages.push({
+            ...(image.name ? { name: image.name.slice(0, 120) } : {}),
+            ...(normalizePositiveInt(image.width) !== undefined
+              ? { width: normalizePositiveInt(image.width) }
+              : {}),
+            ...(normalizePositiveInt(image.height) !== undefined
+              ? { height: normalizePositiveInt(image.height) }
+              : {}),
+            asset,
+          });
         }
       }
       const file = this.sessionFile(sessionId);
@@ -564,7 +624,32 @@ export class SessionStore {
       const { toolCalls, ...stepFields } = record;
       const lines = [JSON.stringify(stepFields)];
       for (const tool of toolCalls ?? []) {
-        lines.push(JSON.stringify(toToolCallLogRecord(record.turnId, record.index, tool)));
+        const persistedImages: PersistedUserImage[] = [];
+        for (const image of tool.images ?? []) {
+          const asset = await this.saveAssetInternal(sessionId, image);
+          if (asset) {
+            persistedImages.push({
+              ...(image.name ? { name: image.name.slice(0, 120) } : {}),
+              ...(normalizePositiveInt(image.width) !== undefined
+                ? { width: normalizePositiveInt(image.width) }
+                : {}),
+              ...(normalizePositiveInt(image.height) !== undefined
+                ? { height: normalizePositiveInt(image.height) }
+                : {}),
+              asset,
+            });
+          }
+        }
+        lines.push(
+          JSON.stringify(
+            toToolCallLogRecord(
+              record.turnId,
+              record.index,
+              tool,
+              persistedImages.length > 0 ? persistedImages : undefined,
+            ),
+          ),
+        );
       }
       await fs.appendFile(file, `${lines.join("\n")}\n`, "utf8");
       const entry = this.index.sessions.find((session) => session.id === sessionId);
@@ -795,21 +880,27 @@ export class SessionStore {
     if (!match) {
       return null;
     }
-    const mime = match[1]!.toLowerCase();
-    const extension = IMAGE_MIME_TO_EXTENSION[mime];
-    if (!extension) {
-      this.log(`[sessions] 不支持的图片类型 ${mime}，跳过持久化`);
-      return null;
-    }
     const base64 = match[2]!.replace(/\s+/g, "");
     const bytes = Buffer.from(base64, "base64");
     if (bytes.length === 0) {
       return null;
     }
-    const asset = `${crypto.randomBytes(8).toString("hex")}.${extension}`;
+    // 以文件头字节判定真实格式，不信任 data URL 声明的 MIME
+    const detected = sniffImageMime(bytes);
+    const extension = detected ? IMAGE_MIME_TO_EXTENSION[detected] : undefined;
+    if (!extension) {
+      this.log(`[sessions] 不支持的图片内容（声明类型 ${match[1]}），跳过持久化`);
+      return null;
+    }
+    // 内容寻址：同一张图片（相同压缩结果）在会话内只落盘一次
+    const asset = `${crypto.createHash("sha256").update(bytes).digest("hex").slice(0, 24)}.${extension}`;
     const dir = this.assetsDir(sessionId);
+    const target = path.join(dir, asset);
+    if (await fileExists(target)) {
+      return asset;
+    }
     await fs.mkdir(dir, { recursive: true });
-    await atomicWriteFile(path.join(dir, asset), bytes);
+    await atomicWriteFile(target, bytes);
     return asset;
   }
 
@@ -839,6 +930,52 @@ export class SessionStore {
   ): Promise<SessionReplayEvent[]> {
     const replay: SessionReplayEvent[] = [];
     for (const event of events) {
+      if (event.type === "step") {
+        if (!event.toolCalls || event.toolCalls.length === 0) {
+          replay.push(event);
+          continue;
+        }
+        const toolCalls: SessionToolCallRecord[] = [];
+        for (const tool of event.toolCalls) {
+          const rawImages: unknown = tool.images;
+          if (!Array.isArray(rawImages) || rawImages.length === 0) {
+            toolCalls.push(tool);
+            continue;
+          }
+          const hydrated: ImageAttachment[] = [];
+          for (const entry of rawImages) {
+            if (!isRecord(entry)) {
+              continue;
+            }
+            const dataUrl = typeof entry.dataUrl === "string" ? entry.dataUrl : null;
+            if (dataUrl) {
+              hydrated.push(entry as unknown as ImageAttachment);
+              continue;
+            }
+            const ref = normalizePersistedImages([entry])?.[0];
+            if (!ref) {
+              continue;
+            }
+            const loaded = await this.readAsset(sessionId, ref.asset);
+            if (!loaded) {
+              continue;
+            }
+            hydrated.push({
+              dataUrl: loaded,
+              ...(ref.name ? { name: ref.name } : {}),
+              ...(ref.width !== undefined ? { width: ref.width } : {}),
+              ...(ref.height !== undefined ? { height: ref.height } : {}),
+            });
+          }
+          const rest: SessionToolCallRecord = { ...tool };
+          delete rest.images;
+          toolCalls.push({ ...rest, ...(hydrated.length > 0 ? { images: hydrated } : {}) });
+        }
+        const stepRest: SessionStepRecord = { ...event };
+        delete stepRest.toolCalls;
+        replay.push({ ...stepRest, toolCalls });
+        continue;
+      }
       if (event.type !== "user") {
         replay.push(event);
         continue;
@@ -847,7 +984,12 @@ export class SessionStore {
       for (const image of event.images ?? []) {
         const dataUrl = await this.readAsset(sessionId, image.asset);
         if (dataUrl) {
-          images.push({ dataUrl, ...(image.name ? { name: image.name } : {}) });
+          images.push({
+            dataUrl,
+            ...(image.name ? { name: image.name } : {}),
+            ...(image.width !== undefined ? { width: image.width } : {}),
+            ...(image.height !== undefined ? { height: image.height } : {}),
+          });
         }
       }
       replay.push({
