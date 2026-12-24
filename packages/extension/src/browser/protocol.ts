@@ -30,6 +30,7 @@ export type BrowserPanelEvent =
 export type BrowserPanelCommand =
   | { type: "ready" }
   | { type: "frame_ack"; seq: number }
+  | { type: "resize"; width: number; height: number }
   | { type: "navigate"; url: string }
   | { type: "back" }
   | { type: "reload" };

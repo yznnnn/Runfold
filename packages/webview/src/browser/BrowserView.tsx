@@ -11,10 +11,16 @@ interface UiState {
   error?: string;
 }
 
-interface FrameState {
+interface FrameSize {
+  width: number;
+  height: number;
+}
+
+interface PendingFrame {
   image: string;
   width: number;
   height: number;
+  seq: number;
 }
 
 type ActionEvent = Extract<BrowserPanelEvent, { type: "action" }>;
@@ -30,6 +36,23 @@ const STATUS_LABEL: Record<DisplayStatus, string> = {
   error: "错误",
   closed: "已关闭",
 };
+
+const MIN_CONTAINER_SIDE = 40;
+const RESIZE_DEBOUNCE_MS = 150;
+
+function closeBitmap(source: CanvasImageSource | null): void {
+  if (!source || !("close" in source)) {
+    return;
+  }
+  const close = (source as ImageBitmap).close;
+  if (typeof close === "function") {
+    try {
+      close.call(source);
+    } catch {
+      // 忽略已释放的位图
+    }
+  }
+}
 
 function emptyHint(state: UiState, hasFrame: boolean): string {
   if (state.status === "waiting") {
@@ -50,16 +73,153 @@ function emptyHint(state: UiState, hasFrame: boolean): string {
   return "";
 }
 
+async function decodeBase64Jpeg(base64: string): Promise<CanvasImageSource> {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const blob = new Blob([bytes], { type: "image/jpeg" });
+  if (typeof createImageBitmap === "function") {
+    return await createImageBitmap(blob);
+  }
+  const url = URL.createObjectURL(blob);
+  try {
+    const image = new Image();
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error("frame decode failed"));
+      image.src = url;
+    });
+    return image;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export function BrowserView() {
   const [info, setInfo] = useState<UiState>({ url: "", title: "", status: "waiting" });
-  const [frame, setFrame] = useState<FrameState | null>(null);
   const [action, setAction] = useState<ActionState | null>(null);
   const [dims, setDims] = useState({ width: 0, height: 0 });
+  const [frameSize, setFrameSize] = useState<FrameSize | null>(null);
+  const [hasFrame, setHasFrame] = useState(false);
+
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const imageRef = useRef<HTMLImageElement | null>(null);
+  const bitmapRef = useRef<CanvasImageSource | null>(null);
+  const pendingFrameRef = useRef<PendingFrame | null>(null);
+  const decodingRef = useRef(false);
+  const rafRef = useRef<number | null>(null);
+  const dimsRef = useRef({ width: 0, height: 0 });
+  const frameSizeRef = useRef<FrameSize | null>(null);
+  const decodeGenerationRef = useRef(0);
   const actionSeqRef = useRef(0);
   const actionTimerRef = useRef<number | undefined>(undefined);
+  const schedulePumpRef = useRef<() => void>(() => undefined);
+
+  const drawBitmap = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) {
+      return;
+    }
+    const { width: cw, height: ch } = dimsRef.current;
+    if (cw <= 0 || ch <= 0) {
+      return;
+    }
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(cw * dpr);
+    canvas.height = Math.round(ch * dpr);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      return;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const background =
+      window
+        .getComputedStyle(document.body)
+        .getPropertyValue("--vscode-editor-background")
+        .trim() || "#1e1e1e";
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, cw, ch);
+    const source = bitmapRef.current;
+    if (!source) {
+      return;
+    }
+    const logical = frameSizeRef.current;
+    const logicalWidth = logical && logical.width > 0 ? logical.width : cw;
+    const logicalHeight = logical && logical.height > 0 ? logical.height : ch;
+    const scale = Math.min(cw / logicalWidth, ch / logicalHeight);
+    const drawWidth = logicalWidth * scale;
+    const drawHeight = logicalHeight * scale;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(
+      source,
+      (cw - drawWidth) / 2,
+      (ch - drawHeight) / 2,
+      drawWidth,
+      drawHeight,
+    );
+  }, []);
+
+  const pumpFrames = useCallback(async () => {
+    if (decodingRef.current) {
+      return;
+    }
+    const frame = pendingFrameRef.current;
+    if (!frame) {
+      return;
+    }
+    pendingFrameRef.current = null;
+    decodingRef.current = true;
+    const generation = decodeGenerationRef.current;
+    try {
+      const bitmap = await decodeBase64Jpeg(frame.image);
+      if (generation !== decodeGenerationRef.current) {
+        closeBitmap(bitmap);
+        decodingRef.current = false;
+        return;
+      }
+      if (pendingFrameRef.current) {
+        // 解码期间已到达更新帧，直接丢弃旧帧，优先保证最新画面
+        closeBitmap(bitmap);
+        decodingRef.current = false;
+        schedulePumpRef.current();
+        return;
+      }
+      const previous = bitmapRef.current;
+      bitmapRef.current = bitmap;
+      closeBitmap(previous);
+      const size = { width: frame.width, height: frame.height };
+      const previousSize = frameSizeRef.current;
+      frameSizeRef.current = size;
+      if (
+        !previousSize ||
+        previousSize.width !== size.width ||
+        previousSize.height !== size.height
+      ) {
+        setFrameSize(size);
+      }
+      setHasFrame(true);
+      drawBitmap();
+    } catch {
+      // 单帧解码失败直接忽略，等待下一帧
+    } finally {
+      decodingRef.current = false;
+    }
+    if (pendingFrameRef.current) {
+      schedulePumpRef.current();
+    }
+  }, [drawBitmap]);
+
+  schedulePumpRef.current = useCallback(() => {
+    if (rafRef.current !== null) {
+      return;
+    }
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      void pumpFrames();
+    });
+  }, [pumpFrames]);
 
   useEffect(() => {
     const dispose = onBrowserPanelEvent((event) => {
@@ -77,8 +237,14 @@ export function BrowserView() {
           break;
         }
         case "frame": {
-          setFrame({ image: event.image, width: event.width, height: event.height });
-          browserApi.postMessage({ type: "frame_ack", seq: event.seq });
+          // latest-wins：只保留最新待解码帧
+          pendingFrameRef.current = {
+            image: event.image,
+            width: event.width,
+            height: event.height,
+            seq: event.seq,
+          };
+          schedulePumpRef.current();
           break;
         }
         case "action": {
@@ -96,9 +262,24 @@ export function BrowserView() {
           break;
         }
         case "closed": {
+          decodeGenerationRef.current += 1;
+          pendingFrameRef.current = null;
+          decodingRef.current = false;
+          const old = bitmapRef.current;
+          bitmapRef.current = null;
+          closeBitmap(old);
+          frameSizeRef.current = null;
+          setFrameSize(null);
+          setHasFrame(false);
           setInfo({ url: "", title: "", status: "closed" });
-          setFrame(null);
           setAction(null);
+          const canvas = canvasRef.current;
+          if (canvas) {
+            const ctx = canvas.getContext("2d");
+            if (ctx) {
+              ctx.clearRect(0, 0, canvas.width, canvas.height);
+            }
+          }
           break;
         }
         default:
@@ -108,9 +289,15 @@ export function BrowserView() {
     browserApi.postMessage({ type: "ready" });
     return () => {
       dispose();
+      decodeGenerationRef.current += 1;
       if (actionTimerRef.current !== undefined) {
         window.clearTimeout(actionTimerRef.current);
       }
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+      }
+      closeBitmap(bitmapRef.current);
+      bitmapRef.current = null;
     };
   }, []);
 
@@ -119,90 +306,66 @@ export function BrowserView() {
     if (!stage) {
       return;
     }
+    let resizeTimer: number | undefined;
+    let lastSent: { width: number; height: number } | null = null;
+
+    const reportResize = (width: number, height: number) => {
+      if (width < MIN_CONTAINER_SIDE || height < MIN_CONTAINER_SIDE) {
+        return;
+      }
+      if (
+        lastSent &&
+        Math.abs(lastSent.width - width) < 2 &&
+        Math.abs(lastSent.height - height) < 2
+      ) {
+        return;
+      }
+      const send = () => {
+        lastSent = { width, height };
+        browserApi.postMessage({ type: "resize", width, height });
+      };
+      if (!lastSent) {
+        send();
+        return;
+      }
+      if (resizeTimer !== undefined) {
+        window.clearTimeout(resizeTimer);
+      }
+      resizeTimer = window.setTimeout(send, RESIZE_DEBOUNCE_MS);
+    };
+
     const update = () => {
       const rect = stage.getBoundingClientRect();
-      setDims({
-        width: Math.max(1, Math.round(rect.width)),
-        height: Math.max(1, Math.round(rect.height)),
-      });
+      const width = Math.max(1, Math.round(rect.width));
+      const height = Math.max(1, Math.round(rect.height));
+      dimsRef.current = { width, height };
+      setDims((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
+      reportResize(width, height);
+      drawBitmap();
     };
+
     update();
     const observer = new ResizeObserver(update);
     observer.observe(stage);
-    return () => observer.disconnect();
-  }, []);
-
-  const draw = useCallback(() => {
-    const canvas = canvasRef.current;
-    const image = imageRef.current;
-    if (!canvas || !image || dims.width <= 0 || dims.height <= 0) {
-      return;
-    }
-    const dpr = window.devicePixelRatio || 1;
-    const cw = dims.width;
-    const ch = dims.height;
-    canvas.width = Math.round(cw * dpr);
-    canvas.height = Math.round(ch * dpr);
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      return;
-    }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const background =
-      window
-        .getComputedStyle(document.body)
-        .getPropertyValue("--vscode-editor-background")
-        .trim() || "#1e1e1e";
-    ctx.fillStyle = background;
-    ctx.fillRect(0, 0, cw, ch);
-    const scale = Math.min(cw / image.naturalWidth, ch / image.naturalHeight);
-    const drawWidth = image.naturalWidth * scale;
-    const drawHeight = image.naturalHeight * scale;
-    ctx.drawImage(image, (cw - drawWidth) / 2, (ch - drawHeight) / 2, drawWidth, drawHeight);
-  }, [dims]);
-
-  useEffect(() => {
-    draw();
-  }, [draw]);
-
-  useEffect(() => {
-    if (!frame) {
-      imageRef.current = null;
-      const canvas = canvasRef.current;
-      if (canvas) {
-        const ctx = canvas.getContext("2d");
-        if (ctx) {
-          ctx.clearRect(0, 0, canvas.width, canvas.height);
-        }
-      }
-      return;
-    }
-    let cancelled = false;
-    const image = new Image();
-    image.onload = () => {
-      if (cancelled) {
-        return;
-      }
-      imageRef.current = image;
-      draw();
-    };
-    image.src = frame.image;
     return () => {
-      cancelled = true;
+      observer.disconnect();
+      if (resizeTimer !== undefined) {
+        window.clearTimeout(resizeTimer);
+      }
     };
-  }, [frame, draw]);
+  }, [drawBitmap]);
 
   const marker =
     action &&
     action.x !== undefined &&
     action.y !== undefined &&
-    frame &&
+    frameSize &&
     dims.width > 0 &&
     dims.height > 0
       ? (() => {
-          const scale = Math.min(dims.width / frame.width, dims.height / frame.height);
-          const drawWidth = frame.width * scale;
-          const drawHeight = frame.height * scale;
+          const scale = Math.min(dims.width / frameSize.width, dims.height / frameSize.height);
+          const drawWidth = frameSize.width * scale;
+          const drawHeight = frameSize.height * scale;
           return {
             left: (dims.width - drawWidth) / 2 + action.x * scale,
             top: (dims.height - drawHeight) / 2 + action.y * scale,
@@ -210,7 +373,7 @@ export function BrowserView() {
         })()
       : null;
 
-  const hint = emptyHint(info, Boolean(frame));
+  const hint = emptyHint(info, hasFrame);
 
   return (
     <div className="browser-view">
@@ -222,14 +385,12 @@ export function BrowserView() {
             {info.url || "尚未打开页面"}
           </div>
         </div>
-        <span className={`browser-badge status-${info.status}`}>
-          {STATUS_LABEL[info.status]}
-        </span>
+        <span className={`browser-badge status-${info.status}`}>{STATUS_LABEL[info.status]}</span>
       </div>
       <div className="browser-stage" ref={stageRef}>
         <canvas className="browser-canvas" ref={canvasRef} />
         {hint && <div className="browser-empty">{hint}</div>}
-        {info.status === "error" && info.error && frame && (
+        {info.status === "error" && info.error && hasFrame && (
           <div className="browser-error-banner">{info.error}</div>
         )}
         {marker && action && (
@@ -241,7 +402,9 @@ export function BrowserView() {
         )}
         {action && (
           <div className={`browser-action-toast status-${action.status}`}>
-            <span className={`browser-status-dot status-${action.status === "error" ? "error" : "running"}`} />
+            <span
+              className={`browser-status-dot status-${action.status === "error" ? "error" : "running"}`}
+            />
             <span className="browser-action-label">{action.label}</span>
           </div>
         )}

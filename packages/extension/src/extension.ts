@@ -401,8 +401,8 @@ class NativeAgentController {
       onVisibilityChange: (sessionId, visible) => {
         this.browserManager.setStreamingActive(sessionId, visible);
       },
-      onFrameAck: (sessionId, seq) => {
-        this.browserManager.ackFrame(sessionId, seq);
+      onResize: (sessionId, width, height) => {
+        this.browserManager.setViewport(sessionId, width, height);
       },
     });
     this.browserManager = new BrowserManager({

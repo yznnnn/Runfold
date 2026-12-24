@@ -10,6 +10,10 @@ import { validateBrowserUrl } from "./security";
 import { takePageSnapshot, type TakenSnapshot } from "./snapshot";
 
 const DEFAULT_VIEWPORT = { width: 1280, height: 720 };
+const MIN_VIEWPORT_WIDTH = 360;
+const MAX_VIEWPORT_WIDTH = 1400;
+const MIN_VIEWPORT_HEIGHT = 240;
+const MAX_VIEWPORT_HEIGHT = 1000;
 const ACTION_TIMEOUT_MS = 5000;
 const NAVIGATION_TIMEOUT_MS = 30000;
 const SETTLE_MS = 150;
@@ -162,6 +166,7 @@ export class BrowserSession {
   private readonly closingPages = new Set<Page>();
   private readonly screencast: PageScreencast;
   private page: Page;
+  private viewport: { width: number; height: number };
   private creatingPage = false;
   private frameSeq = 0;
   private closed = false;
@@ -175,11 +180,15 @@ export class BrowserSession {
     }
     this.page = init.page;
     this.pages.push(init.page);
+    const initialViewport = init.page.viewportSize();
+    this.viewport = initialViewport
+      ? { width: initialViewport.width, height: initialViewport.height }
+      : { ...DEFAULT_VIEWPORT };
     this.screencast = new PageScreencast(init.context, init.page, {
       emitFrame: (frame) => {
         this.emitEvent({
           type: "frame",
-          image: frame.dataUrl,
+          image: frame.image,
           width: frame.width,
           height: frame.height,
           seq: frame.seq,
@@ -212,8 +221,26 @@ export class BrowserSession {
     await this.screencast.setActive(active);
   }
 
-  ackFrame(seq: number): void {
-    this.screencast.ack(seq);
+  /** 跟随投影容器尺寸调整当前浏览器视口，触发页面响应式重排 */
+  async setViewportSize(width: number, height: number): Promise<void> {
+    if (this.closed) {
+      return;
+    }
+    const target = this.clampViewport(width, height);
+    this.viewport = target;
+    const current = this.page.viewportSize();
+    if (current && current.width === target.width && current.height === target.height) {
+      return;
+    }
+    try {
+      await this.page.setViewportSize(target);
+      if (!this.screencast.isRunning) {
+        await this.page.waitForTimeout(80).catch(() => undefined);
+        await this.emitFrame();
+      }
+    } catch (error) {
+      this.log?.(`[browser:${this.id}] 调整视口失败：${errorMessage(error)}`);
+    }
   }
 
   hasPendingDialog(): boolean {
@@ -675,6 +702,7 @@ export class BrowserSession {
     if (changed) {
       this.clearRefs();
     }
+    await this.applyViewport(page);
     await this.screencast.switchPage(page).catch((error) => {
       this.log?.(`[browser:${this.id}] 切换连续画面失败：${errorMessage(error)}`);
     });
@@ -757,6 +785,30 @@ export class BrowserSession {
 
   private clearRefs(): void {
     this.refs.clear();
+  }
+
+  private clampViewport(width: number, height: number): { width: number; height: number } {
+    const w = Number.isFinite(width) ? Math.round(width) : DEFAULT_VIEWPORT.width;
+    const h = Number.isFinite(height) ? Math.round(height) : DEFAULT_VIEWPORT.height;
+    return {
+      width: Math.min(MAX_VIEWPORT_WIDTH, Math.max(MIN_VIEWPORT_WIDTH, w)),
+      height: Math.min(MAX_VIEWPORT_HEIGHT, Math.max(MIN_VIEWPORT_HEIGHT, h)),
+    };
+  }
+
+  private async applyViewport(page: Page): Promise<void> {
+    if (page.isClosed()) {
+      return;
+    }
+    const current = page.viewportSize();
+    if (current && current.width === this.viewport.width && current.height === this.viewport.height) {
+      return;
+    }
+    try {
+      await page.setViewportSize(this.viewport);
+    } catch (error) {
+      this.log?.(`[browser:${this.id}] 应用视口尺寸失败：${errorMessage(error)}`);
+    }
   }
 
   private async resolveRef(ref: string): Promise<{ locator: Locator; label: string }> {
@@ -869,7 +921,7 @@ export class BrowserSession {
       this.frameSeq += 1;
       this.emitEvent({
         type: "frame",
-        image: `data:image/jpeg;base64,${buffer.toString("base64")}`,
+        image: buffer.toString("base64"),
         width: viewport.width,
         height: viewport.height,
         seq: this.frameSeq,

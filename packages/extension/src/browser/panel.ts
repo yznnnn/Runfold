@@ -23,7 +23,8 @@ export interface BrowserPanelManagerOptions {
   onUserClose: (sessionId: string) => void;
   /** 面板可见且就绪时请求开启连续画面，隐藏或关闭时暂停 */
   onVisibilityChange?: (sessionId: string, visible: boolean) => void;
-  onFrameAck?: (sessionId: string, seq: number) => void;
+  /** 投影容器尺寸变化，用于驱动浏览器视口自适应 */
+  onResize?: (sessionId: string, width: number, height: number) => void;
 }
 
 /**
@@ -212,8 +213,19 @@ export class BrowserPanelManager {
         break;
       }
       case "frame_ack": {
-        if (typeof message.seq === "number") {
-          this.options.onFrameAck?.(sessionId, message.seq);
+        // 低延迟模式下扩展已立即确认 CDP 帧，这里保留协议兼容
+        break;
+      }
+      case "resize": {
+        if (
+          typeof message.width === "number" &&
+          typeof message.height === "number" &&
+          Number.isFinite(message.width) &&
+          Number.isFinite(message.height) &&
+          message.width > 0 &&
+          message.height > 0
+        ) {
+          this.options.onResize?.(sessionId, message.width, message.height);
         }
         break;
       }

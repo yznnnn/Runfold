@@ -1,7 +1,8 @@
 import type { BrowserContext, CDPSession, Page } from "playwright-core";
 
 export interface ScreencastFramePayload {
-  dataUrl: string;
+  /** 原始 base64 JPEG（不含 data: 前缀） */
+  image: string;
   width: number;
   height: number;
   seq: number;
@@ -11,45 +12,33 @@ export interface PageScreencastOptions {
   emitFrame: (frame: ScreencastFramePayload) => void;
   nextSeq: () => number;
   log?: (line: string) => void;
-  /** 最高帧率，默认 10fps */
+  /** 最高帧率，默认 25fps */
   maxFps?: number;
-  /** 等待前端 ack 的最长时间，超时后主动确认避免 CDP 卡死 */
-  ackTimeoutMs?: number;
 }
 
-interface PendingFrame {
-  seq: number;
-  cdpSessionId: number;
-  cdp: CDPSession;
-  timer: NodeJS.Timeout;
-}
-
-const DEFAULT_MAX_FPS = 10;
-const DEFAULT_ACK_TIMEOUT_MS = 1200;
-const SCREENCAST_QUALITY = 60;
-const MAX_WIDTH = 1280;
-const MAX_HEIGHT = 720;
+const DEFAULT_MAX_FPS = 25;
+const SCREENCAST_QUALITY = 55;
+const MAX_WIDTH = 1400;
+const MAX_HEIGHT = 1000;
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
 /**
- * 基于 CDP Page.startScreencast 的连续画面采集：
- * - 一帧未确认前不再接收下一帧，实现背压；
- * - 超时未收到前端 ack 时自动确认，避免画面卡死；
- * - 按 maxFps 限速，低帧率下丢弃多余帧。
+ * 基于 CDP Page.startScreencast 的连续画面采集（低延迟模式）：
+ * - 收到帧后立即 ack CDP，不让全链路 ack 拖慢下一帧；
+ * - 按 maxFps 限速，低于间隔的帧直接丢弃；
+ * - 始终追求最新帧，旧的未绘制帧由 Webview latest-wins 丢弃。
  */
 export class PageScreencast {
   private cdp?: CDPSession;
   private currentPage: Page;
   private desired = false;
   private running = false;
-  private pending?: PendingFrame;
   private lastEmitAt = 0;
   private starting?: Promise<void>;
   private readonly maxFps: number;
-  private readonly ackTimeoutMs: number;
 
   constructor(
     private readonly context: BrowserContext,
@@ -58,7 +47,6 @@ export class PageScreencast {
   ) {
     this.currentPage = page;
     this.maxFps = Math.max(1, options.maxFps ?? DEFAULT_MAX_FPS);
-    this.ackTimeoutMs = Math.max(200, options.ackTimeoutMs ?? DEFAULT_ACK_TIMEOUT_MS);
   }
 
   get isRunning(): boolean {
@@ -83,12 +71,6 @@ export class PageScreencast {
     this.desired = wantActive;
     if (wantActive) {
       await this.start();
-    }
-  }
-
-  ack(seq: number): void {
-    if (this.pending && this.pending.seq === seq) {
-      this.releasePending();
     }
   }
 
@@ -142,7 +124,6 @@ export class PageScreencast {
   }
 
   private async stop(): Promise<void> {
-    this.releasePending();
     if (this.cdp && this.running) {
       try {
         await this.cdp.send("Page.stopScreencast");
@@ -175,53 +156,34 @@ export class PageScreencast {
     };
     sessionId: number;
   }): void => {
+    const cdp = this.cdp;
     if (!this.running || !this.desired) {
-      void this.sendAck(this.cdp, event.sessionId);
-      return;
-    }
-    if (this.pending) {
-      // 上一帧尚未确认，丢弃新帧避免堆积
-      void this.sendAck(this.cdp, event.sessionId);
+      void this.sendAck(cdp, event.sessionId);
       return;
     }
     const now = Date.now();
     const minInterval = Math.floor(1000 / this.maxFps);
     if (now - this.lastEmitAt < minInterval) {
-      void this.sendAck(this.cdp, event.sessionId);
+      void this.sendAck(cdp, event.sessionId);
+      return;
+    }
+    if (!cdp) {
       return;
     }
     const viewport = this.currentPage.viewportSize() ?? { width: MAX_WIDTH, height: MAX_HEIGHT };
     const width = event.metadata?.deviceWidth || viewport.width;
     const height = event.metadata?.deviceHeight || viewport.height;
-    const cdp = this.cdp;
-    if (!cdp) {
-      return;
-    }
     this.lastEmitAt = now;
     const seq = this.options.nextSeq();
-    const timer = setTimeout(() => {
-      this.ack(seq);
-    }, this.ackTimeoutMs);
-    timer.unref?.();
-    // 先登记 pending 再派发帧：前端/面板可能同步回 ack
-    this.pending = { seq, cdpSessionId: event.sessionId, cdp, timer };
+    // 立即确认当前帧，让 CDP 可以尽快发送下一帧；旧帧由 Webview latest-wins 丢弃
+    void this.sendAck(cdp, event.sessionId);
     this.options.emitFrame({
-      dataUrl: `data:image/jpeg;base64,${event.data}`,
+      image: event.data,
       width,
       height,
       seq,
     });
   };
-
-  private releasePending(): void {
-    const pending = this.pending;
-    if (!pending) {
-      return;
-    }
-    this.pending = undefined;
-    clearTimeout(pending.timer);
-    void this.sendAck(pending.cdp, pending.cdpSessionId);
-  }
 
   private async sendAck(cdp: CDPSession | undefined, cdpSessionId: number): Promise<void> {
     if (!cdp) {
