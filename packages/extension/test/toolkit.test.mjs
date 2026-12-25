@@ -6,6 +6,7 @@ import { createWebCapability, createWebTools } from "../src/tools/web/index.ts";
 import { createBrowserCapability } from "../src/tools/browser/index.ts";
 import { createSkillsCapability } from "../src/tools/skills/index.ts";
 import { createMcpCapability } from "../src/tools/mcp/index.ts";
+import { buildToolInventory } from "../src/tools/inventory.ts";
 
 function createHost() {
   const calls = { writeFile: [], runCommand: [] };
@@ -249,6 +250,77 @@ test("assembleCapabilities 按 core、web、browser、skills、mcp 顺序过滤�
     minimal.map((capability) => capability.id),
     ["core"],
   );
+});
+
+test("buildToolInventory 汇总全部工具并标注未启用原因", () => {
+  const loadSkillCapability = {
+    id: "skills",
+    tools: [
+      {
+        spec: {
+          name: "load_skill",
+          description: "加载技能",
+          parameters: { type: "object", properties: {} },
+        },
+      },
+    ],
+  };
+  const mcpCapability = {
+    id: "mcp",
+    tools: [
+      {
+        spec: {
+          name: "mcp__websearch__search",
+          description: "搜索",
+          parameters: { type: "object", properties: {} },
+          requiresApproval: true,
+        },
+      },
+    ],
+  };
+  const enabled = buildToolInventory({
+    config: { ...createContext().config, searchProvider: "deepseek" },
+    browserEnabled: true,
+    browserAvailable: true,
+    mcpManager: { hasTool: () => false, getCapability: () => mcpCapability },
+    skillManager: { getCapability: () => loadSkillCapability },
+  });
+  const count = (group, isEnabled) =>
+    enabled.filter((tool) => tool.group === group && tool.enabled === isEnabled).length;
+  assert.equal(count("core", true), 6);
+  assert.equal(count("web", true), 2);
+  assert.equal(count("browser", true), 14);
+  assert.equal(count("skills", true), 1);
+  assert.equal(count("mcp", true), 1);
+  assert.equal(
+    enabled.find((tool) => tool.name === "write_file").requiresApproval,
+    true,
+  );
+  assert.equal(
+    enabled.find((tool) => tool.name === "mcp__websearch__search").requiresApproval,
+    true,
+  );
+
+  const disabled = buildToolInventory({
+    config: { ...createContext().config, searchProvider: "off" },
+    browserEnabled: false,
+    browserAvailable: false,
+    mcpManager: { hasTool: () => true, getCapability: () => null },
+    skillManager: { getCapability: () => null },
+  });
+  const webFetch = disabled.find((tool) => tool.name === "web_fetch");
+  const webSearch = disabled.find((tool) => tool.name === "web_search");
+  assert.equal(webFetch.enabled, true);
+  assert.equal(webSearch.enabled, false);
+  assert.ok(webSearch.statusText.includes("MCP websearch"));
+  const browserTool = disabled.find((tool) => tool.group === "browser");
+  assert.equal(browserTool.enabled, false);
+  assert.ok(browserTool.statusText.includes("开启浏览器控制"));
+  assert.equal(disabled.filter((tool) => tool.group === "browser").length, 14);
+  const loadSkill = disabled.find((tool) => tool.name === "load_skill");
+  assert.equal(loadSkill.enabled, false);
+  assert.ok(loadSkill.statusText.includes("没有已启用的可用技能"));
+  assert.equal(disabled.some((tool) => tool.group === "mcp"), false);
 });
 
 test("CapabilityToolkit 聚合能力工具并支持动态更新", () => {
