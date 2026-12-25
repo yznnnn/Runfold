@@ -8,7 +8,7 @@
 
 1. **单一数据源、单一目录**：配置、凭据、会话历史全部保存在 `context.globalStorageUri` 下，不再读写 `globalState` 与 `secrets`。
 2. **不放进扩展安装目录**：`context.extensionUri` 会在扩展升级时被覆盖，只用于存放构建产物与静态资源。
-3. **三类数据分文件存放**：`settings.json`（普通配置）、`credentials.json`（API Key）、`sessions/`（会话历史），便于备份、排查与避免凭据随配置外泄。
+3. **四类数据分文件存放**：`settings.json`（普通配置）、`credentials.json`（API Key）、`siwc.json`（ChatGPT 订阅 OAuth 凭据）、`sessions/`（会话历史），便于备份、排查与避免凭据随配置外泄。
 4. **会话采用 append-only 事件日志**：按 Step 落盘，不存 token 级流式增量，不反复整体重写会话文件。
 5. **崩溃安全**：JSON 文件原子替换写入，JSONL 追加写入并容忍不完整的最后一行。
 6. **不进入工作区与 Git**：数据位于 code-server 服务端用户数据目录，天然按用户隔离，不污染仓库。
@@ -20,6 +20,7 @@
 <globalStorageUri>/
 ├─ settings.json                         # 用户设置
 ├─ credentials.json                      # API Key 等凭据
+├─ siwc.json                             # ChatGPT 订阅（SIWC）OAuth 凭据与 host id
 └─ sessions/
    └─ <workspace-key>/                   # 按工作区隔离
       ├─ index.json                      # 会话索引（列表摘要）
@@ -90,6 +91,32 @@
 - 凭据以明文存放在服务端磁盘上。code-server 的 SecretStorage 实际也由服务端磁盘托管，因此集中存放不显著扩大风险，但文件更易被直接查看或随目录打包。
 - POSIX 上尽量将 `credentials.json` 权限设为 `0600`（`chmod` 失败只记录日志）；Windows 依赖用户目录 ACL，不做额外加密。
 - 文档与 README 中需提示：共享服务器、备份或打包数据目录时注意保护 `credentials.json`。
+
+## siwc.json
+
+ChatGPT 订阅（SIWC）的 OAuth 凭据独立存放在 `siwc.json`，与 `credentials.json` 分离，由 `packages/llm/src/auth/siwc/store.ts` 读写：
+
+```json
+{
+  "schemaVersion": 1,
+  "extAgentHostId": "urn:uuid:...",
+  "registration": { "clientId": "oaiapp_...", "email": "user@example.com", "subject": "...", "idToken": "..." },
+  "credential": {
+    "clientId": "oaiapp_...",
+    "accessToken": "...",
+    "refreshToken": "...",
+    "idToken": "...",
+    "expiresAt": 1800003600000,
+    "scopes": ["openid", "profile", "email", "offline_access", "resource.invoke", "chatgpt.tokens.use.direct"],
+    "planEnabled": true,
+    "savedAt": "..."
+  }
+}
+```
+
+- `extAgentHostId` 首次登录时生成（`urn:uuid:...`）并持久化；`registration` 在登出后保留，用于下次登录复用已签发的 `client_id` 与 `id_token_hint`；`credential` 缺失表示未登录。
+- 每次刷新获得的 access token、轮换后的 refresh token、过期时间与 scope 整体原子替换落盘；POSIX 上尽量限制为 `0600`。
+- token 与 ID token 不得写入日志、错误消息或导出内容；`id_token_hint` 仅发送给 OpenAI 授权端点。
 
 ## 会话存储
 

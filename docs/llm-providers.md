@@ -20,20 +20,28 @@ packages/agent-core/src/llm/types.ts   # ModelClient 端口契约（循环核心
 packages/llm/src/
 ├── adapters/            # 协议适配器：按 API 形态实现，数量少
 │   ├── openai.ts        # OpenAI Chat Completions 及兼容厂商
+│   ├── responses.ts     # OpenAI Responses API（SIWC 订阅额度走此协议）
 │   ├── anthropic.ts     # Anthropic Messages 及兼容厂商
 │   └── mock.ts          # 离线演示
+├── auth/siwc/           # ChatGPT 订阅（SIWC）OAuth：登录、回调、ID token 校验、令牌刷新与凭据存储
+│   ├── oauth.ts         # PKCE、授权 URL、code 兑换、refresh 轮换、revoke
+│   ├── callback-server.ts # 127.0.0.1 loopback 回调监听（固定 /auth/callback）
+│   ├── id-token.ts      # JWKS 验签与 iss/aud/exp/nonce 校验
+│   ├── store.ts         # siwc.json 原子读写（0600）
+│   ├── manager.ts       # SiwcAuthManager：登录状态机、串行刷新、登出
+│   └── types.ts         # 凭据记录、状态与错误类型
 ├── shared/              # 与协议无关的公共能力（错误归一化、调试日志、中止等）
 ├── catalog/             # 厂商预设与模型能力元数据（纯数据）
-│   ├── types.ts         # ProviderPreset / ModelMetadata / 兼容参数类型
+│   ├── types.ts         # ProviderPreset / ModelMetadata / AuthMode / 兼容参数类型
 │   ├── models.ts        # 各预设的模型能力元数据
 │   ├── providers.ts     # 厂商预设表
 │   └── index.ts         # 查询与兜底解析
 ├── provider-api/        # 上游目录与额度接口（与对话协议无关）
-│   ├── models.ts        # fetchProviderModels：DeepSeek / MiniMax 模型列表归一化
+│   ├── models.ts        # fetchProviderModels：DeepSeek / MiniMax / SIWC 模型列表归一化
 │   ├── quota.ts         # fetchProviderQuota：MiniMax M Plan 额度快照
 │   ├── http.ts          # Bearer JSON 请求、超时与错误包装
 │   └── types.ts         # ProviderApiError / QuotaSnapshot 等类型
-└── index.ts             # createModelClient 工厂：预设 → 协议适配器
+└── index.ts             # createModelClient 工厂：预设 + 鉴权凭据 → 协议适配器
 ```
 
 `AgentConfig.provider` 保存的是**预设 id**（字符串）。`createModelClient` 通过 `resolveProviderPreset` 查到预设，再按 `preset.protocol` 创建对应适配器；未知 id 回退到 `mock`（与配置读取时的兜底一致）。
@@ -47,10 +55,11 @@ packages/llm/src/
 | ProtocolId | 适配器 | 覆盖范围 |
 | --- | --- | --- |
 | `openai-chat` | `OpenAICompatibleModelClient` | OpenAI、DeepSeek、MiniMax（OpenAI 兼容端点）、Kimi、Qwen、GLM、OpenRouter、Ollama、vLLM 等 |
+| `openai-responses` | `ResponsesModelClient` | OpenAI Responses API（当前用于 ChatGPT 订阅 SIWC 来源） |
 | `anthropic` | `AnthropicModelClient` | Anthropic Claude，以及提供 Anthropic 兼容端点的厂商 |
 | `mock` | `MockModelClient` | 离线演示 |
 
-后续按需新增：`openai-responses`（Responses API）、`gemini`（原生 generateContent）、`bedrock`（Converse）等。
+后续按需新增：`gemini`（原生 generateContent）、`bedrock`（Converse）等。
 
 ### 厂商预设（`ProviderPreset`）
 
@@ -61,6 +70,7 @@ interface ProviderPreset {
   id: string;                     // 存入 AgentConfig.provider
   label: string;                  // 设置界面展示名
   protocol: ProtocolId;           // 选择哪个协议适配器
+  auth?: AuthMode;                // 可选：api-key（默认）或 siwc（ChatGPT 订阅 OAuth）
   defaultBaseUrl: string;         // 默认端点
   defaultModel: string;           // 默认模型
   defaultSupportsVision: boolean; // 切换预设时的默认能力
@@ -102,23 +112,36 @@ interface ModelMetadata {
 - `debug.ts`：统一的 `[model request]` 调试日志格式（含系统提示词输出开关）。
 - 适配器自行实现用量归一化与消息/工具映射。
 
+## ChatGPT 订阅（SIWC）来源
+
+`openai-siwc` 使用 OpenAI 官方的 Sign in with ChatGPT（token sharing for open-source）流程，以 ChatGPT 订阅额度调用 Responses API，不消耗 Platform API Key 余额。协议与约束：
+
+- **登录**：本机 `127.0.0.1` 临时 loopback 回调（路径固定 `/auth/callback`，仅端口可变），首次以 `client_id=dynamic_agent_client` + `agent_name_hint` + 持久化的 `ext_agent_host_id`（`urn:uuid:...`）动态注册，回调返回已签发 `client_id` 后保存复用；后续登录复用该 `client_id`，带上 `id_token_hint` / `login_hint`，不再发送 `agent_name_hint`。
+- **令牌**：authorization code + PKCE(S256) 换取 `access_token`（1 小时）、`refresh_token`（30 天，每次刷新轮换）与 `id_token`；校验 ID token 的 JWKS 签名、`iss`、`aud=client_id`、`exp`、`nonce`，并检查授权 scope 含 `chatgpt.tokens.use.direct`。刷新在过期前 5 分钟触发并串行化，轮换后的 refresh token 与 access/id token 整体落盘；登出先尝试 OIDC revocation 再清理本地 token，但保留 client 注册与 host id。
+- **推理**：`POST https://api.openai.com/v1/responses`，请求固定 `store: false`、`stream: true`；系统提示词走 `instructions`（不发 `role: system` 消息），历史全量放 `input`，不使用 `previous_response_id`；不发送 `temperature`、`top_p`、`max_output_tokens`、`metadata`、`user` 等该来源不支持的字段。工具为扁平 function 定义 `{ type: "function", name, description, parameters }`。
+- **流式与错误**：必须以收到 `response.completed` 视为成功；`response.failed`、`response.incomplete`、`error` 与结构化错误码（如 `subscription_sharing_usage_limit_exceeded`、`subscription_sharing_user_not_eligible`）会被映射为中文提示并保留原始 code。
+- **模型目录**：`GET https://api.openai.com/v1/models` 读取 `models[].slug` / `display_name`，仅保留 `visibility=list`；该来源不提供余额或额度查询接口。
+- **凭据存储**：`<globalStorageUri>/siwc.json`（0600 原子写），保存 host id、注册信息与 token 集合；宿主侧通过 `SiwcAuthService` 注入文件路径、打开系统浏览器，并将动态 access token 通过 `ModelCredential.tokenProvider` 传给适配器，每次请求前自动取有效令牌。
+
 ## 当前预设
 
-| id | 协议 | 默认 Base URL | 默认模型 | 视觉 | 上下文窗口 | 余额 |
-| --- | --- | --- | --- | --- | --- | --- |
-| `mock` | `mock` | - | - | 是 | 128,000 | 无 |
-| `openai` | `openai-chat` | `https://api.openai.com/v1` | `gpt-4o-mini` | 是 | 128,000 | 按域名兜底 |
-| `anthropic` | `anthropic` | `https://api.anthropic.com` | `claude-sonnet-4-5` | 是 | 200,000 | 无 |
-| `deepseek` | `openai-chat` | `https://api.deepseek.com` | `deepseek-flash` | 是 | 1,048,576 | DeepSeek |
-| `deepseek-anthropic` | `anthropic` | `https://api.deepseek.com/anthropic` | `deepseek-flash` | 是 | 1,048,576 | DeepSeek |
-| `minimax` | `openai-chat` | `https://api.minimax.cn/v1` | `MiniMax-M4` | 是 | 1,000,000 | M Plan 额度接口 |
-| `minimax-anthropic` | `anthropic` | `https://api.minimax.cn/anthropic` | `MiniMax-M4` | 是 | 1,000,000 | M Plan 额度接口 |
+| id | 协议 | 鉴权 | 默认 Base URL | 默认模型 | 视觉 | 上下文窗口 | 余额 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `mock` | `mock` | - | - | - | 是 | 128,000 | 无 |
+| `openai` | `openai-chat` | api-key | `https://api.openai.com/v1` | `gpt-4o-mini` | 是 | 128,000 | 按域名兜底 |
+| `openai-siwc` | `openai-responses` | siwc | `https://api.openai.com/v1` | `gpt-6.2-sol` | 是 | 128,000 | 无（仅展示 Using ChatGPT plan） |
+| `anthropic` | `anthropic` | api-key | `https://api.anthropic.com` | `claude-sonnet-4-5` | 是 | 200,000 | 无 |
+| `deepseek` | `openai-chat` | api-key | `https://api.deepseek.com` | `deepseek-flash` | 是 | 1,048,576 | DeepSeek |
+| `deepseek-anthropic` | `anthropic` | api-key | `https://api.deepseek.com/anthropic` | `deepseek-flash` | 是 | 1,048,576 | DeepSeek |
+| `minimax` | `openai-chat` | api-key | `https://api.minimax.cn/v1` | `MiniMax-M4` | 是 | 1,000,000 | M Plan 额度接口 |
+| `minimax-anthropic` | `anthropic` | api-key | `https://api.minimax.cn/anthropic` | `MiniMax-M4` | 是 | 1,000,000 | M Plan 额度接口 |
 
 说明：
 
 - 模型名、上下文窗口与能力以各家官方文档为准（快照：2026-12-21），可在 `catalog/models.ts` 中持续补充；用户配置中的 `baseUrl`、`model`、`supportsVision`、`contextWindow` 始终可以覆盖预设默认值。
 - DeepSeek 官方提供 OpenAI Chat Completions 兼容接口、Responses API 与 Anthropic Messages 端点；当前提供 OpenAI 兼容与 Anthropic 兼容两个预设。其推理字段与缓存命中字段通过 `compat` 声明；当前模型为 `deepseek-flash`（支持图片）与 `deepseek-v4-pro`（纯文本），均 1M 上下文 / 384K 最大输出。
 - MiniMax 官方 CN 域名同时提供 OpenAI 兼容端点（`https://api.minimax.cn/v1`）与 Anthropic 兼容端点（`https://api.minimax.cn/anthropic`，官方推荐）；当前同时提供两个预设。当前预置模型为 `MiniMax-M4`、`MiniMax-M3.1-Flash`、`MiniMax-M3`。
+- `openai-siwc` 的可用模型随 ChatGPT 账号动态变化，静态目录留空，由 `/v1/models` 拉取结果填充；默认模型值仅作为配置兜底，设置界面可从账号模型列表中选取。该预设不声明 `balance` / `quota`，按官方 UI 规范展示「Using ChatGPT plan」并链接到 ChatGPT Usage 页面。
 
 ## 目录与余额接口现状
 
@@ -129,15 +152,15 @@ interface ModelMetadata {
 
 后端接口已实现并从 `@native-agent/llm` 导出：
 
-- `fetchProviderModels(config, apiKey, options?)`：按预设 `modelsApi` 分发。DeepSeek 映射完整元数据（`context_window`、`max_output_tokens`、`input_modalities`、`effort.supported_levels` 等）；MiniMax 仅返回 id，与本地模型目录合并，未知模型能力保守降级。调用时兼容 OpenAI 兼容基址与 Anthropic 端点基址，无 Key 或接口错误抛出 `ProviderApiError`。
+- `fetchProviderModels(config, apiKey, options?)`：按预设 `modelsApi` 分发。DeepSeek 映射完整元数据（`context_window`、`max_output_tokens`、`input_modalities`、`effort.supported_levels` 等）；MiniMax 仅返回 id，与本地模型目录合并，未知模型能力保守降级；SIWC 以当前 OAuth access token 作为 Bearer 调用 `/v1/models`，解析 `models[].slug` / `display_name` 并过滤 `visibility=list`。调用时兼容 OpenAI 兼容基址与 Anthropic 端点基址，无 Key 或接口错误抛出 `ProviderApiError`。
 - `fetchProviderQuota(config, apiKey, options?)`：按预设 `quota` 分发，当前支持 MiniMax M Plan 额度，输出 `QuotaSnapshot`（含 5h / weekly 窗口的 `usedPercent`、`totalPercent`、`remainingPercent`、`status`、`resetAt`）。
-- `catalog/models.ts` 仍是静态兜底目录；设置界面/扩展侧暂未接入上述动态查询（界面接入留待后续迭代）。
+- `catalog/models.ts` 仍是静态兜底目录；SIWC 账号模型列表已接入设置界面（登录后异步拉取并作为模型输入建议），DeepSeek / MiniMax 的动态查询留待后续迭代。
 
 ## 新增厂商流程
 
-1. **确认协议形态**：能落入 `openai-chat` 或 `anthropic` 时，不写新代码。
+1. **确认协议形态**：能落入 `openai-chat`、`openai-responses` 或 `anthropic` 时，不写新代码。
 2. **补充模型元数据**：在 `catalog/models.ts` 添加模型能力项。
-3. **添加预设**：在 `catalog/providers.ts` 添加一条 `ProviderPreset`，填写端点、默认模型、能力、兼容参数与可选余额探测。
+3. **添加预设**：在 `catalog/providers.ts` 添加一条 `ProviderPreset`，填写端点、默认模型、能力、鉴权方式、兼容参数与可选余额探测。
 4. **验证字段差异**：若官方接口存在结构差异，优先在协议适配器做宽容归一化；只有出现全新协议形态时才新增协议适配器。
 5. **补测试**：工厂解析、预设数据与必要时的字段兼容用例。
 
@@ -145,6 +168,7 @@ interface ModelMetadata {
 
 - 配置存储（`config-store.ts`）读取/保存时通过预设解析默认 `baseUrl`、`model` 与能力值，未知 provider 回退到 `mock`。
 - 扩展在 Webview `init` 消息中下发 `providers` 预设快照（仅展示所需字段），Webview 设置面板据此渲染下拉选项与模型建议；切换预设时自动带出默认端点、模型与能力，允许用户继续手动修改。
+- 预设 `auth === "siwc"` 时，设置面板隐藏 API Key 输入，改为「Continue with ChatGPT」登录区：通过 `siwc_login` / `siwc_logout` 消息触发宿主 `SiwcAuthService`，宿主以 `init.siwc` 与 `siwc_status` 消息同步登录状态、邮箱、订阅额度权限与账号可用模型列表；登录期间设置面板展示等待授权提示。
 - Webview 不直接依赖 `@native-agent/llm`，避免把模型 SDK 打包进浏览器侧产物。
 
 ## 余额探测
