@@ -153,7 +153,10 @@ export class BrowserPanelManager {
       streaming: false,
       suppressClose: false,
     };
-    panel.iconPath = vscode.Uri.joinPath(this.options.extensionUri, "assets", "agent.svg");
+    panel.iconPath = {
+      light: vscode.Uri.joinPath(this.options.extensionUri, "assets", "agent-light.svg"),
+      dark: vscode.Uri.joinPath(this.options.extensionUri, "assets", "agent-dark.svg"),
+    };
     panel.webview.options = {
       enableScripts: true,
       localResourceRoots: [vscode.Uri.joinPath(this.options.extensionUri, "dist")],
