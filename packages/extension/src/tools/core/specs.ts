@@ -1,4 +1,4 @@
-import type { ToolSpec } from "@native-agent/agent-core/types";
+import type { ToolSpec } from "@native-agent/agent-core";
 
 function stringProp(description: string) {
   return { type: "string", description };

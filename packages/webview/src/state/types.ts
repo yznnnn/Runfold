@@ -1,12 +1,12 @@
-import type { SessionReplayEvent } from "@native-agent/agent-core/session-log";
 import type {
   AgentEvent,
   ApprovalRequest,
   ChatContextItem,
   ImageAttachment,
+  SessionReplayEvent,
   TokenUsage,
   TurnMeta,
-} from "@native-agent/agent-core/types";
+} from "@native-agent/agent-core";
 
 export interface UiToolCall {
   callId: string;

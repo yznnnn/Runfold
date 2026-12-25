@@ -1,4 +1,4 @@
-import type { ApprovalRequest } from "@native-agent/agent-core/types";
+import type { ApprovalRequest } from "@native-agent/agent-core";
 
 export function ApprovalCard({
   request,

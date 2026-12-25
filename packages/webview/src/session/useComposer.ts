@@ -1,6 +1,5 @@
 import { useRef, useState, type RefObject } from "react";
-import type { ComposerContentSegment } from "@native-agent/agent-core/chat-context";
-import type { ChatContextItem } from "@native-agent/agent-core/types";
+import type { ChatContextItem, ComposerContentSegment } from "@native-agent/agent-core";
 import {
   insertPlainText,
   placeCaretAtEnd,

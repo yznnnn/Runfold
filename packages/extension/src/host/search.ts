@@ -5,7 +5,7 @@ import type {
   SearchFileMatch,
   SearchFilesOptions,
   SearchFilesResult,
-} from "@native-agent/agent-core/types";
+} from "@native-agent/agent-core";
 import { requireWorkspaceRoot, resolveWorkspacePath } from "./files";
 
 const SEARCH_IGNORED_DIRS = new Set(["node_modules", ".git"]);

@@ -1,5 +1,5 @@
 import { Check, History, Pencil, Trash2, X } from "lucide-react";
-import type { SessionSummary } from "@native-agent/agent-core/session-log";
+import type { SessionSummary } from "@native-agent/agent-core";
 import { formatSessionTime } from "../format";
 
 interface SessionHistoryPanelProps {

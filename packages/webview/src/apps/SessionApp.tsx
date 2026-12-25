@@ -1,6 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import type { UserQuestionResponse } from "@native-agent/agent-core/types";
-import { buildContentFromSegments } from "@native-agent/agent-core/chat-context";
+import { buildContentFromSegments, type UserQuestionResponse } from "@native-agent/agent-core";
 import { ApprovalCard } from "../components/ApprovalCard";
 import { AskUserContext } from "../components/AskUserToolCard";
 import { CameraCapture } from "../components/CameraCapture";

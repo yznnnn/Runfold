@@ -9,7 +9,7 @@ import type {
   SearchFilesResult,
   UserQuestionRequest,
   UserQuestionResponse,
-} from "@native-agent/agent-core/types";
+} from "@native-agent/agent-core";
 import { runWorkspaceCommand } from "./command";
 import { describeRuntimeEnvironment } from "./environment";
 import { editWorkspaceFile, readWorkspaceFile, writeWorkspaceFile } from "./files";

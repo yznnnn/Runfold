@@ -1,4 +1,4 @@
-import type { SearchProviderId } from "@native-agent/agent-core/types";
+import type { SearchProviderId } from "@native-agent/agent-core";
 
 export interface WebSearchResultItem {
   title: string;

@@ -3,7 +3,7 @@ import type {
   ToolDefinition,
   UserQuestion,
   UserQuestionOption,
-} from "@native-agent/agent-core/types";
+} from "@native-agent/agent-core";
 import { asOptionalNumber, asString, json } from "../shared/args.ts";
 import {
   askUserSpec,

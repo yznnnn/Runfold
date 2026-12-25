@@ -1,4 +1,4 @@
-import type { SessionReplayEvent } from "@native-agent/agent-core/session-log";
+import type { SessionReplayEvent } from "@native-agent/agent-core";
 import {
   INITIAL_STATE,
   emptyStep,

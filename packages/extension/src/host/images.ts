@@ -4,8 +4,9 @@ import {
   MAX_IMAGE_DIMENSION,
   readImageDimensions,
   sniffImageMime,
-} from "@native-agent/agent-core/image";
-import type { ImageAttachment, ReadImageResult } from "@native-agent/agent-core/types";
+  type ImageAttachment,
+  type ReadImageResult,
+} from "@native-agent/agent-core";
 import { resolveWorkspacePath } from "./files";
 
 const MAX_IMAGE_SOURCE_BYTES = 10 * 1024 * 1024;

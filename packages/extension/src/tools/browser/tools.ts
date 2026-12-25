@@ -1,4 +1,4 @@
-import type { ToolDefinition } from "@native-agent/agent-core/types";
+import type { ToolDefinition } from "@native-agent/agent-core";
 import { createInspectionTools } from "./inspection-tools.ts";
 import { createInteractionTools } from "./interaction-tools.ts";
 import { BrowserToolRuntime, type BrowserToolsOptions } from "./runtime.ts";

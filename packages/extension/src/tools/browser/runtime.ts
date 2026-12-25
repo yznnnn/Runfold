@@ -1,4 +1,4 @@
-import type { ToolContext, ToolExecutionResult } from "@native-agent/agent-core/types";
+import type { ToolContext, ToolExecutionResult } from "@native-agent/agent-core";
 import type { BrowserManager } from "../../browser/manager";
 import type { BrowserSession } from "../../browser/session";
 

@@ -1,5 +1,4 @@
-import { contextKey, type ComposerContentSegment } from "@native-agent/agent-core/chat-context";
-import type { ChatContextItem } from "@native-agent/agent-core/types";
+import { contextKey, type ChatContextItem, type ComposerContentSegment } from "@native-agent/agent-core";
 
 export interface ComposerUiState {
   empty: boolean;

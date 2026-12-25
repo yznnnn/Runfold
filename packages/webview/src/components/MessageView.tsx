@@ -1,5 +1,5 @@
 import { Fragment, useContext } from "react";
-import { contextKey, splitContentWithContexts } from "@native-agent/agent-core/chat-context";
+import { contextKey, splitContentWithContexts } from "@native-agent/agent-core";
 import { FileRefChip } from "../FileRefChip";
 import { formatTimestamp, imageMetaTitle } from "../format";
 import type { UiMessage } from "../state";

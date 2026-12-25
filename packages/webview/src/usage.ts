@@ -1,4 +1,4 @@
-import type { TokenUsage } from "@native-agent/agent-core/types";
+import type { TokenUsage } from "@native-agent/agent-core";
 import { formatTokenCount } from "./format.ts";
 import type { UiAssistantStep, UiMessage } from "./state/types.ts";
 
