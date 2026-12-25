@@ -54,6 +54,8 @@
 
 ### 工具暴露与命名
 
+工具适配（名称规范化、schema 归一化、结果格式化与 `ToolDefinition` 组装）集中在 `src/mcp/tool-adapter.ts`，`McpManager` 只负责连接生命周期、工具定义收集与状态查询，适配层可离线单测。
+
 - 对外工具名：`mcp__<server>__<tool>`，非法字符替换为 `_`，超过 64 字符时截断并追加短哈希。
 - 描述保留服务器原始工具描述，并标注 MCP 服务器名称。
 - `inputSchema` 适配：
