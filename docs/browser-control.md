@@ -302,7 +302,10 @@ type BrowserPanelCommand =
 ### 新增文件（已实现）
 
 - `packages/extension/src/browser/manager.ts`：`BrowserManager`，浏览器启动、会话上下文管理、请求拦截、空闲回收、信任状态与连续画面开关。
-- `packages/extension/src/browser/session.ts`：`BrowserSession`，多标签页、页面导航、快照/ref、查找、点击/输入/选择/按键/等待/截图/返回、标签页切换与帧推送。
+- `packages/extension/src/browser/session.ts`：`BrowserSession`，会话生命周期、视口调整、画面帧推送、动作追踪与页面状态广播，对外保留原有方法门面。
+- `packages/extension/src/browser/session-tabs.ts`：`BrowserTabs`，多标签页列表、新建/切换/关闭、context 新页接管与页面关闭后的重建/切换。
+- `packages/extension/src/browser/session-actions.ts`：`BrowserPageActions`，导航、快照/查找、点击/输入/选择/按键/等待/截图、前进/后退/刷新、对话框处理与控制台/网络查询。
+- `packages/extension/src/browser/session-refs.ts`：`RefRegistry`，快照 ref 映射重建、eN 格式与有效性校验、DOM 失效清理与元素定位。
 - `packages/extension/src/browser/telemetry.ts`：`PageTelemetry`，按标签页采集控制台/网络日志、跟踪待处理对话框并驱动动作竞态中断。
 - `packages/extension/src/browser/input.ts`：`InputDispatcher`，人工接管鼠标/滚轮/键盘/文本输入的串行注入队列。
 - `packages/extension/src/browser/screencast.ts`：`PageScreencast`，CDP `Page.startScreencast` 连续帧采集、ack 背压与帧率控制、页面切换/关闭清理。
@@ -315,10 +318,11 @@ type BrowserPanelCommand =
 - `packages/extension/src/browser/settings.ts`：`browser.json` 开关读写。
 - `packages/webview/src/browser/main.tsx`、`BrowserView.tsx`、`BrowserToolbar.tsx`、`useFrameRenderer.ts`、`useInputBridge.ts`、`frame.ts`、`browserApi.ts`、`browser.css`：独立浏览器投影前端入口；`main.tsx` 持久化 `sessionId` 供面板恢复；`useFrameRenderer` 负责帧解码/绘制/尺寸监听，`useInputBridge` 负责人工接管输入桥，`BrowserToolbar` 负责地址栏与导航按钮。
 - `packages/extension/test/browser-security.test.mjs`：URL 校验与请求拦截单元测试。
+- `packages/extension/test/browser-refs.test.mjs`：ref 注册表映射重建、格式与失效校验单元测试。
 
 ### 修改文件（已实现）
 
-- `package.json`：新增固定版本 `playwright-core` 依赖；新增 `test:browser` 脚本。
+- `package.json`：新增固定版本 `playwright-core` 依赖；新增 `test:browser` 与 `test:browser-refs` 脚本。
 - `scripts/build.mjs`：新增浏览器 Webview 构建入口（产物 `dist/browser.js`、`dist/browser.css`）；复制 `playwright-core` 到 `dist/node_modules`。
 - `packages/extension/src/browser/bridge.ts`：`BrowserBridge` 内部初始化 `BrowserManager` / `BrowserPanelManager` / 开关设置，处理能力管理开关与状态、打开浏览器面板、投影命令路由、会话删除/关闭与扩展停用时清理；`extension-coordinator.ts` 仅负责装配，并通过回调在开关变化后刷新会话能力与广播；`extension.ts` 仅负责激活入口与注册。
 - `packages/agent-core/src/capability.ts`、`system-prompt.ts`：系统提示词由内核骨架与能力片段（`toolLines` / `rules` / `sections`）拼装，不再为单个能力开布尔选项；浏览器片段位于 `packages/extension/src/tools/browser/prompt.ts`。

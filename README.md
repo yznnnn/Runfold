@@ -30,6 +30,7 @@ packages/              # pnpm workspace，各包依赖与公共导出见各自 p
     src/extension.ts   # 扩展激活入口：注册侧边栏视图、会话/浏览器面板序列化器与命令
     src/extension-coordinator.ts # 组合根：装配管理器与 store，负责初始化、能力装配与广播、配置保存、余额刷新
     src/browser/bridge.ts # 浏览器子系统门面：BrowserManager / BrowserPanelManager / 开关与投影命令路由
+    src/browser/session.ts # 浏览器会话门面：生命周期、视口与帧推送、动作追踪；标签页/页面动作/ref 拆为 session-tabs.ts、session-actions.ts、session-refs.ts
     src/workspace-actions.ts # 编辑器动作：打开上下文文件、添加文件/选区上下文、打开外链与分栏解析
     src/export-html.ts     # 导出对话为可离线打开的独立 HTML
     src/host/          # AgentHost 的 VS Code 实现：index.ts 门面 + environment / files / search / command / images
