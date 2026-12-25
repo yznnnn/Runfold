@@ -1,4 +1,4 @@
-import type { SessionReplayEvent, SessionSummary } from "./session-log";
+import type { SessionReplayEvent, SessionSummary } from "./session-log.ts";
 
 export type AgentProvider = "mock" | "openai";
 
@@ -255,8 +255,8 @@ export type AgentEvent =
 export interface ToolContext {
   host: AgentHost;
   signal?: AbortSignal;
-  /** 当前对话中出现过的 URL（已规范化），web_fetch 只允许抓取这些地址 */
-  knownUrls?: string[];
+  /** 当前对话的历史消息快照，供工具按需读取上下文（web_fetch 用它校验 URL 白名单） */
+  messages: readonly ChatMessage[];
   /** 本次工具调用的 id，用于需要与界面交互的工具（如 ask_user）关联请求 */
   callId?: string;
 }
@@ -267,9 +267,16 @@ export interface ToolExecutionResult {
   images?: ImageAttachment[];
 }
 
+export interface ApprovalDescription {
+  summary: string;
+  preview?: string;
+}
+
 export interface ToolDefinition {
   spec: ToolSpec;
   execute(args: Record<string, unknown>, ctx: ToolContext): Promise<ToolExecutionResult>;
+  /** 可选：生成审批卡片上的摘要与预览；未提供时循环使用通用兜底文案 */
+  describeApproval?(args: Record<string, unknown>): ApprovalDescription;
 }
 
 export interface SaveConfigInput {

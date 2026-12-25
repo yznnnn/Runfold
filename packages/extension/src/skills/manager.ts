@@ -487,6 +487,11 @@ export class SkillManager {
     };
     return {
       spec,
+      describeApproval: (args) => {
+        const name = typeof args.name === "string" ? args.name : "(未知技能)";
+        const file = typeof args.file === "string" && args.file ? ` / ${args.file}` : "";
+        return { summary: `加载技能：${name}${file}` };
+      },
       execute: async (args) => {
         const name = typeof args.name === "string" ? args.name.trim() : "";
         if (!name) {

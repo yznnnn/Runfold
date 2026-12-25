@@ -1,7 +1,7 @@
-import type { AgentConfig } from "../types";
-import type { ModelClient } from "./types";
-import { MockModelClient } from "./providers/mock";
-import { OpenAICompatibleModelClient } from "./providers/openai";
+import type { AgentConfig } from "../types.ts";
+import type { ModelClient } from "./types.ts";
+import { MockModelClient } from "./providers/mock.ts";
+import { OpenAICompatibleModelClient } from "./providers/openai.ts";
 
 export function createModelClient(
   config: AgentConfig,
@@ -20,4 +20,4 @@ export function createModelClient(
 }
 
 export { MockModelClient, OpenAICompatibleModelClient };
-export type { ModelClient, ModelRequestOptions, ModelResponse } from "./types";
+export type { ModelClient, ModelRequestOptions, ModelResponse } from "./types.ts";

@@ -1,11 +1,12 @@
-import { normalizeHttpUrl } from "./search";
+import { normalizeHttpUrl } from "./search.ts";
 import type {
+  ChatMessage,
   SearchFilesResult,
   ToolDefinition,
   ToolSpec,
   UserQuestion,
   UserQuestionOption,
-} from "./types";
+} from "./types.ts";
 
 function stringProp(description: string) {
   return { type: "string", description };
@@ -313,6 +314,14 @@ export const coreTools: ToolDefinition[] = [
   },
   {
     spec: writeFileSpec,
+    describeApproval(args) {
+      const path = typeof args.path === "string" ? args.path : "(未知路径)";
+      const content = typeof args.content === "string" ? args.content : "";
+      return {
+        summary: `写入文件：${path}（${content.length} 字符）`,
+        preview: content.length > 1200 ? `${content.slice(0, 1200)}\n…(内容已截断)` : content,
+      };
+    },
     async execute(args, { host }) {
       const path = asString(args.path, "path");
       if (typeof args.content !== "string") {
@@ -336,6 +345,10 @@ export const coreTools: ToolDefinition[] = [
   },
   {
     spec: runCommandSpec,
+    describeApproval(args) {
+      const command = typeof args.command === "string" ? args.command : JSON.stringify(args);
+      return { summary: `执行命令：${command}` };
+    },
     async execute(args, { host }) {
       const command = asString(args.command, "command");
       const result = await host.runCommand(command, {
@@ -413,9 +426,36 @@ export const coreTools: ToolDefinition[] = [
   },
 ];
 
+const URL_PATTERN = /https?:\/\/[^\s"'<>()[\]{}，。；、！？]+/gi;
+
+/** 收集用户消息与工具结果中出现过的 URL，用于限制 web_fetch 只能抓取对话上下文中的地址 */
+function collectKnownUrls(messages: readonly ChatMessage[]): string[] {
+  const urls = new Set<string>();
+  for (const message of messages) {
+    if (message.role !== "user" && message.role !== "tool") {
+      continue;
+    }
+    const matches = message.content.match(URL_PATTERN);
+    if (!matches) {
+      continue;
+    }
+    for (const match of matches) {
+      const normalized = normalizeHttpUrl(match.replace(/[.,;:!?]+$/g, ""));
+      if (normalized) {
+        urls.add(normalized);
+      }
+    }
+  }
+  return [...urls];
+}
+
 export const webTools: ToolDefinition[] = [
   {
     spec: webSearchSpec,
+    describeApproval(args) {
+      const query = typeof args.query === "string" ? args.query : JSON.stringify(args);
+      return { summary: `搜索网页：${query}` };
+    },
     async execute(args, { host, signal }) {
       const query = asString(args.query, "query");
       const results = await host.webSearch(query, {
@@ -438,12 +478,16 @@ export const webTools: ToolDefinition[] = [
   },
   {
     spec: webFetchSpec,
-    async execute(args, { host, signal, knownUrls }) {
+    describeApproval(args) {
+      const url = typeof args.url === "string" ? args.url : "(未知 URL)";
+      return { summary: `读取网页：${url}` };
+    },
+    async execute(args, { host, signal, messages }) {
       const url = normalizeHttpUrl(asString(args.url, "url"));
       if (!url) {
         throw new Error("url 必须是合法的 http/https 地址");
       }
-      if (!knownUrls || !knownUrls.includes(url)) {
+      if (!collectKnownUrls(messages).includes(url)) {
         throw new Error("出于安全考虑，只能抓取用户消息或搜索结果中出现过的 URL");
       }
       const result = await host.webFetch(url, { signal });

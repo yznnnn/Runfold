@@ -1,4 +1,4 @@
-import type { ChatMessage, TokenUsage, ToolCall, ToolSpec } from "../types";
+import type { ChatMessage, TokenUsage, ToolCall, ToolSpec } from "../types.ts";
 
 /**
  * 模型端口契约：loop 只依赖以下类型与 ModelClient，不感知任何厂商协议。

@@ -2,7 +2,7 @@ import type {
   SearchProviderId,
   WebFetchResult,
   WebSearchResultItem,
-} from "./types";
+} from "./types.ts";
 
 export const MAX_FETCH_CONTENT_CHARS = 12000;
 const MAX_SUMMARY_CHARS = 1200;

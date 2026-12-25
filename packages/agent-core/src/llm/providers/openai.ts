@@ -1,5 +1,5 @@
-import type { ChatMessage, TokenUsage, ToolCall, ToolSpec } from "../../types";
-import type { ModelClient, ModelRequestOptions, ModelResponse } from "../types";
+import type { ChatMessage, TokenUsage, ToolCall, ToolSpec } from "../../types.ts";
+import type { ModelClient, ModelRequestOptions, ModelResponse } from "../types.ts";
 
 function parseUsage(raw: unknown): TokenUsage | undefined {
   if (!raw || typeof raw !== "object") {

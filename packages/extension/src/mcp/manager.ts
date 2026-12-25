@@ -339,6 +339,15 @@ export class McpManager {
             parameters: normalizeInputSchema(tool.inputSchema),
             requiresApproval: !(trusted && readOnly),
           },
+          describeApproval: (args) => {
+            const preview = JSON.stringify(args ?? {}, null, 2);
+            return {
+              summary: `调用 MCP 工具：${exposedName}`,
+              ...(preview
+                ? { preview: preview.length > 800 ? `${preview.slice(0, 800)}\n…(参数已截断)` : preview }
+                : {}),
+            };
+          },
           execute: async (args, ctx) => {
             if (!runtime.client || runtime.status !== "connected") {
               throw new Error(`MCP 服务器 ${runtime.name} 未连接`);

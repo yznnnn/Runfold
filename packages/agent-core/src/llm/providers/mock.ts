@@ -1,5 +1,5 @@
-import type { ChatMessage, ToolCall, ToolSpec } from "../../types";
-import type { ModelClient, ModelRequestOptions, ModelResponse } from "../types";
+import type { ChatMessage, ToolCall, ToolSpec } from "../../types.ts";
+import type { ModelClient, ModelRequestOptions, ModelResponse } from "../types.ts";
 
 function abortError(): Error {
   const error = new Error("Aborted");
