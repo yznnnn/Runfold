@@ -1,11 +1,27 @@
 import * as esbuild from "esbuild";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const distDir = path.join(root, "packages", "extension", "dist");
 const watch = process.argv.includes("--watch");
+const webviewRequire = createRequire(path.join(root, "packages", "webview", "package.json"));
+const extensionRequire = createRequire(path.join(root, "packages", "extension", "package.json"));
+
+/** 按使用方包的解析结果定位依赖真实目录（兼容 pnpm 符号链接布局） */
+function resolvePackageDir(localRequire, name) {
+  let dir = path.dirname(localRequire.resolve(name));
+  while (!fs.existsSync(path.join(dir, "package.json"))) {
+    const parent = path.dirname(dir);
+    if (parent === dir) {
+      throw new Error(`无法定位依赖包目录：${name}`);
+    }
+    dir = parent;
+  }
+  return dir;
+}
 
 if (!watch) {
   fs.rmSync(distDir, { recursive: true, force: true });
@@ -13,7 +29,7 @@ if (!watch) {
 fs.mkdirSync(distDir, { recursive: true });
 
 function copyKatexAssets() {
-  const katexDist = path.join(root, "node_modules", "katex", "dist");
+  const katexDist = path.join(resolvePackageDir(webviewRequire, "katex"), "dist");
   fs.copyFileSync(path.join(katexDist, "katex.min.css"), path.join(distDir, "katex.min.css"));
   fs.cpSync(path.join(katexDist, "fonts"), path.join(distDir, "fonts"), { recursive: true });
 }
@@ -24,7 +40,7 @@ copyKatexAssets();
  * 直接打进 bundle 会破坏 packageRoot 解析，因此作为外部依赖随扩展 dist/node_modules 一起发布。
  */
 function copyPlaywrightCore() {
-  const source = path.join(root, "node_modules", "playwright-core");
+  const source = resolvePackageDir(extensionRequire, "playwright-core");
   const target = path.join(distDir, "node_modules", "playwright-core");
   fs.cpSync(source, target, { recursive: true });
 }

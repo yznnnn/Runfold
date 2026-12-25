@@ -3,11 +3,13 @@
   "version": "0.0.1",
   "private": true,
   "description": "code-server 内嵌原生 Agent 的 POC：扩展 + Webview + 自研 Agent Core",
+  "packageManager": "pnpm@12.30.1",
   "scripts": {
     "build": "node scripts/build.mjs",
     "watch": "node scripts/build.mjs --watch",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "check": "npm run typecheck && npm run build",
+    "typecheck": "pnpm run typecheck:core && tsc -p tsconfig.json --noEmit",
+    "typecheck:core": "tsc -p packages/agent-core/tsconfig.json --noEmit",
+    "check": "pnpm run typecheck && pnpm run build",
     "package": "node scripts/build.mjs && node scripts/package.mjs",
     "install:ext": "node scripts/install-extension.mjs",
     "test:websearch": "node --test packages/extension/test/websearch-fixtures.test.mjs",
@@ -16,24 +18,8 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
-    "@types/react": "^19.3.4",
-    "@types/react-dom": "^19.3.0",
-    "@types/vscode": "^1.150.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
-    "highlight.js": "^11.13.0",
-    "katex": "^0.19.1",
-    "lucide-react": "^1.96.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "react-markdown": "^10.1.0",
-    "rehype-highlight": "^7.0.2",
-    "rehype-katex": "^7.0.1",
-    "remark-gfm": "^4.0.1",
-    "remark-math": "^6.0.0",
     "typescript": "^7.1.2"
-  },
-  "dependencies": {
-    "playwright-core": "1.66.1"
   }
 }

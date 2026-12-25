@@ -5,6 +5,13 @@
   "publisher": "poc",
   "version": "0.0.1",
   "license": "MIT",
+  "dependencies": {
+    "playwright-core": "1.66.1"
+  },
+  "devDependencies": {
+    "@native-agent/agent-core": "workspace:*",
+    "@types/vscode": "^1.150.0"
+  },
   "engines": {
     "vscode": "^1.150.0"
   },
