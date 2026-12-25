@@ -1,0 +1,268 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { assembleCapabilities, CapabilityToolkit } from "../src/tools/registry.ts";
+import { createCoreCapability } from "../src/tools/core/index.ts";
+import { createWebCapability, createWebTools } from "../src/tools/web/index.ts";
+import { createBrowserCapability } from "../src/tools/browser/index.ts";
+import { createSkillsCapability } from "../src/tools/skills/index.ts";
+import { createMcpCapability } from "../src/tools/mcp/index.ts";
+
+function createHost() {
+  const calls = { writeFile: [], runCommand: [] };
+  return {
+    calls,
+    host: {
+      workspaceRoot: "/workspace",
+      async readFile() {
+        return { content: "", totalLines: 0, truncated: false };
+      },
+      async writeFile(path, content) {
+        calls.writeFile.push({ path, content });
+        return { path, bytes: content.length, created: true };
+      },
+      async editFile(path) {
+        return { path, replaced: 1 };
+      },
+      async runCommand(command) {
+        calls.runCommand.push(command);
+        return { exitCode: 0, stdout: "ok", stderr: "", timedOut: false };
+      },
+      async searchFiles() {
+        return { files: [], matches: [], truncated: false };
+      },
+      async approve() {
+        return true;
+      },
+      async askUser() {
+        return { status: "declined" };
+      },
+    },
+  };
+}
+
+function createContext(overrides = {}) {
+  const base = {
+    config: {
+      provider: "mock",
+      baseUrl: "https://api.example.test/v1",
+      model: "test-model",
+      searchProvider: "deepseek",
+    },
+    apiKey: "sk-test",
+    searchApiKey: undefined,
+    browserEnabled: false,
+    browserManager: {},
+    ensureBrowserPanel: async () => {},
+    skillManager: { getCapability: () => null },
+    mcpManager: { hasTool: () => false, getCapability: () => null },
+    log: () => {},
+  };
+  return {
+    ...base,
+    ...overrides,
+    config: { ...base.config, ...(overrides.config ?? {}) },
+  };
+}
+
+test("core 能力提供内置工具与提示词片段", () => {
+  const capability = createCoreCapability();
+  assert.equal(capability.id, "core");
+  assert.deepEqual(
+    capability.tools.map((tool) => tool.spec.name),
+    ["read_file", "write_file", "edit_file", "run_command", "search_files", "ask_user"],
+  );
+  assert.ok(capability.prompt.toolLines.some((line) => line.startsWith("- read_file：")));
+  assert.ok(capability.prompt.toolLines.some((line) => line.startsWith("- ask_user：")));
+  assert.ok(capability.prompt.rules.some((rule) => rule.includes("先理解任务")));
+});
+
+test("工具审批描述由工具定义自带（write_file 截断预览与 run_command 摘要）", () => {
+  const core = createCoreCapability();
+  const write = core.tools.find((tool) => tool.spec.name === "write_file");
+  const run = core.tools.find((tool) => tool.spec.name === "run_command");
+
+  const longContent = "x".repeat(1300);
+  const writeDesc = write.describeApproval({ path: "a.txt", content: longContent });
+  assert.equal(writeDesc.summary, "写入文件：a.txt（1300 字符）");
+  assert.ok(writeDesc.preview.endsWith("…(内容已截断)"));
+
+  const runDesc = run.describeApproval({ command: "echo ok" });
+  assert.deepEqual(runDesc, { summary: "执行命令：echo ok" });
+});
+
+test("write_file 工具通过宿主写入文件", async () => {
+  const core = createCoreCapability();
+  const write = core.tools.find((tool) => tool.spec.name === "write_file");
+  const { host, calls } = createHost();
+  const result = await write.execute(
+    { path: "a.txt", content: "hello" },
+    { host, messages: [], callId: "c1" },
+  );
+  assert.equal(result.ok, true);
+  assert.deepEqual(calls.writeFile, [{ path: "a.txt", content: "hello" }]);
+});
+
+test("web 能力按搜索配置与 MCP 搜索条件装配或跳过", () => {
+  const full = createWebCapability(createContext());
+  assert.equal(full.id, "web");
+  assert.deepEqual(
+    full.tools.map((tool) => tool.spec.name),
+    ["web_search", "web_fetch"],
+  );
+  assert.ok(full.prompt.toolLines.some((line) => line.startsWith("- web_search：")));
+  assert.ok(full.prompt.toolLines.some((line) => line.startsWith("- web_fetch：")));
+  assert.ok(full.prompt.rules.some((rule) => rule.includes("来源 URL")));
+
+  const mcpSearch = createWebCapability(
+    createContext({ mcpManager: { hasTool: () => true, getCapability: () => null } }),
+  );
+  assert.deepEqual(
+    mcpSearch.tools.map((tool) => tool.spec.name),
+    ["web_fetch"],
+  );
+  assert.ok(!mcpSearch.prompt.toolLines.some((line) => line.includes("web_search")));
+
+  const disabled = createWebCapability(createContext({ config: { searchProvider: "off" } }));
+  assert.equal(disabled, null);
+});
+
+test("web 工具使用注入的搜索服务并校验 URL 白名单", async () => {
+  const providerCalls = { search: [], fetch: [], log: [] };
+  const provider = {
+    id: "stub",
+    async search(query, options) {
+      providerCalls.search.push({ query, options });
+      return [
+        {
+          title: "示例",
+          url: "https://example.com/known",
+          snippet: "摘要",
+          summary: "摘要",
+        },
+      ];
+    },
+    async fetch(url) {
+      providerCalls.fetch.push(url);
+      return { url, title: "T", content: "正文", truncated: false };
+    },
+  };
+  const tools = createWebTools({
+    provider,
+    log: (line) => providerCalls.log.push(line),
+  });
+  const webSearch = tools.find((tool) => tool.spec.name === "web_search");
+  const webFetch = tools.find((tool) => tool.spec.name === "web_fetch");
+  const { host } = createHost();
+  const messages = [{ role: "user", content: "看看 https://example.com/known 这个页面" }];
+
+  const searchResult = await webSearch.execute(
+    { query: "示例", count: 3 },
+    { host, messages, callId: "c1" },
+  );
+  assert.equal(searchResult.ok, true);
+  assert.equal(providerCalls.search.length, 1);
+  assert.equal(JSON.parse(searchResult.content).results[0].url, "https://example.com/known");
+  assert.ok(providerCalls.log[0].includes("[web_search] provider=stub"));
+
+  const fetchResult = await webFetch.execute(
+    { url: "https://example.com/known#section" },
+    { host, messages, callId: "c2" },
+  );
+  assert.equal(fetchResult.ok, true);
+  assert.deepEqual(providerCalls.fetch, ["https://example.com/known"]);
+  assert.ok(providerCalls.log[1].includes("[web_fetch] provider=stub"));
+
+  await assert.rejects(
+    () =>
+      webFetch.execute(
+        { url: "https://evil.example/unknown" },
+        { host, messages, callId: "c3" },
+      ),
+    /只能抓取用户消息或搜索结果中出现过的 URL/,
+  );
+
+  assert.deepEqual(webFetch.describeApproval({ url: "https://example.com/known" }), {
+    summary: "读取网页：https://example.com/known",
+  });
+});
+
+test("未配置搜索服务时 web 工具给出明确错误", async () => {
+  const tools = createWebTools({});
+  const webSearch = tools.find((tool) => tool.spec.name === "web_search");
+  const { host } = createHost();
+  await assert.rejects(
+    () => webSearch.execute({ query: "hi" }, { host, messages: [], callId: "c" }),
+    /联网搜索未启用或未配置 API Key/,
+  );
+});
+
+test("browser / skills / mcp 能力组按启用条件返回能力或跳过", () => {
+  assert.equal(createBrowserCapability(createContext()), null);
+  const browser = createBrowserCapability(createContext({ browserEnabled: true }));
+  assert.equal(browser.id, "browser");
+  assert.deepEqual(browser.tools, []);
+  assert.ok(browser.prompt.toolLines.some((line) => line.startsWith("- browser_*：")));
+  assert.ok(browser.prompt.rules.some((rule) => rule.includes("浏览器使用规则")));
+
+  assert.equal(createSkillsCapability(createContext()), null);
+  const skillCapability = {
+    id: "skills",
+    tools: [],
+    prompt: { toolLines: ["- load_skill：加载"] },
+  };
+  assert.equal(
+    createSkillsCapability(
+      createContext({ skillManager: { getCapability: () => skillCapability } }),
+    ),
+    skillCapability,
+  );
+
+  assert.equal(createMcpCapability(createContext()), null);
+  const mcpCapability = { id: "mcp", tools: [], prompt: { toolLines: ["- MCP 工具"] } };
+  assert.equal(
+    createMcpCapability(
+      createContext({
+        mcpManager: { hasTool: () => false, getCapability: () => mcpCapability },
+      }),
+    ),
+    mcpCapability,
+  );
+});
+
+test("assembleCapabilities 按 core、web、browser、skills、mcp 顺序过滤并装配", () => {
+  const skillCapability = { id: "skills", tools: [{ spec: { name: "load_skill" } }] };
+  const mcpCapability = { id: "mcp", tools: [{ spec: { name: "mcp__x__y" } }] };
+  const capabilities = assembleCapabilities(
+    createContext({
+      browserEnabled: true,
+      skillManager: { getCapability: () => skillCapability },
+      mcpManager: { hasTool: () => false, getCapability: () => mcpCapability },
+    }),
+  );
+  assert.deepEqual(
+    capabilities.map((capability) => capability.id),
+    ["core", "web", "browser", "skills", "mcp"],
+  );
+
+  const minimal = assembleCapabilities(createContext({ config: { searchProvider: "off" } }));
+  assert.deepEqual(
+    minimal.map((capability) => capability.id),
+    ["core"],
+  );
+});
+
+test("CapabilityToolkit 聚合能力工具并支持动态更新", () => {
+  const core = createCoreCapability();
+  const web = createWebCapability(createContext());
+  const toolkit = new CapabilityToolkit([core, web]);
+  assert.equal(toolkit.get("write_file").spec.name, "write_file");
+  assert.equal(toolkit.get("web_fetch").spec.name, "web_fetch");
+  assert.equal(toolkit.list().length, core.tools.length + web.tools.length);
+
+  toolkit.setCapabilities([web]);
+  assert.equal(toolkit.get("write_file"), undefined);
+  assert.deepEqual(
+    toolkit.list().map((tool) => tool.spec.name),
+    ["web_search", "web_fetch"],
+  );
+});

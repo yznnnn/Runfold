@@ -1,7 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { AgentSession } from "../src/agent.ts";
-import { coreTools, webTools } from "../src/tools.ts";
+
+function createRegistry(tools) {
+  return {
+    list: () => tools,
+    get: (name) => tools.find((tool) => tool.spec.name === name),
+  };
+}
+
+function createSession({ tools = [], toolRegistry, ...rest }) {
+  return new AgentSession({ toolRegistry: toolRegistry ?? createRegistry(tools), ...rest });
+}
 
 /** 按脚本依次返回响应的假模型，记录每次请求的 messages 与 tools 快照 */
 function scriptedModel(responses) {
@@ -41,7 +51,7 @@ function scriptedModel(responses) {
 
 function createHost(overrides = {}) {
   const approvals = [];
-  const calls = { writeFile: [], runCommand: [], webFetch: [] };
+  const calls = { writeFile: [], runCommand: [] };
   const host = {
     workspaceRoot: "/workspace",
     async readFile() {
@@ -61,13 +71,6 @@ function createHost(overrides = {}) {
     async searchFiles() {
       return { files: [], matches: [], truncated: false };
     },
-    async webSearch() {
-      return [];
-    },
-    async webFetch(url) {
-      calls.webFetch.push(url);
-      return { url, title: "T", content: "正文", truncated: false };
-    },
     async approve(request) {
       approvals.push(request);
       return true;
@@ -80,7 +83,7 @@ function createHost(overrides = {}) {
   return { host, approvals, calls };
 }
 
-function customTool(name, { requiresApproval = false, execute } = {}) {
+function customTool(name, { requiresApproval = false, execute, describeApproval } = {}) {
   return {
     spec: {
       name,
@@ -88,6 +91,7 @@ function customTool(name, { requiresApproval = false, execute } = {}) {
       parameters: { type: "object", properties: {} },
       ...(requiresApproval ? { requiresApproval: true } : {}),
     },
+    ...(describeApproval ? { describeApproval } : {}),
     execute: execute ?? (async () => ({ ok: true, content: `ran ${name}` })),
   };
 }
@@ -95,7 +99,7 @@ function customTool(name, { requiresApproval = false, execute } = {}) {
 test("纯文本回复：事件顺序与消息写入", async () => {
   const model = scriptedModel([{ text: "完成了" }]);
   const { host } = createHost();
-  const session = new AgentSession({ tools: [], systemPrompt: "SYS" });
+  const session = createSession({ tools: [], systemPrompt: "SYS" });
   const events = [];
   await session.send("你好", { host, model, onEvent: (event) => events.push(event) });
 
@@ -114,7 +118,18 @@ test("纯文本回复：事件顺序与消息写入", async () => {
 });
 
 test("工具调用：审批通过后执行工具并在下一步结束", async () => {
-  const writeTool = coreTools.find((tool) => tool.spec.name === "write_file");
+  const executed = [];
+  const writeTool = customTool("write_file", {
+    requiresApproval: true,
+    describeApproval: (args) => ({
+      summary: `写入文件：${args.path}（${String(args.content).length} 字符）`,
+      preview: String(args.content),
+    }),
+    execute: async (args) => {
+      executed.push(args);
+      return { ok: true, content: '{"written":true}' };
+    },
+  });
   const model = scriptedModel([
     {
       text: "先写文件",
@@ -124,8 +139,8 @@ test("工具调用：审批通过后执行工具并在下一步结束", async ()
     },
     { text: "写好了" },
   ]);
-  const { host, approvals, calls } = createHost();
-  const session = new AgentSession({ tools: [writeTool], systemPrompt: "SYS" });
+  const { host, approvals } = createHost();
+  const session = createSession({ tools: [writeTool], systemPrompt: "SYS" });
   const events = [];
   await session.send("写个文件", { host, model, onEvent: (event) => events.push(event) });
 
@@ -151,7 +166,7 @@ test("工具调用：审批通过后执行工具并在下一步结束", async ()
   assert.equal(approvals[0].toolName, "write_file");
   assert.equal(approvals[0].summary, "写入文件：a.txt（5 字符）");
   assert.equal(approvals[0].preview, "hello");
-  assert.deepEqual(calls.writeFile, [{ path: "a.txt", content: "hello" }]);
+  assert.deepEqual(executed, [{ path: "a.txt", content: "hello" }]);
 
   assert.deepEqual(
     session.messages.map((message) => message.role),
@@ -166,7 +181,7 @@ test("工具调用：审批通过后执行工具并在下一步结束", async ()
 });
 
 test("审批拒绝：记录失败结果并继续循环", async () => {
-  const writeTool = coreTools.find((tool) => tool.spec.name === "write_file");
+  const writeTool = customTool("write_file", { requiresApproval: true });
   const model = scriptedModel([
     {
       text: "写入",
@@ -176,12 +191,12 @@ test("审批拒绝：记录失败结果并继续循环", async () => {
     },
     { text: "好的，不写" },
   ]);
-  const { host, approvals, calls } = createHost();
+  const { host, approvals } = createHost();
   host.approve = async (request) => {
     approvals.push(request);
     return false;
   };
-  const session = new AgentSession({ tools: [writeTool], systemPrompt: "SYS" });
+  const session = createSession({ tools: [writeTool], systemPrompt: "SYS" });
   const events = [];
   await session.send("写个文件", { host, model, onEvent: (event) => events.push(event) });
 
@@ -194,7 +209,6 @@ test("审批拒绝：记录失败结果并继续循环", async () => {
   assert.equal(toolResult.content, '{"error":"用户拒绝了此操作。"}');
   assert.deepEqual(toolResult.arguments, { path: "a.txt", content: "hello" });
   assert.equal(approvals.length, 1);
-  assert.equal(calls.writeFile.length, 0);
   assert.equal(session.messages[3].role, "tool");
   assert.equal(session.messages[3].content, '{"error":"用户拒绝了此操作。"}');
   assert.deepEqual(events.at(-1), { type: "done", finishReason: "completed" });
@@ -216,7 +230,7 @@ test("未知工具与工具抛错：以失败结果回传并继续循环", async
     { text: "结束" },
   ]);
   const { host, approvals } = createHost();
-  const session = new AgentSession({ tools: [explode], systemPrompt: "SYS" });
+  const session = createSession({ tools: [explode], systemPrompt: "SYS" });
   const events = [];
   await session.send("试试", { host, model, onEvent: (event) => events.push(event) });
 
@@ -236,7 +250,7 @@ test("abort：预取消不调用模型；流式中取消以 aborted 结束", asy
   preAborted.abort();
   const model = scriptedModel([{ text: "不会调用" }]);
   const { host } = createHost();
-  const session = new AgentSession({ tools: [], systemPrompt: "SYS" });
+  const session = createSession({ tools: [], systemPrompt: "SYS" });
   const preEvents = [];
   await session.send("你好", {
     host,
@@ -256,7 +270,7 @@ test("abort：预取消不调用模型；流式中取消以 aborted 结束", asy
     },
   ]);
   const events = [];
-  const midwaySession = new AgentSession({ tools: [], systemPrompt: "SYS" });
+  const midwaySession = createSession({ tools: [], systemPrompt: "SYS" });
   await midwaySession.send("你好", {
     host,
     model: midway,
@@ -280,7 +294,7 @@ test("maxSteps：达到步数上限以 max_steps 结束", async () => {
   });
   const model = scriptedModel([step("c1"), step("c2"), step("c3")]);
   const { host } = createHost();
-  const session = new AgentSession({ tools: [ping], systemPrompt: "SYS", maxSteps: 2 });
+  const session = createSession({ tools: [ping], systemPrompt: "SYS", maxSteps: 2 });
   const events = [];
   await session.send("一直调用", { host, model, onEvent: (event) => events.push(event) });
 
@@ -309,7 +323,7 @@ test("图片上下文治理：只保留最近 N 张原图，关闭视觉时全�
   const imageB = { name: "b.png", dataUrl: "data:image/png;base64,BBB", width: 20, height: 20 };
   const model = scriptedModel([{ text: "一" }, { text: "二" }, { text: "三" }]);
   const { host } = createHost();
-  const session = new AgentSession({
+  const session = createSession({
     tools: [],
     systemPrompt: "SYS",
     maxContextImages: 1,
@@ -357,7 +371,7 @@ test("工具返回图片时追加带图片说明的 user 消息", async () => {
     { text: "看到了" },
   ]);
   const { host } = createHost();
-  const session = new AgentSession({ tools: [shot], systemPrompt: "SYS" });
+  const session = createSession({ tools: [shot], systemPrompt: "SYS" });
   await session.send("截个图", { host, model, onEvent: () => {} });
 
   const imageMessage = model.requests[1].messages.at(-1);
@@ -368,7 +382,10 @@ test("工具返回图片时追加带图片说明的 user 消息", async () => {
 });
 
 test("审批摘要：工具自带描述优先，未提供描述时回退通用文案", async () => {
-  const runTool = coreTools.find((tool) => tool.spec.name === "run_command");
+  const runTool = customTool("run_command", {
+    requiresApproval: true,
+    describeApproval: (args) => ({ summary: `执行命令：${args.command}` }),
+  });
   const custom = customTool("custom_approval_tool", { requiresApproval: true });
   const model = scriptedModel([
     { toolCalls: [{ id: "c1", name: "run_command", arguments: { command: "echo ok" } }] },
@@ -380,7 +397,7 @@ test("审批摘要：工具自带描述优先，未提供描述时回退通用�
     { text: "结束" },
   ]);
   const { host, approvals } = createHost();
-  const session = new AgentSession({ tools: [runTool, custom], systemPrompt: "SYS" });
+  const session = createSession({ tools: [runTool, custom], systemPrompt: "SYS" });
   await session.send("跑一下", { host, model, onEvent: () => {} });
 
   assert.equal(approvals.length, 2);
@@ -389,44 +406,18 @@ test("审批摘要：工具自带描述优先，未提供描述时回退通用�
   assert.equal(approvals[1].summary, "调用工具 custom_approval_tool");
 });
 
-test("web_fetch 只允许抓取对话中出现过的 URL", async () => {
-  const webFetch = webTools.find((tool) => tool.spec.name === "web_fetch");
-  const model = scriptedModel([
-    {
-      toolCalls: [
-        { id: "c1", name: "web_fetch", arguments: { url: "https://example.com/known" } },
-      ],
-    },
-    {
-      toolCalls: [
-        { id: "c2", name: "web_fetch", arguments: { url: "https://evil.example/unknown" } },
-      ],
-    },
-    { text: "结束" },
-  ]);
-  const { host, calls } = createHost();
-  const session = new AgentSession({ tools: [webFetch], systemPrompt: "SYS" });
-  const events = [];
-  await session.send("看看 https://example.com/known 这个页面", {
-    host,
-    model,
-    onEvent: (event) => events.push(event),
-  });
-
-  const results = events.filter((event) => event.type === "tool_result");
-  assert.equal(results[0].ok, true);
-  assert.deepEqual(calls.webFetch, ["https://example.com/known"]);
-  assert.equal(results[1].ok, false);
-  assert.equal(
-    JSON.parse(results[1].content).error,
-    "出于安全考虑，只能抓取用户消息或搜索结果中出现过的 URL",
-  );
-  assert.deepEqual(events.at(-1), { type: "done", finishReason: "completed" });
-});
-
-test("hydrate / setSystemPrompt / setTools 与会话状态同步", async () => {
-  const session = new AgentSession({
+test("hydrate / setSystemPrompt / ToolRegistry 动态变化与会话状态同步", async () => {
+  const registry = {
     tools: [customTool("old")],
+    list() {
+      return this.tools;
+    },
+    get(name) {
+      return this.tools.find((tool) => tool.spec.name === name);
+    },
+  };
+  const session = createSession({
+    toolRegistry: registry,
     systemPrompt: "SYS_A",
   });
   assert.equal(session.messages[0].content, "SYS_A");
@@ -449,7 +440,7 @@ test("hydrate / setSystemPrompt / setTools 与会话状态同步", async () => {
   const ping = customTool("ping", {
     execute: async () => ({ ok: true, content: "pong" }),
   });
-  session.setTools([ping]);
+  registry.tools = [ping];
   const model = scriptedModel([
     { toolCalls: [{ id: "x1", name: "ping", arguments: {} }] },
     { text: "完成" },
