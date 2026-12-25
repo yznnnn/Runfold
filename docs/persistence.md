@@ -332,7 +332,7 @@ Webview 不再自行从 `setState` 恢复消息，而由扩展宿主在初始化
 | 日志记录类型 | [session-log.ts](../packages/agent-core/src/session-log.ts) | 会话头、`user`、`step`、`tool_call`、`turn_end` 与列表摘要等类型定义 |
 | 通用存储工具 | [storage.ts](../packages/extension/src/storage.ts) | 原子写 JSON / 文件、容错读取、工作区 key 生成、文件名校验 |
 | 配置与凭据 | [config-store.ts](../packages/extension/src/config-store.ts) | `settings.json` / `credentials.json` 读写、字段归一化、从 `globalState` 与 `secrets` 一次性迁移、清理旧 Copilot Chat 配置 |
-| 会话存储 | [session-store.ts](../packages/extension/src/session/store/session-store.ts) | 会话索引与 JSONL 追加、内容寻址附件读写、索引重建、模型历史与回放事件构建、写入串行队列 |
+| 会话存储 | [session-store.ts](../packages/extension/src/session/store/session-store.ts)、[log-format.ts](../packages/extension/src/session/store/log-format.ts)、[attachments.ts](../packages/extension/src/session/store/attachments.ts)、[session-index.ts](../packages/extension/src/session/store/session-index.ts) | 会话存储门面（写队列、JSONL 追加、`loadSession` 编排）；日志格式归一化与兼容、回放事件与模型历史重建；内容寻址附件落盘/读取；`index.json` 加载、重建、排序与摘要更新 |
 | 会话恢复 | [agent.ts](../packages/agent-core/src/agent.ts) | `AgentSession.hydrate()` 从历史 `ChatMessage[]` 恢复模型上下文；请求快照按视觉能力与最近图片上限治理 |
 | 图片工具函数 | [image.ts](../packages/agent-core/src/image.ts) | 按字节识别格式、解析尺寸与 EXIF 方向、估算图片 token、工具图片说明文本 |
 | 图片归一化 | [image.ts](../packages/webview/src/image.ts) | Webview canvas 压缩（长边 1568px / 1MB）、EXIF 纠正、透明垫白、内存缓存 |
