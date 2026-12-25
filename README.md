@@ -46,7 +46,9 @@ packages/              # pnpm workspace，各包依赖与公共导出见各自 p
       run/title-generator.ts     # 新会话标题异步生成
       run/skill-command.ts       # 输入框 /技能名 手动加载解析
       store/session-store.ts     # 会话存储门面：写队列、JSONL 追加、loadSession 编排
-      store/log-format.ts        # 日志记录归一化与兼容、回放事件、模型历史重建
+      store/log-format.ts        # 日志格式门面：解析与归一化委托 log-parser，回放与模型历史委托 replay
+      store/log-parser.ts        # JSONL 解析、记录归一化与兼容、标题与摘要
+      store/replay.ts            # 回放事件（附件资产还原为 data URL）与模型历史重建
       store/attachments.ts       # 内容寻址附件落盘与读取
       store/session-index.ts     # index.json 加载/重建、排序与摘要更新
     src/webview-view-host.ts # 侧边栏 Webview 宿主：HTML 渲染、消息路由与广播
