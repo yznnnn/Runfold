@@ -2,6 +2,7 @@
   "name": "@native-agent/webview",
   "version": "0.0.1",
   "private": true,
+  "type": "module",
   "dependencies": {
     "@native-agent/agent-core": "workspace:*",
     "highlight.js": "^11.13.0",
