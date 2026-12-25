@@ -1,7 +1,5 @@
 import * as vscode from "vscode";
 import {
-  AgentSession,
-  normalizeContexts,
   type AgentConfig,
   type ApprovalRequest,
   type Capability,
@@ -12,43 +10,17 @@ import {
   type UserQuestionResponse,
   type WebviewToExtensionMessage,
 } from "@native-agent/agent-core";
-import { toPublicConfig, type ConfigStore } from "../../config-store";
+import type { ConfigStore } from "../../config-store";
 import type { SkillManager } from "../../skills/manager";
 import { isSafeFileId } from "../../storage";
-import { CapabilityToolkit } from "../../tools/index";
-import { normalizeImages, normalizeQuestionResponse } from "../../webview-input";
 import type { WebviewViewHost } from "../../webview-view-host";
 import { SessionInteractions } from "./interactions";
-import type { LoadedSession, SessionStore } from "../store/session-store";
+import { SessionMessageRouter } from "./message-router";
+import { SessionPanelHost } from "./panel-host";
+import { createSessionRuntime, type SessionRuntime } from "./session-runtime";
+import type { SessionStore } from "../store/session-store";
 
-export const SESSION_VIEW_TYPE = "nativeAgent.session";
-
-function maxTurnNumber(events: Array<{ turnId: string }>): number {
-  let max = 0;
-  for (const event of events) {
-    const match = /^t(\d+)$/.exec(event.turnId);
-    if (match) {
-      max = Math.max(max, Number(match[1]));
-    }
-  }
-  return max;
-}
-
-export interface SessionRuntime {
-  sessionId: string;
-  session: AgentSession;
-  toolkit: CapabilityToolkit;
-  turnCounter: number;
-  busy: boolean;
-  runSeq: number;
-  abortController?: AbortController;
-  activeRunPromise?: Promise<void>;
-  /** Webview 是否已完成初始化握手，未完成前上下文先暂存在 pendingContexts */
-  webviewReady: boolean;
-  pendingContexts: ChatContextItem[];
-  panel?: vscode.WebviewPanel;
-  panelDisposables: vscode.Disposable[];
-}
+export { SESSION_VIEW_TYPE, type SessionRuntime } from "./session-runtime";
 
 export interface SessionManagerOptions {
   extensionUri: vscode.Uri;
@@ -82,19 +54,51 @@ export interface SessionManagerOptions {
 
 /**
  * 会话运行时与面板生命周期管理器：
- * 维护 SessionRuntime 注册表、会话标签页与序列化恢复、会话列表广播与消息路由，
- * 运行期的审批/提问/图片归一化等待交互委托给 SessionInteractions。
+ * 维护 SessionRuntime 注册表、会话标签页与序列化恢复、会话列表广播，
+ * 面板壳委托 SessionPanelHost，消息分发委托 SessionMessageRouter，
+ * 运行期审批/提问/图片归一化等待交互委托 SessionInteractions。
  */
 export class SessionManager {
   private readonly runtimes = new Map<string, SessionRuntime>();
   private readonly openingSessions = new Set<string>();
   private readonly interactions: SessionInteractions;
+  private readonly panelHost: SessionPanelHost;
+  private readonly messageRouter: SessionMessageRouter;
   private activeSessionId: string | null = null;
 
   constructor(private readonly options: SessionManagerOptions) {
     this.interactions = new SessionInteractions({
       output: options.output,
       viewHost: options.viewHost,
+    });
+    this.panelHost = new SessionPanelHost({
+      extensionUri: options.extensionUri,
+      viewHost: options.viewHost,
+      callbacks: {
+        onMessage: (runtime, message) => this.handleSessionMessage(runtime, message),
+        onDispose: (runtime, panel) => this.handlePanelDispose(runtime, panel),
+        onActive: (runtime) => {
+          this.activeSessionId = runtime.sessionId;
+          this.broadcastSessionList();
+        },
+      },
+    });
+    this.messageRouter = new SessionMessageRouter({
+      viewHost: options.viewHost,
+      configStore: options.configStore,
+      sessionStore: options.sessionStore,
+      skillManager: options.skillManager,
+      interactions: this.interactions,
+      ensureInitialized: () => options.ensureInitialized(),
+      buildSystemPrompt: (config, apiKey, searchApiKey) =>
+        options.buildSystemPrompt(config, apiKey, searchApiKey),
+      runPrompt: (runtime, text, images, contexts) =>
+        options.runPrompt(runtime, text, images, contexts),
+      openContext: (runtime, context) => options.openContext(runtime, context),
+      openUrl: (runtime, url) => options.openUrl(runtime, url),
+      exportHtml: (runtime, bodyHtml) => options.exportHtml(runtime, bodyHtml),
+      getBalance: () => options.getBalance(),
+      refreshBalance: (config, apiKey) => options.refreshBalance(config, apiKey),
     });
   }
 
@@ -115,7 +119,7 @@ export class SessionManager {
     const existing = this.runtimes.get(sessionId);
     if (existing?.panel) {
       this.activeSessionId = sessionId;
-      existing.panel.reveal(existing.panel.viewColumn, false);
+      this.panelHost.reveal(existing);
       this.broadcastSessionList();
       return;
     }
@@ -136,26 +140,23 @@ export class SessionManager {
           runtime = this.runtimes.get(sessionId);
         }
         if (runtime?.panel) {
-          runtime.panel.reveal(runtime.panel.viewColumn, false);
+          this.panelHost.reveal(runtime);
           this.broadcastSessionList();
           return;
         }
       }
       const loaded = await this.options.sessionStore.loadSession(sessionId);
       const { config, apiKey, searchApiKey } = await this.options.configStore.load();
-      const created = this.buildRuntime(sessionId, loaded, config, apiKey, searchApiKey);
-      this.runtimes.set(sessionId, created);
-      const panel = vscode.window.createWebviewPanel(
-        SESSION_VIEW_TYPE,
-        "新会话",
-        { viewColumn: vscode.ViewColumn.Active, preserveFocus: false },
-        {
-          enableScripts: true,
-          localResourceRoots: [vscode.Uri.joinPath(this.options.extensionUri, "dist")],
-          retainContextWhenHidden: true,
-        },
+      const created = createSessionRuntime(
+        this.options,
+        sessionId,
+        loaded,
+        config,
+        apiKey,
+        searchApiKey,
       );
-      this.attachPanel(created, panel);
+      this.runtimes.set(sessionId, created);
+      this.panelHost.create(created);
       this.activeSessionId = sessionId;
       this.broadcastSessionList();
     } catch (error) {
@@ -180,13 +181,20 @@ export class SessionManager {
         return;
       }
       if (existing) {
-        this.attachPanel(existing, panel);
+        this.panelHost.attach(existing, panel);
       } else {
         const loaded = await this.options.sessionStore.loadSession(sessionId);
         const { config, apiKey, searchApiKey } = await this.options.configStore.load();
-        const runtime = this.buildRuntime(sessionId, loaded, config, apiKey, searchApiKey);
+        const runtime = createSessionRuntime(
+          this.options,
+          sessionId,
+          loaded,
+          config,
+          apiKey,
+          searchApiKey,
+        );
         this.runtimes.set(sessionId, runtime);
-        this.attachPanel(runtime, panel);
+        this.panelHost.attach(runtime, panel);
       }
       this.broadcastSessionList();
     } catch (error) {
@@ -302,7 +310,7 @@ export class SessionManager {
   }
 
   broadcastSessionList(): void {
-    this.syncPanelTitles();
+    this.panelHost.syncTitles(this.runtimes.values(), this.options.sessionStore.listSessions());
     const open = [...this.runtimes.values()].filter((runtime) => runtime.panel);
     const active = open.find((runtime) => runtime.panel?.active);
     this.activeSessionId = active?.sessionId ?? open[0]?.sessionId ?? null;
@@ -346,72 +354,12 @@ export class SessionManager {
     }
   }
 
-  private buildRuntime(
-    sessionId: string,
-    loaded: LoadedSession | null,
-    config: AgentConfig,
-    apiKey: string | undefined,
-    searchApiKey: string | undefined,
-  ): SessionRuntime {
-    const capabilities = this.options.buildCapabilities(config, apiKey, searchApiKey, sessionId);
-    const toolkit = new CapabilityToolkit(capabilities);
-    const session = new AgentSession({
-      toolRegistry: toolkit,
-      systemPrompt: this.options.buildSystemPromptFromCapabilities(capabilities),
-      supportsVision: config.supportsVision,
-      contextWindow: config.contextWindow,
+  private handleSessionMessage(runtime: SessionRuntime, message: WebviewToExtensionMessage): void {
+    void this.messageRouter.handle(runtime, message).catch((error) => {
+      this.options.output.appendLine(
+        `[session:${runtime.sessionId}] 处理消息失败：${error instanceof Error ? error.message : String(error)}`,
+      );
     });
-    let turnCounter = 0;
-    if (loaded) {
-      session.hydrate(loaded.history);
-      turnCounter = maxTurnNumber(loaded.events);
-    } else {
-      session.reset();
-    }
-    return {
-      sessionId,
-      session,
-      toolkit,
-      turnCounter,
-      busy: false,
-      runSeq: 0,
-      webviewReady: false,
-      pendingContexts: [],
-      panelDisposables: [],
-    };
-  }
-
-  private attachPanel(runtime: SessionRuntime, panel: vscode.WebviewPanel): void {
-    runtime.panel = panel;
-    runtime.webviewReady = false;
-    panel.webview.options = {
-      enableScripts: true,
-      localResourceRoots: [vscode.Uri.joinPath(this.options.extensionUri, "dist")],
-    };
-    panel.iconPath = vscode.Uri.joinPath(this.options.extensionUri, "assets", "agent.svg");
-    panel.webview.html = this.options.viewHost.renderHtml(
-      panel.webview,
-      "session",
-      runtime.sessionId,
-    );
-    runtime.panelDisposables = [
-      panel.webview.onDidReceiveMessage((message: WebviewToExtensionMessage) => {
-        void this.onSessionMessage(runtime, message).catch((error) => {
-          this.options.output.appendLine(
-            `[session:${runtime.sessionId}] 处理消息失败：${error instanceof Error ? error.message : String(error)}`,
-          );
-        });
-      }),
-      panel.onDidDispose(() => {
-        this.handlePanelDispose(runtime, panel);
-      }),
-      panel.onDidChangeViewState((event) => {
-        if (event.webviewPanel.active) {
-          this.activeSessionId = runtime.sessionId;
-          this.broadcastSessionList();
-        }
-      }),
-    ];
   }
 
   private handlePanelDispose(runtime: SessionRuntime, panel: vscode.WebviewPanel): void {
@@ -434,112 +382,4 @@ export class SessionManager {
     }
     this.broadcastSessionList();
   }
-
-  private async onSessionMessage(
-    runtime: SessionRuntime,
-    message: WebviewToExtensionMessage,
-  ): Promise<void> {
-    const { viewHost, configStore, sessionStore, skillManager } = this.options;
-    switch (message.type) {
-      case "init": {
-        await this.options.ensureInitialized();
-        const { config, apiKey, searchApiKey } = await configStore.load();
-        viewHost.postToRuntime(runtime, {
-          type: "init",
-          config: toPublicConfig(config, apiKey, searchApiKey),
-          busy: runtime.busy,
-          systemPrompt: this.options.buildSystemPrompt(config, apiKey, searchApiKey),
-          skills: skillManager.getPromptSkills(),
-        });
-        const loaded = await sessionStore.loadSession(runtime.sessionId);
-        viewHost.postToRuntime(runtime, {
-          type: "session_loaded",
-          sessionId: runtime.sessionId,
-          events: loaded?.events ?? [],
-        });
-        viewHost.postToRuntime(runtime, { type: "balance", balance: this.options.getBalance() });
-        runtime.webviewReady = true;
-        for (const context of runtime.pendingContexts.splice(0)) {
-          viewHost.postToRuntime(runtime, { type: "context_added", context });
-        }
-        void this.options.refreshBalance(config, apiKey);
-        break;
-      }
-      case "send_prompt": {
-        await this.options.runPrompt(
-          runtime,
-          message.text,
-          normalizeImages(message.images),
-          normalizeContexts(message.contexts),
-        );
-        break;
-      }
-      case "approval_response": {
-        this.interactions.resolveApproval(runtime, message.requestId, Boolean(message.approved));
-        break;
-      }
-      case "answer_question": {
-        this.interactions.resolveQuestion(
-          runtime,
-          message.requestId,
-          normalizeQuestionResponse(message.response),
-        );
-        break;
-      }
-      case "normalize_image_response": {
-        this.interactions.resolveImageNormalization(runtime, message);
-        break;
-      }
-      case "abort": {
-        runtime.abortController?.abort();
-        this.interactions.rejectAllApprovals(runtime);
-        this.interactions.rejectAllQuestions(runtime);
-        this.interactions.rejectAllImageRequests(runtime, "已中止");
-        break;
-      }
-      case "get_session_details": {
-        try {
-          const details = await sessionStore.getSessionDetails(runtime.sessionId);
-          viewHost.postToRuntime(runtime, { type: "session_details", details });
-        } catch (error) {
-          viewHost.postToRuntime(runtime, {
-            type: "notice",
-            level: "error",
-            message: `读取会话详情失败：${error instanceof Error ? error.message : String(error)}`,
-          });
-        }
-        break;
-      }
-      case "export_html": {
-        await this.options.exportHtml(runtime, String(message.bodyHtml ?? ""));
-        break;
-      }
-      case "open_context": {
-        await this.options.openContext(runtime, message.context);
-        break;
-      }
-      case "open_url": {
-        const url = String(message.url ?? "").trim();
-        if (/^https?:\/\//i.test(url)) {
-          await this.options.openUrl(runtime, url);
-        }
-        break;
-      }
-      default:
-        break;
-    }
-  }
-
-  private syncPanelTitles(): void {
-    const summaries = new Map(
-      this.options.sessionStore.listSessions().map((session) => [session.id, session]),
-    );
-    for (const runtime of this.runtimes.values()) {
-      if (!runtime.panel) {
-        continue;
-      }
-      runtime.panel.title = summaries.get(runtime.sessionId)?.title ?? "新会话";
-    }
-  }
-
 }

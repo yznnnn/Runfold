@@ -9,7 +9,7 @@ import type {
 } from "@native-agent/agent-core";
 import { normalizeImageAttachment } from "../../webview-input";
 import type { WebviewViewHost } from "../../webview-view-host";
-import type { SessionRuntime } from "./session-manager";
+import type { SessionRuntime } from "./session-runtime";
 
 const IMAGE_NORMALIZATION_TIMEOUT_MS = 20000;
 const IMAGE_NORMALIZATION_CACHE_LIMIT = 32;
