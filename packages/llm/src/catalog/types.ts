@@ -1,8 +1,11 @@
-export type ProtocolId = "mock" | "openai-chat" | "anthropic";
+export type ProtocolId = "mock" | "openai-chat" | "openai-responses" | "anthropic";
 
 export type BalanceProviderId = "deepseek" | "moonshot" | "openrouter";
 
-export type ModelsApiId = "deepseek" | "minimax";
+export type ModelsApiId = "deepseek" | "minimax" | "siwc";
+
+/** 鉴权方式：静态 API Key 或 ChatGPT 订阅 OAuth（SIWC） */
+export type AuthMode = "api-key" | "siwc";
 
 export type QuotaProviderId = "minimax-mplan";
 
@@ -31,6 +34,8 @@ export interface ProviderPreset {
   id: string;
   label: string;
   protocol: ProtocolId;
+  /** 可选：鉴权方式，缺省为静态 API Key */
+  auth?: AuthMode;
   defaultBaseUrl: string;
   defaultModel: string;
   defaultSupportsVision: boolean;

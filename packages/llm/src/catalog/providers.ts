@@ -27,6 +27,18 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     models: MODEL_CATALOG.openai,
   },
   {
+    id: "openai-siwc",
+    label: "ChatGPT 订阅（SIWC）",
+    protocol: "openai-responses",
+    auth: "siwc",
+    defaultBaseUrl: "https://api.openai.com/v1",
+    defaultModel: "gpt-6.2-sol",
+    defaultSupportsVision: true,
+    defaultContextWindow: 128_000,
+    models: MODEL_CATALOG.siwc,
+    modelsApi: "siwc",
+  },
+  {
     id: "anthropic",
     label: "Anthropic（Claude）",
     protocol: "anthropic",

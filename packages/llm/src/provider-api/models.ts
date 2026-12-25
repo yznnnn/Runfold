@@ -18,6 +18,11 @@ function miniMaxModelsUrl(baseUrl: string): string {
   return `${base}/v1/models`;
 }
 
+function siwcModelsUrl(baseUrl: string): string {
+  const trimmed = trimBaseUrl(baseUrl);
+  return /\/v1$/.test(trimmed) ? `${trimmed}/models` : `${trimmed}/v1/models`;
+}
+
 function localModelMap(preset: ProviderPreset): Map<string, ModelMetadata> {
   return new Map(preset.models.map((model) => [model.id, model]));
 }
@@ -103,6 +108,43 @@ function normalizeMiniMaxModels(payload: unknown, preset: ProviderPreset): Model
   return models;
 }
 
+/** SIWC 模型目录：GET /v1/models 返回 models[]，取 slug / display_name，仅保留 visibility=list */
+function normalizeSiwcModels(payload: unknown, preset: ProviderPreset): ModelMetadata[] {
+  const root = asRecord(payload);
+  if (!Array.isArray(root.models)) {
+    throw new ProviderApiError("ChatGPT 模型列表响应格式异常：缺少 models 数组", "invalid_response");
+  }
+  const localById = localModelMap(preset);
+  const models: ModelMetadata[] = [];
+  const seen = new Set<string>();
+  for (const item of root.models) {
+    const record = asRecord(item);
+    const id = typeof record.slug === "string" ? record.slug.trim() : "";
+    if (!id || seen.has(id)) {
+      continue;
+    }
+    if (typeof record.visibility === "string" && record.visibility !== "list") {
+      continue;
+    }
+    seen.add(id);
+    const local = localById.get(id);
+    const displayName =
+      typeof record.display_name === "string" && record.display_name.trim()
+        ? record.display_name.trim()
+        : undefined;
+    models.push({
+      id,
+      ...(displayName ? { name: displayName } : local?.name ? { name: local.name } : {}),
+      contextWindow: local?.contextWindow ?? preset.defaultContextWindow,
+      ...(local?.maxOutputTokens !== undefined ? { maxOutputTokens: local.maxOutputTokens } : {}),
+      supportsVision: local?.supportsVision ?? preset.defaultSupportsVision,
+      supportsTools: local?.supportsTools ?? true,
+      reasoning: local?.reasoning ?? false,
+    });
+  }
+  return models;
+}
+
 /**
  * 按预设声明的 modelsApi 获取上游模型目录并归一化为 ModelMetadata。
  * DeepSeek 返回完整能力元数据；MiniMax 仅返回模型 id，能力与本地目录合并。
@@ -128,6 +170,10 @@ export async function fetchProviderModels(
   if (preset.modelsApi === "minimax") {
     const payload = await requestProviderJson(miniMaxModelsUrl(baseUrl), key, options);
     return normalizeMiniMaxModels(payload, preset);
+  }
+  if (preset.modelsApi === "siwc") {
+    const payload = await requestProviderJson(siwcModelsUrl(baseUrl), key, options);
+    return normalizeSiwcModels(payload, preset);
   }
   throw new ProviderApiError(`模型来源「${preset.label}」未提供模型列表接口`, "unsupported");
 }

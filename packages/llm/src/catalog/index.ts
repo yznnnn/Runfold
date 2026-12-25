@@ -2,6 +2,7 @@ import { PROVIDER_PRESETS } from "./providers.ts";
 import type { ProviderPreset } from "./types.ts";
 
 export type {
+  AuthMode,
   BalanceProviderId,
   ModelMetadata,
   ModelsApiId,
