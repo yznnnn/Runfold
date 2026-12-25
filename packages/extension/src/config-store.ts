@@ -11,6 +11,7 @@ const CONFIG_SCHEMA_VERSION = 1;
 const CREDENTIALS_SCHEMA_VERSION = 1;
 const MIN_CONTEXT_WINDOW = 1024;
 const MAX_CONTEXT_WINDOW = 2_000_000;
+const ANTHROPIC_DEFAULT_BASE_URL = "https://api.anthropic.com";
 
 export const DEFAULT_CONFIG: AgentConfig = {
   provider: "mock",
@@ -20,6 +21,14 @@ export const DEFAULT_CONFIG: AgentConfig = {
   supportsVision: true,
   contextWindow: DEFAULT_CONTEXT_WINDOW,
 };
+
+function normalizeProvider(raw: unknown): AgentConfig["provider"] {
+  return raw === "openai" || raw === "anthropic" ? raw : "mock";
+}
+
+function defaultBaseUrl(provider: AgentConfig["provider"]): string {
+  return provider === "anthropic" ? ANTHROPIC_DEFAULT_BASE_URL : DEFAULT_CONFIG.baseUrl;
+}
 
 /** 下发给 Webview 的配置视图：只暴露是否已保存凭据，不包含明文 Key */
 export function toPublicConfig(
@@ -53,12 +62,13 @@ interface StoredCredentials {
 function normalizeConfig(raw: unknown): AgentConfig {
   const stored =
     raw && typeof raw === "object" ? (raw as Partial<AgentConfig>) : ({} as Partial<AgentConfig>);
+  const provider = normalizeProvider(stored.provider);
   return {
-    provider: stored.provider === "openai" ? "openai" : "mock",
+    provider,
     baseUrl:
       typeof stored.baseUrl === "string" && stored.baseUrl.trim()
         ? stored.baseUrl.trim()
-        : DEFAULT_CONFIG.baseUrl,
+        : defaultBaseUrl(provider),
     model:
       typeof stored.model === "string" && stored.model.trim()
         ? stored.model.trim()
@@ -135,9 +145,10 @@ export class ConfigStore {
   }
 
   async save(input: SaveConfigInput): Promise<LoadedConfig> {
+    const provider = normalizeProvider(input.provider);
     const config: AgentConfig = {
-      provider: input.provider === "openai" ? "openai" : "mock",
-      baseUrl: String(input.baseUrl ?? "").trim() || DEFAULT_CONFIG.baseUrl,
+      provider,
+      baseUrl: String(input.baseUrl ?? "").trim() || defaultBaseUrl(provider),
       model: String(input.model ?? "").trim() || DEFAULT_CONFIG.model,
       searchProvider: input.searchProvider === "off" ? "off" : "deepseek",
       supportsVision: input.supportsVision !== false,

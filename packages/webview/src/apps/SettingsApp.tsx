@@ -88,13 +88,27 @@ export function SettingsApp() {
     });
   };
 
+  const updateDraft = (patch: Partial<DraftConfig>) => {
+    setDraft((current) => {
+      const next = { ...current, ...patch };
+      if (patch.provider && patch.provider !== current.provider) {
+        if (patch.provider === "anthropic" && current.baseUrl === "https://api.openai.com/v1") {
+          next.baseUrl = "https://api.anthropic.com";
+        } else if (patch.provider === "openai" && current.baseUrl === "https://api.anthropic.com") {
+          next.baseUrl = "https://api.openai.com/v1";
+        }
+      }
+      return next;
+    });
+  };
+
   return (
     <div className="agent-root">
       <NoticeBanner notice={notice} onClose={() => setNotice(null)} />
       <SettingsPanel
         draft={draft}
         config={config}
-        onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))}
+        onChange={updateDraft}
         onSave={saveSettings}
       />
     </div>

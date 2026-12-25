@@ -1,4 +1,4 @@
-export type AgentProvider = "mock" | "openai";
+export type AgentProvider = "mock" | "openai" | "anthropic";
 
 export type SearchProviderId = "off" | "deepseek";
 

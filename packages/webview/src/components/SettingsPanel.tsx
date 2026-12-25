@@ -34,6 +34,7 @@ export function SettingsPanel({
         >
           <option value="mock">Mock（离线演示）</option>
           <option value="openai">OpenAI 兼容接口</option>
+          <option value="anthropic">Anthropic（Claude）</option>
         </select>
       </label>
       <label className="field">
@@ -41,7 +42,11 @@ export function SettingsPanel({
         <input
           value={draft.baseUrl}
           onChange={(event) => onChange({ baseUrl: event.target.value })}
-          placeholder="https://api.openai.com/v1"
+          placeholder={
+            draft.provider === "anthropic"
+              ? "https://api.anthropic.com"
+              : "https://api.openai.com/v1"
+          }
           spellCheck={false}
         />
       </label>
@@ -50,7 +55,7 @@ export function SettingsPanel({
         <input
           value={draft.model}
           onChange={(event) => onChange({ model: event.target.value })}
-          placeholder="gpt-4o-mini"
+          placeholder={draft.provider === "anthropic" ? "claude-sonnet-4-5" : "gpt-4o-mini"}
           spellCheck={false}
         />
       </label>
@@ -112,7 +117,8 @@ export function SettingsPanel({
       )}
       <div className="settings-hint">
         Mock 模式无需 API Key，可离线验证完整 Agent 链路。OpenAI 兼容模式支持任何提供
-        /chat/completions 的服务（如 OpenAI、DeepSeek、本地模型网关）。
+        /chat/completions 的服务（如 OpenAI、DeepSeek、本地模型网关）；Anthropic 模式直连
+        Claude Messages API，Base URL 填 https://api.anthropic.com 即可（填写 /v1 后缀也会自动处理）。
         「支持图片输入」仅在所选模型具备视觉能力时开启；关闭后图片会被省略并以文本占位告知模型。
         「上下文窗口」用于估算上下文预算，超出时自动裁剪较早历史与超长工具结果，建议与模型实际窗口一致。
         联网搜索通过 DeepSeek Search / Fetch API 获取实时信息，搜索词与抓取的网页地址会发送给该服务；
