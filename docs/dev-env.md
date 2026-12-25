@@ -95,14 +95,14 @@ pwsh scripts/code-server.ps1 --install-extension .\dist\native-agent-poc.vsix --
 
 - 默认是 **Mock 模型**：无需 API Key，发送任意消息会离线演示
   `read_file -> write_file -> edit_file -> run_command`，其中后三步需要点击“允许”审批。
-- 使用真实模型：点击面板右上角“设置”，选择 `OpenAI 兼容接口`，填写 Base URL、模型名与 API Key。
+- 使用真实模型：点击左侧 Native Agent 会话视图标题栏的齿轮图标打开设置抽屉，在「模型」页选择来源预设并填写 Base URL、模型名与 API Key。
   - DeepSeek 示例：Base URL `https://api.deepseek.com/v1`，模型 `deepseek-flash`
   - 模型配置、API Key 与会话历史统一保存在扩展数据目录
     `dev-env/code-server/data/user-data/User/globalStorage/poc.native-agent-poc/`
     下的 `settings.json`、`credentials.json`、`mcp.json`、`skills.json` 与 `sessions/`，不写入源码或项目配置；其中 `credentials.json` 为明文，备份或共享数据目录时注意保护
-- 联网搜索：左侧「能力管理」视图中的内置 `websearch` MCP 服务默认启用，无需 API Key，按中文 360 → Bing HTML → Bing RSS、非中文 Bing HTML → Bing RSS 回退；
-  启用时模型直接使用 `mcp__websearch__search`，内置 `web_search` 自动隐藏，`web_fetch` 保留用于抓取搜索结果中的链接。设置中的 DeepSeek Search API 仅在禁用内置 `websearch` 时作为内置搜索工具使用；搜索 API Key 留空时复用模型 API Key。
-- 能力管理：左侧「能力管理」视图可启停 MCP 服务器、编辑自定义 stdio MCP 配置（JSON），以及查看/启停 Skill（内置 `windows-shell`、用户技能与项目级 `.claude/skills` 等目录）。输入框输入 `/windows-shell` 可手动加载技能。`websearch` 代理可通过 `mcp.json` 的 `servers.websearch.env.SEARCH_PROXY_URL` 配置。详细设计见 [mcp-and-skills.md](mcp-and-skills.md)。
+- 联网搜索：设置抽屉「能力」页 → 「MCP」子 Tab 中的内置 `websearch` MCP 服务默认启用，无需 API Key，按中文 360 → Bing HTML → Bing RSS、非中文 Bing HTML → Bing RSS 回退；
+  启用时模型直接使用 `mcp__websearch__search`，内置 `web_search` 自动隐藏，`web_fetch` 保留用于抓取搜索结果中的链接。设置抽屉「模型」页的 DeepSeek Search API 仅在禁用内置 `websearch` 时作为内置搜索工具使用；搜索 API Key 留空时复用模型 API Key。
+- 能力管理：设置抽屉「能力」页按「工具」「技能」「MCP」三个子 Tab 分组——「工具」管理浏览器控制开关，并按核心、联网、浏览器、技能、MCP 分组列出全部工具清单（含启用状态与未启用原因），「技能」查看/启停 Skill（内置 `windows-shell`、用户技能与项目级 `.claude/skills` 等目录），「MCP」启停 MCP 服务器并编辑自定义 stdio MCP 配置（JSON）。输入框输入 `/windows-shell` 可手动加载技能。`websearch` 代理可通过 `mcp.json` 的 `servers.websearch.env.SEARCH_PROXY_URL` 配置。详细设计见 [mcp-and-skills.md](mcp-and-skills.md)。
 - 评测与测试：`pnpm run test:websearch` 运行搜索解析离线 fixture 测试；`pnpm run eval:windows-skill` 运行 Windows Skill 对比评测并更新 `docs/windows-skill-eval.md`。
 - 如果清空了 `dev-env/code-server/data/`，扩展、模型配置、API Key 与会话历史都会丢失，需要重新安装扩展并重新填写。
 

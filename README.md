@@ -11,7 +11,7 @@
 - **联网搜索**：`web_search`、`web_fetch` 两个只读工具，基于 DeepSeek Search / Fetch API，回答附带来源链接
 - **审批机制**：写文件与执行命令前弹出审批卡片，由用户允许或拒绝
 - **模型可选**：内置 Mock 模型可离线演示完整链路；采用"协议适配器 + 厂商预设"架构，支持 OpenAI 兼容接口、OpenAI Responses（ChatGPT 订阅 SIWC）与 Anthropic Messages 协议，预置 DeepSeek、MiniMax、Anthropic、ChatGPT 订阅（SIWC）等厂商预设
-- **Webview 聊天 UI**：流式回复、工具卡片、审批卡片、模型设置面板
+- **Webview 聊天 UI**：流式回复、工具卡片、审批卡片、设置抽屉（模型与能力管理）
 - **独立实验环境**：`dev-env/` 下的 code-server 运行时、数据与示例工作区，不影响项目源码
 
 ## 目录结构
@@ -117,7 +117,7 @@ pwsh scripts/code-server.ps1
 
 - **Mock 模式（默认）**：无需 API Key。发送任意消息会离线演示
   `read_file -> write_file -> edit_file -> run_command`，其中后三步需要点击“允许”审批。
-- **真实模型**：在左侧 Native Agent 面板的“模型设置”视图选择厂商预设（`DeepSeek`、`MiniMax`、`Anthropic（Claude）`、`OpenAI 兼容接口`、`ChatGPT 订阅（SIWC）`）：
+- **真实模型**：点击左侧 Native Agent 会话视图标题栏的齿轮图标打开「设置」抽屉，在「模型」页选择厂商预设（`DeepSeek`、`MiniMax`、`Anthropic（Claude）`、`OpenAI 兼容接口`、`ChatGPT 订阅（SIWC）`）：
   - 预设已内置默认 Base URL、模型、上下文窗口与视觉能力（如 DeepSeek 默认 `deepseek-flash`、MiniMax 默认 `MiniMax-M4`），切换后自动带出，仍可手动修改
   - 自定义网关可选择 `OpenAI 兼容接口` 并填写 Base URL / 模型，任何提供 `/chat/completions` 的服务都可用
   - `ChatGPT 订阅（SIWC）` 无需 API Key：点击「Continue with ChatGPT」在系统浏览器完成 OAuth 授权后，使用 ChatGPT 订阅额度调用 Responses API；模型列表随账号动态拉取，凭据保存在 `globalStorageUri/siwc.json`，token 自动刷新
@@ -125,7 +125,8 @@ pwsh scripts/code-server.ps1
   - 模型接入层的分层设计（协议适配器 + 厂商预设）见 [docs/llm-providers.md](./docs/llm-providers.md)
 - **联网搜索**：设置中默认开启 `DeepSeek Search API`，搜索 API Key 留空时复用上方模型 API Key；可单独填写或选择关闭
 - 设置、凭据与会话历史持久化在扩展数据目录，刷新页面或重启扩展宿主后可继续历史对话
-- 左侧 Native Agent 面板包含“会话历史”和“模型设置”两个视图；点击历史会话会在中间编辑器区打开普通会话标签页，可并排/拆分多个会话，标签标题与会话标题同步
+- 左侧 Native Agent 面板只保留「会话历史」视图；标题栏除 `+` 新建会话、地球打开浏览器外，齿轮图标打开全高设置抽屉，抽屉内分「模型」「能力」两个 Tab，其中「能力」再按「工具」（浏览器控制开关 + 全部工具清单：核心、联网、浏览器、技能、MCP，标注启用状态与原因）「技能」（Skills）「MCP」（服务器与自定义 JSON 配置）三个子 Tab 管理；支持 ESC 或点击遮罩关闭
+- 点击历史会话会在中间编辑器区打开普通会话标签页，可并排/拆分多个会话，标签标题与会话标题同步
 - 会话标题由当前配置的模型根据首条用户消息自动生成（Mock 模式或生成失败时回退为首条消息摘要），也可在历史列表中手动重命名
 - 会话历史视图标题栏的 `+` 新建会话标签；历史项支持重命名、删除，删除会同步关闭对应标签
 - 右侧栏归还给 GitHub Copilot Chat；旧版本写入的 `chat.disableAIFeatures` 禁用状态会在启动时自动恢复

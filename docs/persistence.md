@@ -320,7 +320,7 @@ Webview 不再自行从 `setState` 恢复消息，而由扩展宿主在初始化
 
 界面布局：
 
-- **左侧 Native Agent 面板**：包含「会话历史」与「模型设置」两个视图。会话历史列出当前工作区的会话（已打开标签的会话带蓝点，当前活跃标签高亮），支持点击打开、行内重命名与两步确认删除；视图标题栏的 `+` 新建会话。模型设置沿用表单保存配置与凭据。
+- **左侧 Native Agent 面板**：只包含一个「会话历史」视图，列出当前工作区的会话（已打开标签的会话带蓝点，当前活跃标签高亮），支持点击打开、行内重命名与两步确认删除；视图标题栏的 `+` 新建会话、地球打开浏览器、齿轮图标打开全高设置抽屉（「模型」「能力」两个 Tab，能力 Tab 内再分「工具」「技能」「MCP」三个子 Tab，支持 ESC 或点击遮罩关闭）。
 - **中间编辑器区**：每个会话是一个普通 `WebviewPanel` 编辑器标签，可并排、拆分、关闭；标签标题与会话标题同步；通过 `WebviewPanelSerializer` 在刷新或重连后恢复打开的标签。
 - **右侧栏**：不再由 Native Agent 占用，归还给 GitHub Copilot Chat；扩展不再写入 `chat.disableAIFeatures`，并清理旧版本留下的禁用状态。
 
@@ -339,9 +339,9 @@ Webview 不再自行从 `setState` 恢复消息，而由扩展宿主在初始化
 
 消息协议：
 
-- 历史/设置视图 → 扩展：`init`、`new_session`、`open_session { id }`、`delete_session { id }`、`rename_session { id, title }`、`save_config { config }`。
+- 侧栏（历史 + 设置抽屉）→ 扩展：`init`、`new_session`、`open_session { id }`、`delete_session { id }`、`rename_session { id, title }`、`save_config { config }`、`siwc_login`、`siwc_logout`、`save_mcp_config`、`set_mcp_enabled`、`refresh_mcp`、`set_browser_enabled`、`set_skill_enabled`、`refresh_skills`、`read_skill`、`open_url`。
 - 会话面板 → 扩展：`init`、`send_prompt`（`images` 为 Webview 归一化后的附件，含 `width`/`height`）、`approval_response`、`normalize_image_response`、`abort`、`export_html`、`open_url`。
-- 扩展 → 历史/设置视图：`init`、`session_list { activeId, openIds, sessions }`、`config_saved`、`notice`。
+- 扩展 → 侧栏：`init`、`session_list { activeId, openIds, sessions }`、`config_saved`、`siwc_status`、`capabilities_snapshot`、`skill_content`、`open_settings`、`notice`。
 - 扩展 → 会话面板：`init`、`session_loaded { sessionId, events }`、`agent_event`（`tool_result` 可带 `images`）、`approval_request`、`approval_resolved`、`normalize_image_request`（`read_file` 读取图片时请求 Webview 用 canvas 归一化）、`balance`、`config_saved`、`notice`。
 - 会话面板的 `vscode.setState({ sessionId })` 仅用于 `WebviewPanelSerializer` 恢复标签，不保存消息数组；历史/设置视图不保存界面状态。升级前旧 Webview 缓存中的消息不迁移，旧的 `globalState` / `secrets` 数据按前述迁移规则处理。
 
@@ -364,13 +364,13 @@ Webview 不再自行从 `setState` 恢复消息，而由扩展宿主在初始化
 | 图片工具函数 | [image.ts](../packages/agent-core/src/image.ts) | 按字节识别格式、解析尺寸与 EXIF 方向、估算图片 token、工具图片说明文本 |
 | 图片归一化 | [image.ts](../packages/webview/src/image.ts) | Webview canvas 压缩（长边 1568px / 1MB）、EXIF 纠正、透明垫白、内存缓存 |
 | 扩展宿主接入 | [extension.ts](../packages/extension/src/extension.ts)、[extension-coordinator.ts](../packages/extension/src/extension-coordinator.ts)、[session/runtime/session-manager.ts](../packages/extension/src/session/runtime/session-manager.ts)、[session/runtime/session-runtime.ts](../packages/extension/src/session/runtime/session-runtime.ts)、[session/runtime/panel-host.ts](../packages/extension/src/session/runtime/panel-host.ts)、[session/runtime/message-router.ts](../packages/extension/src/session/runtime/message-router.ts)、[session/runtime/interactions.ts](../packages/extension/src/session/runtime/interactions.ts)、[session/run/prompt-runner.ts](../packages/extension/src/session/run/prompt-runner.ts)、[session/run/turn-recorder.ts](../packages/extension/src/session/run/turn-recorder.ts)、[webview-view-host.ts](../packages/extension/src/webview-view-host.ts) | 激活入口与组合根；多会话运行时、编辑器标签 `WebviewPanel` + Serializer、左侧历史/设置视图、事件边界落盘（`TurnRecorder`）、审批与会话管理 |
-| Webview UI | [App.tsx](../packages/webview/src/App.tsx)、[apps/](../packages/webview/src/apps)、[components/](../packages/webview/src/components)、[state/](../packages/webview/src/state)、[session/](../packages/webview/src/session) | `App.tsx` 仅按 `data-view` 路由到 `apps/` 下四个视图：`SessionApp`（编辑器会话面板）、`HistoryApp`（左侧会话列表）、`SettingsApp`（左侧设置表单）、`CapabilitiesApp`（能力管理）；`state/` 为纯状态层（回放投影 `replay.ts` 与 `reducer.ts`，可离线单测）；`session/` 封装会话页输入区控制器与扩展消息通道；`components/` 为展示组件 |
+| Webview UI | [App.tsx](../packages/webview/src/App.tsx)、[apps/](../packages/webview/src/apps)、[components/](../packages/webview/src/components)、[state/](../packages/webview/src/state)、[session/](../packages/webview/src/session) | `App.tsx` 按 `data-view` 路由到 `SessionApp`（编辑器会话面板）与 `HistoryApp`（左侧会话列表 + 设置抽屉）；`SettingsApp` / `CapabilitiesApp` 作为抽屉内「模型」「能力」两个 Tab 的嵌入面板复用；`state/` 为纯状态层（回放投影 `replay.ts` 与 `reducer.ts`，可离线单测）；`session/` 封装会话页输入区控制器与扩展消息通道；`components/` 为展示组件 |
 
 已实现范围：
 
 1. **设置与凭据迁移**：启动加载配置时完成旧数据迁移，`globalState` 与 `secrets` 中的旧条目在写入成功后删除；清理旧 `disableCopilotChat` 并恢复 `chat.disableAIFeatures`。
 2. **会话落盘与恢复**：按事件边界追加 `step` / `turn_end`，图片写入 `.assets/`，重启扩展宿主或刷新页面后恢复界面与模型上下文；多个会话标签各自独立运行。
-3. **会话标签与左侧历史**：会话以普通编辑器标签打开（标题跟随会话标题，刷新后由 Serializer 恢复），左侧 Native Agent 面板提供会话历史列表与模型设置；支持新建、打开、重命名、删除与状态同步。
+3. **会话标签与左侧历史**：会话以普通编辑器标签打开（标题跟随会话标题，刷新后由 Serializer 恢复），左侧 Native Agent 面板提供会话历史列表，模型与能力管理收敛到标题栏齿轮打开的设置抽屉；支持新建、打开、重命名、删除与状态同步。
 
 ## 非目标与后续演进
 
