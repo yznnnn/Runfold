@@ -4,6 +4,7 @@ import {
   type ChatContextItem,
   type ImageAttachment,
 } from "@native-agent/agent-core";
+import { listProviderPresets } from "@native-agent/llm";
 import type { ProviderBalance, WebviewToExtensionMessage } from "@native-agent/protocol";
 import { toPublicConfig, type ConfigStore } from "../../config-store";
 import type { SkillManager } from "../../skills/manager";
@@ -50,6 +51,7 @@ export class SessionMessageRouter {
         viewHost.postToRuntime(runtime, {
           type: "init",
           config: toPublicConfig(config, apiKey, searchApiKey),
+          providers: listProviderPresets(),
           busy: runtime.busy,
           systemPrompt: this.options.buildSystemPrompt(config, apiKey, searchApiKey),
           skills: skillManager.getPromptSkills(),

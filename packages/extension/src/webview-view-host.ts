@@ -1,6 +1,7 @@
 import * as crypto from "node:crypto";
 import * as vscode from "vscode";
 import type { AgentConfig } from "@native-agent/agent-core";
+import { listProviderPresets } from "@native-agent/llm";
 import type {
   ExtensionToWebviewMessage,
   SaveConfigInput,
@@ -141,6 +142,7 @@ export class WebviewViewHost {
       this.post(kind, {
         type: "init",
         config: toPublicConfig(config, apiKey, searchApiKey),
+        providers: listProviderPresets(),
         busy: false,
         systemPrompt: actions.buildSystemPrompt(config, apiKey, searchApiKey),
         skills: skillManager.getPromptSkills(),

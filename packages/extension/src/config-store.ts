@@ -1,6 +1,7 @@
 import * as path from "node:path";
 import type * as vscode from "vscode";
 import { DEFAULT_CONTEXT_WINDOW, type AgentConfig } from "@native-agent/agent-core";
+import { resolveProviderPreset } from "@native-agent/llm";
 import type { PublicConfig, SaveConfigInput } from "@native-agent/protocol";
 import { atomicWriteJson, readJsonWithRetry } from "./storage";
 
@@ -11,7 +12,6 @@ const CONFIG_SCHEMA_VERSION = 1;
 const CREDENTIALS_SCHEMA_VERSION = 1;
 const MIN_CONTEXT_WINDOW = 1024;
 const MAX_CONTEXT_WINDOW = 2_000_000;
-const ANTHROPIC_DEFAULT_BASE_URL = "https://api.anthropic.com";
 
 export const DEFAULT_CONFIG: AgentConfig = {
   provider: "mock",
@@ -21,14 +21,6 @@ export const DEFAULT_CONFIG: AgentConfig = {
   supportsVision: true,
   contextWindow: DEFAULT_CONTEXT_WINDOW,
 };
-
-function normalizeProvider(raw: unknown): AgentConfig["provider"] {
-  return raw === "openai" || raw === "anthropic" ? raw : "mock";
-}
-
-function defaultBaseUrl(provider: AgentConfig["provider"]): string {
-  return provider === "anthropic" ? ANTHROPIC_DEFAULT_BASE_URL : DEFAULT_CONFIG.baseUrl;
-}
 
 /** 下发给 Webview 的配置视图：只暴露是否已保存凭据，不包含明文 Key */
 export function toPublicConfig(
@@ -62,20 +54,23 @@ interface StoredCredentials {
 function normalizeConfig(raw: unknown): AgentConfig {
   const stored =
     raw && typeof raw === "object" ? (raw as Partial<AgentConfig>) : ({} as Partial<AgentConfig>);
-  const provider = normalizeProvider(stored.provider);
+  const preset = resolveProviderPreset(typeof stored.provider === "string" ? stored.provider : undefined);
   return {
-    provider,
+    provider: preset.id,
     baseUrl:
       typeof stored.baseUrl === "string" && stored.baseUrl.trim()
         ? stored.baseUrl.trim()
-        : defaultBaseUrl(provider),
+        : preset.defaultBaseUrl || DEFAULT_CONFIG.baseUrl,
     model:
       typeof stored.model === "string" && stored.model.trim()
         ? stored.model.trim()
-        : DEFAULT_CONFIG.model,
+        : preset.defaultModel || DEFAULT_CONFIG.model,
     searchProvider: stored.searchProvider === "off" ? "off" : "deepseek",
-    supportsVision: stored.supportsVision !== false,
-    contextWindow: normalizeContextWindow(stored.contextWindow),
+    supportsVision:
+      typeof stored.supportsVision === "boolean"
+        ? stored.supportsVision
+        : preset.defaultSupportsVision,
+    contextWindow: normalizeContextWindow(stored.contextWindow ?? preset.defaultContextWindow),
   };
 }
 
@@ -145,14 +140,17 @@ export class ConfigStore {
   }
 
   async save(input: SaveConfigInput): Promise<LoadedConfig> {
-    const provider = normalizeProvider(input.provider);
+    const preset = resolveProviderPreset(input.provider);
     const config: AgentConfig = {
-      provider,
-      baseUrl: String(input.baseUrl ?? "").trim() || defaultBaseUrl(provider),
-      model: String(input.model ?? "").trim() || DEFAULT_CONFIG.model,
+      provider: preset.id,
+      baseUrl: String(input.baseUrl ?? "").trim() || preset.defaultBaseUrl || DEFAULT_CONFIG.baseUrl,
+      model: String(input.model ?? "").trim() || preset.defaultModel || DEFAULT_CONFIG.model,
       searchProvider: input.searchProvider === "off" ? "off" : "deepseek",
-      supportsVision: input.supportsVision !== false,
-      contextWindow: normalizeContextWindow(input.contextWindow),
+      supportsVision:
+        typeof input.supportsVision === "boolean"
+          ? input.supportsVision
+          : preset.defaultSupportsVision,
+      contextWindow: normalizeContextWindow(input.contextWindow ?? preset.defaultContextWindow),
     };
     await atomicWriteJson(this.settingsPath, {
       schemaVersion: CONFIG_SCHEMA_VERSION,

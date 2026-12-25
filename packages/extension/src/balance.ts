@@ -1,4 +1,5 @@
 import type { ProviderBalance } from "@native-agent/protocol";
+import { resolveProviderPreset, type BalanceProviderId } from "@native-agent/llm";
 
 const BALANCE_TIMEOUT_MS = 6000;
 
@@ -66,34 +67,51 @@ const OPENROUTER_PROBE: BalanceProbe = {
   },
 };
 
-const PROVIDER_PROBES: Record<string, BalanceProbe> = {
-  "api.deepseek.com": DEEPSEEK_PROBE,
-  "api.moonshot.cn": MOONSHOT_PROBE,
-  "api.moonshot.ai": MOONSHOT_PROBE,
-  "openrouter.ai": OPENROUTER_PROBE,
+const BALANCE_PROBES: Record<BalanceProviderId, BalanceProbe> = {
+  deepseek: DEEPSEEK_PROBE,
+  moonshot: MOONSHOT_PROBE,
+  openrouter: OPENROUTER_PROBE,
 };
 
+/** 通用 OpenAI 兼容预设下的域名兜底，兼容用户手填的其他厂商地址 */
+const HOST_BALANCE_FALLBACK: Record<string, BalanceProviderId> = {
+  "api.deepseek.com": "deepseek",
+  "api.moonshot.cn": "moonshot",
+  "api.moonshot.ai": "moonshot",
+  "openrouter.ai": "openrouter",
+};
+
+function resolveBalanceProvider(provider: string, baseUrl: string): BalanceProviderId | undefined {
+  const preset = resolveProviderPreset(provider);
+  if (preset.balance) {
+    return preset.balance;
+  }
+  if (preset.id !== "openai") {
+    return undefined;
+  }
+  try {
+    return HOST_BALANCE_FALLBACK[new URL(baseUrl).hostname.toLowerCase()];
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * 尽力查询模型服务商账户余额。仅对已知提供余额查询接口的服务商生效，
+ * 尽力查询模型服务商账户余额。优先按预设声明的余额探测实现分发，
  * 不支持或查询失败时返回 null，调用方据此隐藏余额展示。
  */
 export async function fetchProviderBalance(
   config: { provider: string; baseUrl: string },
   apiKey: string | undefined,
 ): Promise<ProviderBalance | null> {
-  if (config.provider !== "openai" || !apiKey) {
+  if (!apiKey) {
     return null;
   }
-  let host: string;
-  try {
-    host = new URL(config.baseUrl).hostname.toLowerCase();
-  } catch {
+  const balanceId = resolveBalanceProvider(config.provider, config.baseUrl);
+  if (!balanceId) {
     return null;
   }
-  const probe = PROVIDER_PROBES[host];
-  if (!probe) {
-    return null;
-  }
+  const probe = BALANCE_PROBES[balanceId];
   const response = await fetch(probe.resolveUrl(config.baseUrl), {
     headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" },
     signal: AbortSignal.timeout(BALANCE_TIMEOUT_MS),

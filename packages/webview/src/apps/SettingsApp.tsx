@@ -1,12 +1,17 @@
 import { useEffect, useState } from "react";
 import { DEFAULT_CONTEXT_WINDOW, type AgentProvider, type SearchProviderId } from "@native-agent/agent-core";
-import type { ExtensionToWebviewMessage, PublicConfig } from "@native-agent/protocol";
+import type {
+  ExtensionToWebviewMessage,
+  ProviderPresetInfo,
+  PublicConfig,
+} from "@native-agent/protocol";
 import { NoticeBanner, type NoticeState } from "../components/NoticeBanner";
 import { SettingsPanel, type DraftConfig } from "../components/SettingsPanel";
 import { vscode } from "../vscodeApi";
 
 export function SettingsApp() {
   const [config, setConfig] = useState<PublicConfig | null>(null);
+  const [providers, setProviders] = useState<readonly ProviderPresetInfo[]>([]);
   const [notice, setNotice] = useState<NoticeState | null>(null);
   const [draft, setDraft] = useState<DraftConfig>({
     provider: "mock",
@@ -25,6 +30,7 @@ export function SettingsApp() {
       switch (message.type) {
         case "init": {
           setConfig(message.config);
+          setProviders(message.providers);
           break;
         }
         case "config_saved": {
@@ -91,11 +97,30 @@ export function SettingsApp() {
   const updateDraft = (patch: Partial<DraftConfig>) => {
     setDraft((current) => {
       const next = { ...current, ...patch };
+      const findPreset = (id: string) => providers.find((item) => item.id === id);
       if (patch.provider && patch.provider !== current.provider) {
-        if (patch.provider === "anthropic" && current.baseUrl === "https://api.openai.com/v1") {
-          next.baseUrl = "https://api.anthropic.com";
-        } else if (patch.provider === "openai" && current.baseUrl === "https://api.anthropic.com") {
-          next.baseUrl = "https://api.openai.com/v1";
+        const preset = findPreset(patch.provider);
+        if (preset) {
+          if (preset.defaultBaseUrl) {
+            next.baseUrl = preset.defaultBaseUrl;
+          }
+          if (preset.defaultModel) {
+            next.model = preset.defaultModel;
+          }
+          next.supportsVision = preset.defaultSupportsVision;
+          next.contextWindow = String(preset.defaultContextWindow);
+        }
+      } else if (patch.model !== undefined && patch.model !== current.model) {
+        const modelMeta = findPreset(next.provider)?.models.find(
+          (item) => item.id === patch.model,
+        );
+        if (modelMeta) {
+          if (typeof modelMeta.supportsVision === "boolean") {
+            next.supportsVision = modelMeta.supportsVision;
+          }
+          if (modelMeta.contextWindow) {
+            next.contextWindow = String(modelMeta.contextWindow);
+          }
         }
       }
       return next;
@@ -108,6 +133,7 @@ export function SettingsApp() {
       <SettingsPanel
         draft={draft}
         config={config}
+        providers={providers}
         onChange={updateDraft}
         onSave={saveSettings}
       />

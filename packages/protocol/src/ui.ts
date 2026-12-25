@@ -17,6 +17,27 @@ export interface PublicConfig extends AgentConfig {
   hasSearchApiKey: boolean;
 }
 
+export interface ModelOptionInfo {
+  id: string;
+  contextWindow?: number;
+  maxOutputTokens?: number;
+  supportsVision?: boolean;
+  supportsTools?: boolean;
+  reasoning?: boolean;
+}
+
+/** 下发给设置界面的厂商预设视图（纯数据，不包含协议兼容细节） */
+export interface ProviderPresetInfo {
+  id: string;
+  label: string;
+  protocol: string;
+  defaultBaseUrl: string;
+  defaultModel: string;
+  defaultSupportsVision: boolean;
+  defaultContextWindow: number;
+  models: readonly ModelOptionInfo[];
+}
+
 export interface SaveConfigInput {
   provider: AgentProvider;
   baseUrl: string;
@@ -138,7 +159,14 @@ export type WebviewToExtensionMessage =
 
 /** 扩展宿主 → 界面消息 */
 export type ExtensionToWebviewMessage =
-  | { type: "init"; config: PublicConfig; busy: boolean; systemPrompt: string; skills?: AvailableSkillInfo[] }
+  | {
+      type: "init";
+      config: PublicConfig;
+      providers: readonly ProviderPresetInfo[];
+      busy: boolean;
+      systemPrompt: string;
+      skills?: AvailableSkillInfo[];
+    }
   | { type: "available_skills"; skills: AvailableSkillInfo[] }
   | { type: "agent_event"; event: AgentEvent }
   | { type: "approval_request"; request: ApprovalRequest }
