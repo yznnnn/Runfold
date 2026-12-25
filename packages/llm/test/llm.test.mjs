@@ -1,7 +1,7 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { OpenAICompatibleModelClient } from "../src/providers/openai.ts";
-import { MockModelClient } from "../src/providers/mock.ts";
+import { OpenAICompatibleModelClient } from "../src/adapters/openai.ts";
+import { MockModelClient } from "../src/adapters/mock.ts";
 
 const originalFetch = globalThis.fetch;
 
@@ -247,6 +247,41 @@ test("非流式响应降级：网关忽略 stream 时改发非流式请求并兜
     { id: "call_1", name: "noop", arguments: {} },
   ]);
   assert.deepEqual(response.usage, { promptTokens: 3, completionTokens: 2 });
+});
+
+test("兼容参数：自定义推理字段、缓存字段路径与关闭 stream_options", async () => {
+  let captured;
+  globalThis.fetch = async (_url, init) => {
+    captured = { body: JSON.parse(init.body) };
+    return sseResponse([
+      { choices: [{ delta: { reasoning: "先想" } }] },
+      { choices: [{ delta: { content: "答" } }] },
+      {
+        choices: [],
+        usage: { prompt_tokens: 5, completion_tokens: 2, usage_cache: { cached: 3 } },
+      },
+      "[DONE]",
+    ]);
+  };
+  const client = new OpenAICompatibleModelClient({
+    baseUrl: "https://example.test/v1",
+    model: "test-model",
+    apiKey: "sk-test",
+    compat: {
+      reasoningFields: ["reasoning"],
+      cacheHitFields: ["usage_cache.cached"],
+      streamUsage: false,
+    },
+  });
+  const reasoningDeltas = [];
+  const response = await client.complete([{ role: "user", content: "hi" }], [], {
+    onReasoningDelta: (delta) => reasoningDeltas.push(delta),
+  });
+
+  assert.equal(captured.body.stream_options, undefined);
+  assert.equal(reasoningDeltas.join(""), "先想");
+  assert.equal(response.reasoning, "先想");
+  assert.equal(response.usage.cachedTokens, 3);
 });
 
 test("HTTP 错误转换为带状态码的异常", async () => {
