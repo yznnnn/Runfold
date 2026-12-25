@@ -20,16 +20,17 @@ import type {
   ToolCall,
   ToolSpec,
 } from "@native-agent/agent-core";
+import { logModelRequest } from "../shared/debug.ts";
+import {
+  abortError,
+  formatHttpError,
+  formatRequestError,
+  stripStatusPrefix,
+} from "../shared/errors.ts";
 
 const DEFAULT_MAX_TOKENS = 8192;
 const DEFAULT_BASE_URL = "https://api.anthropic.com";
 const SUPPORTED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
-
-function abortError(): Error {
-  const error = new Error("Aborted");
-  error.name = "AbortError";
-  return error;
-}
 
 function normalizeBaseUrl(baseUrl: string): string {
   const trimmed = baseUrl.trim().replace(/\/+$/, "");
@@ -121,9 +122,7 @@ function errorDetail(error: APIError): string {
   if (error.apiMessage) {
     return error.apiMessage;
   }
-  const message = error.message;
-  const prefix = `${error.status} `;
-  return message.startsWith(prefix) ? message.slice(prefix.length) : message;
+  return stripStatusPrefix(error.message, error.status);
 }
 
 function normalizeError(error: unknown, signal?: AbortSignal): Error {
@@ -132,10 +131,9 @@ function normalizeError(error: unknown, signal?: AbortSignal): Error {
   }
   if (error instanceof APIError) {
     if (typeof error.status === "number") {
-      const detail = errorDetail(error).slice(0, 500) || "未知错误";
-      return new Error(`模型请求失败（HTTP ${error.status}）：${detail}`);
+      return formatHttpError(error.status, errorDetail(error));
     }
-    return new Error(`模型请求失败：${error.message}`);
+    return formatRequestError(error.message);
   }
   return error instanceof Error ? error : new Error(String(error));
 }
@@ -178,7 +176,7 @@ export class AnthropicModelClient implements ModelClient {
     tools: ToolSpec[],
     requestOptions: ModelRequestOptions,
   ): Promise<ModelResponse> {
-    this.logDebug(messages, tools);
+    logModelRequest(this.options.debug, this.options.model, messages, tools);
     try {
       return await this.runCompletion(messages, tools, requestOptions);
     } catch (error) {
@@ -347,18 +345,5 @@ export class AnthropicModelClient implements ModelClient {
     if (message.content) {
       mergeMessage(out, "assistant", [{ type: "text", text: message.content }]);
     }
-  }
-
-  private logDebug(messages: ChatMessage[], tools: ToolSpec[]): void {
-    if (!this.options.debug) {
-      return;
-    }
-    const system = messages.find((message) => message.role === "system");
-    const systemText = typeof system?.content === "string" ? system.content : "";
-    this.options.debug(
-      `[model request] model=${this.options.model} messages=${messages.length} tools=${tools.length} roles=${messages
-        .map((message) => message.role)
-        .join(",")} systemChars=${systemText.length}\n----- system prompt -----\n${systemText}\n----- end system prompt -----`,
-    );
   }
 }

@@ -1,4 +1,5 @@
-export type AgentProvider = "mock" | "openai" | "anthropic";
+/** 模型来源预设 id，由 @native-agent/llm 的厂商预设表解析；内核不维护厂商枚举 */
+export type AgentProvider = string;
 
 export type SearchProviderId = "off" | "deepseek";
 

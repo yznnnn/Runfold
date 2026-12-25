@@ -12,14 +12,53 @@ import type {
   ToolCall,
   ToolSpec,
 } from "@native-agent/agent-core";
+import type { OpenAICompatOptions } from "../catalog/types.ts";
+import { logModelRequest } from "../shared/debug.ts";
+import {
+  abortError,
+  formatHttpError,
+  formatRequestError,
+  stripStatusPrefix,
+} from "../shared/errors.ts";
 
-function abortError(): Error {
-  const error = new Error("Aborted");
-  error.name = "AbortError";
-  return error;
+const DEFAULT_REASONING_FIELDS = ["reasoning_content", "reasoning"] as const;
+const DEFAULT_CACHE_HIT_FIELDS = [
+  "prompt_cache_hit_tokens",
+  "prompt_tokens_details.cached_tokens",
+] as const;
+
+function readPath(record: Record<string, unknown>, path: string): unknown {
+  let current: unknown = record;
+  for (const key of path.split(".")) {
+    if (!current || typeof current !== "object") {
+      return undefined;
+    }
+    current = (current as Record<string, unknown>)[key];
+  }
+  return current;
 }
 
-function parseUsage(raw: unknown): TokenUsage | undefined {
+function readNumberByPath(record: Record<string, unknown>, paths: readonly string[]): number | undefined {
+  for (const path of paths) {
+    const value = readPath(record, path);
+    if (typeof value === "number" && Number.isFinite(value)) {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+function readStringField(record: Record<string, unknown>, fields: readonly string[]): string | undefined {
+  for (const field of fields) {
+    const value = record[field];
+    if (typeof value === "string" && value.length > 0) {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+function parseUsage(raw: unknown, cacheHitFields: readonly string[]): TokenUsage | undefined {
   if (!raw || typeof raw !== "object") {
     return undefined;
   }
@@ -32,17 +71,8 @@ function parseUsage(raw: unknown): TokenUsage | undefined {
   if (promptTokens === undefined && completionTokens === undefined && totalTokens === undefined) {
     return undefined;
   }
-  const completionDetails =
-    record.completion_tokens_details && typeof record.completion_tokens_details === "object"
-      ? (record.completion_tokens_details as Record<string, unknown>)
-      : {};
-  const promptDetails =
-    record.prompt_tokens_details && typeof record.prompt_tokens_details === "object"
-      ? (record.prompt_tokens_details as Record<string, unknown>)
-      : {};
-  const reasoningTokens = num(completionDetails.reasoning_tokens);
-  const cachedTokens =
-    num(record.prompt_cache_hit_tokens) ?? num(promptDetails.cached_tokens);
+  const reasoningTokens = readNumberByPath(record, ["completion_tokens_details.reasoning_tokens"]);
+  const cachedTokens = readNumberByPath(record, cacheHitFields);
   return {
     promptTokens: promptTokens ?? 0,
     completionTokens: completionTokens ?? 0,
@@ -144,9 +174,7 @@ function errorDetail(error: APIError): string {
       // 序列化失败时退回 SDK 拼装的 message
     }
   }
-  const message = error.message;
-  const prefix = `${error.status} `;
-  return message.startsWith(prefix) ? message.slice(prefix.length) : message;
+  return stripStatusPrefix(error.message, error.status);
 }
 
 function normalizeError(error: unknown, signal?: AbortSignal): Error {
@@ -155,10 +183,9 @@ function normalizeError(error: unknown, signal?: AbortSignal): Error {
   }
   if (error instanceof APIError) {
     if (typeof error.status === "number") {
-      const detail = errorDetail(error).slice(0, 500) || "未知错误";
-      return new Error(`模型请求失败（HTTP ${error.status}）：${detail}`);
+      return formatHttpError(error.status, errorDetail(error));
     }
-    return new Error(`模型请求失败：${error.message}`);
+    return formatRequestError(error.message);
   }
   return error instanceof Error ? error : new Error(String(error));
 }
@@ -167,12 +194,14 @@ interface StreamingDelta {
   content?: unknown;
   reasoning_content?: unknown;
   tool_calls?: unknown;
+  [key: string]: unknown;
 }
 
 export interface OpenAICompatibleOptions {
   baseUrl: string;
   apiKey?: string;
   model: string;
+  compat?: OpenAICompatOptions;
   /** 调试日志回调：由宿主在开启调试开关时注入，用于输出实际发送的提示词 */
   debug?: (line: string) => void;
 }
@@ -195,12 +224,20 @@ export class OpenAICompatibleModelClient implements ModelClient {
     });
   }
 
+  private get reasoningFields(): readonly string[] {
+    return this.options.compat?.reasoningFields ?? DEFAULT_REASONING_FIELDS;
+  }
+
+  private get cacheHitFields(): readonly string[] {
+    return this.options.compat?.cacheHitFields ?? DEFAULT_CACHE_HIT_FIELDS;
+  }
+
   async complete(
     messages: ChatMessage[],
     tools: ToolSpec[],
     requestOptions: ModelRequestOptions,
   ): Promise<ModelResponse> {
-    this.logDebug(messages, tools);
+    logModelRequest(this.options.debug, this.options.model, messages, tools);
     try {
       return await this.streamCompletion(messages, tools, requestOptions);
     } catch (error) {
@@ -218,7 +255,7 @@ export class OpenAICompatibleModelClient implements ModelClient {
       messages: toOpenAIMessages(messages),
       stream,
     };
-    if (stream) {
+    if (stream && this.options.compat?.streamUsage !== false) {
       body.stream_options = { include_usage: true };
     }
     if (tools.length > 0) {
@@ -235,19 +272,6 @@ export class OpenAICompatibleModelClient implements ModelClient {
     return body as unknown as
       | ChatCompletionCreateParamsStreaming
       | ChatCompletionCreateParamsNonStreaming;
-  }
-
-  private logDebug(messages: ChatMessage[], tools: ToolSpec[]): void {
-    if (!this.options.debug) {
-      return;
-    }
-    const system = messages.find((message) => message.role === "system");
-    const systemText = typeof system?.content === "string" ? system.content : "";
-    this.options.debug(
-      `[model request] model=${this.options.model} messages=${messages.length} tools=${tools.length} roles=${messages
-        .map((message) => message.role)
-        .join(",")} systemChars=${systemText.length}\n----- system prompt -----\n${systemText}\n----- end system prompt -----`,
-    );
   }
 
   private async streamCompletion(
@@ -269,7 +293,7 @@ export class OpenAICompatibleModelClient implements ModelClient {
     for await (const chunk of stream) {
       receivedChunk = true;
       const payload = chunk as unknown as { usage?: unknown; choices?: unknown };
-      const parsedUsage = parseUsage(payload.usage);
+      const parsedUsage = parseUsage(payload.usage, this.cacheHitFields);
       if (parsedUsage) {
         usage = parsedUsage;
       }
@@ -282,9 +306,10 @@ export class OpenAICompatibleModelClient implements ModelClient {
         continue;
       }
 
-      if (typeof delta.reasoning_content === "string" && delta.reasoning_content.length > 0) {
-        reasoning += delta.reasoning_content;
-        requestOptions.onReasoningDelta?.(delta.reasoning_content);
+      const reasoningDelta = readStringField(delta, this.reasoningFields);
+      if (reasoningDelta) {
+        reasoning += reasoningDelta;
+        requestOptions.onReasoningDelta?.(reasoningDelta);
       }
 
       if (typeof delta.content === "string" && delta.content.length > 0) {
@@ -356,7 +381,6 @@ export class OpenAICompatibleModelClient implements ModelClient {
       choices?: Array<{
         message?: {
           content?: string | null;
-          reasoning_content?: string | null;
           tool_calls?: Array<{
             id?: string;
             function?: { name?: string; arguments?: string };
@@ -365,10 +389,11 @@ export class OpenAICompatibleModelClient implements ModelClient {
       }>;
     };
     const message = payload.choices?.[0]?.message;
-    const usage = parseUsage(payload.usage);
+    const usage = parseUsage(payload.usage, this.cacheHitFields);
     const text = typeof message?.content === "string" ? message.content : "";
-    const reasoning =
-      typeof message?.reasoning_content === "string" ? message.reasoning_content : "";
+    const reasoning = message
+      ? (readStringField(message as Record<string, unknown>, this.reasoningFields) ?? "")
+      : "";
     if (reasoning) {
       requestOptions.onReasoningDelta?.(reasoning);
     }
