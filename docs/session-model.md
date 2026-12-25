@@ -101,12 +101,12 @@ assistant_start(step)           # 开启一个 step（同一 turn 内可多次�
 
 | 概念 | 实现位置 | 说明 |
 |---|---|---|
-| 一条 turn = 一条助手消息 | `UiAssistantMessage`（[App.tsx](../packages/webview/src/App.tsx)） | 不再按 step 拆成多条消息 |
+| 一条 turn = 一条助手消息 | `UiAssistantMessage`（[state/types.ts](../packages/webview/src/state/types.ts)） | 不再按 step 拆成多条消息 |
 | 多个 step | `UiAssistantMessage.steps: UiAssistantStep[]` | `assistant_start` 在当前 turn 内追加 step |
 | step 内容块 | `UiAssistantStep { reasoning, content, toolCalls }` | 流式事件与工具事件都作用于当前 turn 的最后一个 step |
 | 系统提示词 | `init` 消息携带 `systemPrompt` | 会话顶部展示可折叠「系统提示词」收缩条，默认收起，等内容宽展示 |
 | 耗时与用量统计 | `UiAssistantStep.startedAt/endedAt/usage/generationMs`、`UiToolCall.startedAt/endedAt` | 步骤条在步骤号后首先显示耗时，工具条显示耗时与失败摘要（exitCode/错误信息）；对话尾部元信息左侧三行展示用量摘要「总 / 输入 / 输出」，鼠标悬停「输入」显示 tooltip「缓存命中 · 未命中」，悬停「输出」显示 tooltip「思考 · 正文 · 工具调用参数」，右侧三行展示时间戳、耗时与模型名；正文与工具调用参数由剩余输出 token 按字符权重估算拆分（存在工具调用时带 `≈` 标记）；本会话累计（回合数、平均生成速度 = 输出 tokens / 模型生成耗时、总/输入/输出摘要及相同的悬停明细）单行居中显示在输入框外下方（不换行，超宽横向滚动） |
-| 渲染 | `MessageView` (`AssistantMessageView` / `AssistantStepView`) | 除最后一个 Step 外的中间步骤包在可折叠「执行过程」容器中（箭头 + 「执行过程 · S 个步骤 · 工具调用 N 次」，S 为中间步骤数，工具数为 0 时不显示工具统计，默认展开）；最后一个 Step 作为本轮最终输出渲染在执行过程之外，不参与其折叠；中间步骤各带可折叠收缩条「步骤 N · 工具调用 M 次」，各级收缩条左对齐；step 内按「思考 → 正文 → 工具执行」顺序渲染，思考与每个工具调用使用统一折叠块样式；仅最后一个 step 在流式期间显示光标与「思考中...」占位；单 Step 的 Turn 不显示执行过程容器；工具卡片可展示工具返回的图片；用户消息的图片与文本分离，图片位于文本气泡上方并带序号角标（纯图片消息不渲染空气泡）；用户图片与工具图片的悬停提示显示尺寸与估算 token，输入区附件缩略图底部显示 `≈token` 徽标；点击输入区附件缩略图、用户图片或工具图片均可弹出居中大图预览弹窗（点击遮罩、关闭按钮或按 Esc 关闭，导出 HTML 时移除按钮交互并保留图片与编号）；会话图片悬停时轻微上浮、显示主题色描边并出现「查看大图」提示遮罩，遵循 `prefers-reduced-motion` |
+| 渲染 | [MessageView](../packages/webview/src/components/MessageView.tsx)（[AssistantMessageView](../packages/webview/src/components/AssistantMessageView.tsx) / [AssistantStepView](../packages/webview/src/components/AssistantStepView.tsx)） | 除最后一个 Step 外的中间步骤包在可折叠「执行过程」容器中（箭头 + 「执行过程 · S 个步骤 · 工具调用 N 次」，S 为中间步骤数，工具数为 0 时不显示工具统计，默认展开）；最后一个 Step 作为本轮最终输出渲染在执行过程之外，不参与其折叠；中间步骤各带可折叠收缩条「步骤 N · 工具调用 M 次」，各级收缩条左对齐；step 内按「思考 → 正文 → 工具执行」顺序渲染，思考与每个工具调用使用统一折叠块样式；仅最后一个 step 在流式期间显示光标与「思考中...」占位；单 Step 的 Turn 不显示执行过程容器；工具卡片可展示工具返回的图片；用户消息的图片与文本分离，图片位于文本气泡上方并带序号角标（纯图片消息不渲染空气泡）；用户图片与工具图片的悬停提示显示尺寸与估算 token，输入区附件缩略图底部显示 `≈token` 徽标；点击输入区附件缩略图、用户图片或工具图片均可弹出居中大图预览弹窗（点击遮罩、关闭按钮或按 Esc 关闭，导出 HTML 时移除按钮交互并保留图片与编号）；会话图片悬停时轻微上浮、显示主题色描边并出现「查看大图」提示遮罩，遵循 `prefers-reduced-motion` |
 | 终点收尾 | `done` / `aborted` / `error` 分支 | 关闭 `streaming`、写入本轮 `meta`、清空 `activeAssistantId` 与待审批 |
 
 持久化：Webview 不再读取 `vscode.setState` 中的消息缓存，而是由扩展宿主通过 `session_loaded` 下发会话日志事件重建界面，详见 [persistence.md](./persistence.md)。
