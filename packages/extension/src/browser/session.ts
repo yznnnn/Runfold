@@ -1,4 +1,4 @@
-import type { BrowserContext, Locator, Page } from "playwright-core";
+import type { BrowserContext, Page } from "playwright-core";
 import { InputDispatcher } from "./input";
 import type {
   BrowserActionKind,
@@ -7,8 +7,19 @@ import type {
   BrowserStatus,
 } from "./protocol";
 import { PageScreencast } from "./screencast";
-import { validateBrowserUrl } from "./security";
-import { takePageSnapshot, type TakenSnapshot } from "./snapshot";
+import {
+  ACTION_TIMEOUT_MS,
+  BrowserPageActions,
+  DEFAULT_VIEWPORT,
+  NAVIGATION_TIMEOUT_MS,
+  type ActionPoint,
+  type BrowserFindOptions,
+  type BrowserScreenshot,
+  type BrowserWaitOptions,
+} from "./session-actions";
+import { RefRegistry } from "./session-refs";
+import { BrowserTabs, type BrowserTabInfo } from "./session-tabs";
+import type { TakenSnapshot } from "./snapshot";
 import {
   dialogHint,
   PageTelemetry,
@@ -28,20 +39,20 @@ export type {
   NetworkQueryResult,
   PendingDialogInfo,
 } from "./telemetry";
+export type { BrowserTabInfo } from "./session-tabs";
+export type {
+  ActionPoint,
+  BrowserFindOptions,
+  BrowserScreenshot,
+  BrowserWaitOptions,
+} from "./session-actions";
 
-const DEFAULT_VIEWPORT = { width: 1280, height: 720 };
 const MIN_VIEWPORT_WIDTH = 360;
 const MAX_VIEWPORT_WIDTH = 1400;
 const MIN_VIEWPORT_HEIGHT = 240;
 const MAX_VIEWPORT_HEIGHT = 1000;
-const ACTION_TIMEOUT_MS = 5000;
-const NAVIGATION_TIMEOUT_MS = 30000;
 const SETTLE_MS = 150;
 const FRAME_QUALITY = 55;
-const SCREENSHOT_QUALITY = 80;
-const MIN_FIND_RESULTS = 1;
-const MAX_FIND_RESULTS = 50;
-const DEFAULT_FIND_RESULTS = 20;
 
 export interface BrowserSessionInit {
   id: string;
@@ -49,35 +60,6 @@ export interface BrowserSessionInit {
   page: Page;
   emit: (event: BrowserPanelEvent) => void;
   log?: (line: string) => void;
-}
-
-export interface ActionPoint {
-  x: number;
-  y: number;
-}
-
-export interface BrowserWaitOptions {
-  text?: string;
-  ref?: string;
-  timeoutMs?: number;
-}
-
-export interface BrowserScreenshot {
-  dataUrl: string;
-  width: number;
-  height: number;
-}
-
-export interface BrowserFindOptions {
-  regex?: boolean;
-  maxResults?: number;
-}
-
-export interface BrowserTabInfo {
-  index: number;
-  title: string;
-  url: string;
-  active: boolean;
 }
 
 function errorMessage(error: unknown): string {
@@ -88,17 +70,11 @@ function truncate(value: string, max: number): string {
   return value.length > max ? `${value.slice(0, max)}…` : value;
 }
 
-function clampInt(value: number | undefined, min: number, max: number, fallback: number): number {
-  if (value === undefined || !Number.isFinite(value)) {
-    return fallback;
-  }
-  return Math.min(max, Math.max(min, Math.floor(value)));
-}
-
 /**
  * 一个浏览器页面（标签页）的会话单元：
- * 负责多标签页、导航、快照/ref 注册、交互操作、连续画面与生命周期；
- * 页面观测/对话框委托 PageTelemetry，人工输入注入委托 InputDispatcher。
+ * 负责会话生命周期、视口与连续画面、动作追踪与页面状态广播；
+ * 标签页管理委托 BrowserTabs，页面动作与查询委托 BrowserPageActions，
+ * ref 注册表为 RefRegistry，页面观测/对话框委托 PageTelemetry，人工输入注入委托 InputDispatcher。
  * 不依赖 Agent 会话。
  */
 export class BrowserSession {
@@ -106,15 +82,13 @@ export class BrowserSession {
   private readonly context: BrowserContext;
   private readonly emitEvent: (event: BrowserPanelEvent) => void;
   private readonly log?: (line: string) => void;
-  private readonly pages: Page[] = [];
   private readonly telemetry: PageTelemetry;
   private readonly input: InputDispatcher;
-  private readonly refs = new Map<string, string>();
-  private readonly closingPages = new Set<Page>();
+  private readonly refs: RefRegistry;
+  private readonly tabs: BrowserTabs;
+  private readonly actions: BrowserPageActions;
   private readonly screencast: PageScreencast;
-  private page: Page;
   private viewport: { width: number; height: number };
-  private creatingPage = false;
   private frameSeq = 0;
   private closed = false;
 
@@ -125,8 +99,11 @@ export class BrowserSession {
     if (init.log) {
       this.log = init.log;
     }
-    this.page = init.page;
-    this.pages.push(init.page);
+    const initialViewport = init.page.viewportSize();
+    this.viewport = initialViewport
+      ? { width: initialViewport.width, height: initialViewport.height }
+      : { ...DEFAULT_VIEWPORT };
+    this.refs = new RefRegistry();
     this.telemetry = new PageTelemetry({
       id: this.id,
       getActivePage: () => this.page,
@@ -138,10 +115,29 @@ export class BrowserSession {
       isClosed: () => this.closed,
       ...(init.log ? { log: init.log } : {}),
     });
-    const initialViewport = init.page.viewportSize();
-    this.viewport = initialViewport
-      ? { width: initialViewport.width, height: initialViewport.height }
-      : { ...DEFAULT_VIEWPORT };
+    this.tabs = new BrowserTabs(
+      {
+        isClosed: () => this.closed,
+        createPage: () => this.context.newPage(),
+        setupPage: (page) => this.setupPage(page),
+        onActivatePage: (page, changed, announce) =>
+          this.handleActivatePage(page, changed, announce),
+        removePendingDialog: (page) => this.telemetry.removePendingDialog(page),
+        removePageState: (page) => this.telemetry.removePage(page),
+        emitAction: (kind, label, status, point) => this.emitAction(kind, label, status, point),
+        getInfo: () => this.getInfo(),
+        log: (message) => this.log?.(`[browser:${this.id}] ${message}`),
+      },
+      init.page,
+    );
+    this.actions = new BrowserPageActions({
+      telemetry: this.telemetry,
+      refs: this.refs,
+      activePage: () => this.page,
+      isClosed: () => this.closed,
+      assertNoPendingDialog: () => this.assertNoPendingDialog(),
+      trackAction: (kind, label, point, work) => this.trackAction(kind, label, point, work),
+    });
     this.screencast = new PageScreencast(init.context, init.page, {
       emitFrame: (frame) => {
         this.emitEvent({
@@ -160,7 +156,7 @@ export class BrowserSession {
     });
     this.setupPage(init.page);
     this.context.on("page", (page) => {
-      this.handleContextPage(page);
+      this.tabs.handleContextPage(page);
     });
   }
 
@@ -219,200 +215,54 @@ export class BrowserSession {
   }
 
   /** 打开新的 http/https 页面并返回页面快照 */
-  async navigate(rawUrl: string): Promise<TakenSnapshot> {
-    const parsed = validateBrowserUrl(rawUrl);
-    this.assertNoPendingDialog();
-    const label = `打开：${truncate(parsed.href, 100)}`;
-    return this.trackAction("navigate", label, undefined, async () => {
-      this.clearRefs();
-      await this.page.goto(parsed.href, {
-        waitUntil: "domcontentloaded",
-        timeout: NAVIGATION_TIMEOUT_MS,
-      });
-      this.clearRefs();
-      await this.page.waitForTimeout(200);
-      return this.snapshot();
-    });
+  navigate(rawUrl: string): Promise<TakenSnapshot> {
+    return this.actions.navigate(rawUrl);
   }
 
   /** 读取当前页面页面结构快照并重建 ref 映射 */
-  async snapshot(): Promise<TakenSnapshot> {
-    if (this.closed) {
-      throw new Error("浏览器会话已关闭");
-    }
-    this.assertNoPendingDialog();
-    const snapshot = await takePageSnapshot(this.page);
-    this.replaceRefs(snapshot);
-    return snapshot;
+  snapshot(): Promise<TakenSnapshot> {
+    return this.actions.snapshot();
   }
 
   /** 按关键词或正则查找当前页面结构，返回匹配节点并重建 ref */
-  async find(text: string, options: BrowserFindOptions = {}): Promise<TakenSnapshot> {
-    if (this.closed) {
-      throw new Error("浏览器会话已关闭");
-    }
-    this.assertNoPendingDialog();
-    const query = text.trim();
-    if (!query) {
-      throw new Error("查找关键词不能为空");
-    }
-    const maxResults = clampInt(
-      options.maxResults,
-      MIN_FIND_RESULTS,
-      MAX_FIND_RESULTS,
-      DEFAULT_FIND_RESULTS,
-    );
-    const snapshot = await takePageSnapshot(this.page, {
-      find: {
-        text: query,
-        regex: options.regex === true,
-        maxResults,
-      },
-    });
-    this.replaceRefs(snapshot);
-    return snapshot;
+  find(text: string, options: BrowserFindOptions = {}): Promise<TakenSnapshot> {
+    return this.actions.find(text, options);
   }
 
-  async click(ref: string): Promise<{ url: string }> {
-    this.assertNoPendingDialog();
-    const { locator, label } = await this.resolveRef(ref);
-    const point = await this.elementCenter(locator);
-    const urlBefore = this.page.url();
-    return this.trackAction("click", `点击：${label || ref}`, point, async () => {
-      await locator.click({ timeout: ACTION_TIMEOUT_MS });
-      if (this.page.url() !== urlBefore) {
-        this.clearRefs();
-      }
-      return { url: this.page.url() };
-    });
+  click(ref: string): Promise<{ url: string }> {
+    return this.actions.click(ref);
   }
 
-  async type(ref: string, text: string, submit: boolean): Promise<{ url: string }> {
-    this.assertNoPendingDialog();
-    const { locator, label } = await this.resolveRef(ref);
-    const point = await this.elementCenter(locator);
-    const urlBefore = this.page.url();
-    return this.trackAction("type", `输入：${label || ref}`, point, async () => {
-      await locator.fill(text, { timeout: ACTION_TIMEOUT_MS });
-      if (submit) {
-        await this.page.keyboard.press("Enter");
-        await this.page.waitForTimeout(150);
-        if (this.page.url() !== urlBefore) {
-          this.clearRefs();
-        }
-      }
-      return { url: this.page.url() };
-    });
+  type(ref: string, text: string, submit: boolean): Promise<{ url: string }> {
+    return this.actions.type(ref, text, submit);
   }
 
-  async selectOption(ref: string, values: string[]): Promise<{ url: string }> {
-    this.assertNoPendingDialog();
-    const { locator, label } = await this.resolveRef(ref);
-    const point = await this.elementCenter(locator);
-    return this.trackAction("select", `选择：${label || ref}`, point, async () => {
-      await locator.selectOption(values, { timeout: ACTION_TIMEOUT_MS });
-      return { url: this.page.url() };
-    });
+  selectOption(ref: string, values: string[]): Promise<{ url: string }> {
+    return this.actions.selectOption(ref, values);
   }
 
-  async pressKey(key: string): Promise<{ url: string }> {
-    this.assertNoPendingDialog();
-    const urlBefore = this.page.url();
-    return this.trackAction("press", `按键：${truncate(key, 40)}`, undefined, async () => {
-      await this.page.keyboard.press(key);
-      await this.page.waitForTimeout(150);
-      if (this.page.url() !== urlBefore) {
-        this.clearRefs();
-      }
-      return { url: this.page.url() };
-    });
+  pressKey(key: string): Promise<{ url: string }> {
+    return this.actions.pressKey(key);
   }
 
-  async waitFor(options: BrowserWaitOptions): Promise<{ url: string; title: string }> {
-    this.assertNoPendingDialog();
-    const timeout = clampInt(options.timeoutMs, 500, 30000, 5000);
-    const text = options.text?.trim();
-    const ref = options.ref?.trim();
-    if (!text && !ref) {
-      throw new Error("text 与 ref 至少提供一个");
-    }
-    const label = text ? `等待文本：${truncate(text, 40)}` : `等待元素：${ref}`;
-    return this.trackAction("wait", label, undefined, async () => {
-      if (text) {
-        await this.page
-          .getByText(text, { exact: false })
-          .first()
-          .waitFor({ state: "visible", timeout });
-      }
-      if (ref) {
-        const { locator } = await this.resolveRef(ref);
-        await locator.waitFor({ state: "visible", timeout });
-      }
-      return {
-        url: this.page.url(),
-        title: await this.page.title().catch(() => ""),
-      };
-    });
+  waitFor(options: BrowserWaitOptions): Promise<{ url: string; title: string }> {
+    return this.actions.waitFor(options);
   }
 
-  async takeScreenshot(fullPage: boolean): Promise<BrowserScreenshot> {
-    this.assertNoPendingDialog();
-    return this.trackAction(
-      "screenshot",
-      fullPage ? "整页截图" : "页面截图",
-      undefined,
-      async () => {
-        const buffer = await this.page.screenshot({
-          type: "jpeg",
-          quality: SCREENSHOT_QUALITY,
-          fullPage,
-          timeout: 10000,
-        });
-        const viewport = this.page.viewportSize() ?? DEFAULT_VIEWPORT;
-        return {
-          dataUrl: `data:image/jpeg;base64,${buffer.toString("base64")}`,
-          width: viewport.width,
-          height: viewport.height,
-        };
-      },
-    );
+  takeScreenshot(fullPage: boolean): Promise<BrowserScreenshot> {
+    return this.actions.takeScreenshot(fullPage);
   }
 
-  async back(): Promise<{ url: string }> {
-    this.assertNoPendingDialog();
-    return this.trackAction("back", "返回上一页", undefined, async () => {
-      const response = await this.page
-        .goBack({ waitUntil: "domcontentloaded", timeout: NAVIGATION_TIMEOUT_MS })
-        .catch(() => null);
-      if (!response) {
-        throw new Error("没有可返回的上一页历史记录");
-      }
-      this.clearRefs();
-      return { url: this.page.url() };
-    });
+  back(): Promise<{ url: string }> {
+    return this.actions.back();
   }
 
-  async goForward(): Promise<{ url: string }> {
-    this.assertNoPendingDialog();
-    return this.trackAction("forward", "前进下一页", undefined, async () => {
-      const response = await this.page
-        .goForward({ waitUntil: "domcontentloaded", timeout: NAVIGATION_TIMEOUT_MS })
-        .catch(() => null);
-      if (!response) {
-        throw new Error("没有可前进的下一页历史记录");
-      }
-      this.clearRefs();
-      return { url: this.page.url() };
-    });
+  goForward(): Promise<{ url: string }> {
+    return this.actions.goForward();
   }
 
-  async reload(): Promise<{ url: string }> {
-    this.assertNoPendingDialog();
-    return this.trackAction("reload", "刷新页面", undefined, async () => {
-      await this.page.reload({ waitUntil: "domcontentloaded", timeout: NAVIGATION_TIMEOUT_MS });
-      this.clearRefs();
-      return { url: this.page.url() };
-    });
+  reload(): Promise<{ url: string }> {
+    return this.actions.reload();
   }
 
   /** 人工接管：鼠标按下/抬起/移动（坐标相对页面视口 CSS 像素） */
@@ -438,118 +288,35 @@ export class BrowserSession {
     this.input.text(text);
   }
 
-  async getTabs(): Promise<BrowserTabInfo[]> {
-    const tabs: BrowserTabInfo[] = [];
-    for (let index = 0; index < this.pages.length; index += 1) {
-      const page = this.pages[index]!;
-      const url = page.url();
-      const title = page.isClosed() ? "" : await page.title().catch(() => "");
-      tabs.push({ index: index + 1, title, url, active: page === this.page });
-    }
-    return tabs;
+  getTabs(): Promise<BrowserTabInfo[]> {
+    return this.tabs.getTabs();
   }
 
-  async newTab(): Promise<BrowserTabInfo[]> {
-    if (this.closed) {
-      throw new Error("浏览器会话已关闭");
-    }
-    this.creatingPage = true;
-    let page: Page;
-    try {
-      page = await this.context.newPage();
-    } finally {
-      this.creatingPage = false;
-    }
-    if (!this.pages.includes(page)) {
-      this.setupPage(page);
-      this.pages.push(page);
-    }
-    await this.activatePage(page, false);
-    this.emitAction("tabs", "新建标签页", "done", undefined);
-    return this.getTabs();
+  newTab(): Promise<BrowserTabInfo[]> {
+    return this.tabs.newTab();
   }
 
-  async selectTab(index: number): Promise<BrowserTabInfo[]> {
-    if (this.closed) {
-      throw new Error("浏览器会话已关闭");
-    }
-    const page = this.resolveTab(index);
-    if (page !== this.page) {
-      await this.activatePage(page, false);
-      const info = await this.getInfo();
-      this.emitAction(
-        "tabs",
-        `切换标签页：${truncate(info.title || info.url || `第 ${index} 个标签页`, 40)}`,
-        "done",
-        undefined,
-      );
-    }
-    return this.getTabs();
+  selectTab(index: number): Promise<BrowserTabInfo[]> {
+    return this.tabs.selectTab(index);
   }
 
-  async closeTab(index?: number): Promise<BrowserTabInfo[]> {
-    if (this.closed) {
-      throw new Error("浏览器会话已关闭");
-    }
-    if (this.pages.length <= 1) {
-      throw new Error("至少需要保留一个标签页，无法关闭最后一个标签页");
-    }
-    const activeIndex = this.pages.indexOf(this.page) + 1;
-    const targetIndex = index ?? activeIndex;
-    const page = this.resolveTab(targetIndex);
-    const wasActive = page === this.page;
-    this.closingPages.add(page);
-    this.pages.splice(targetIndex - 1, 1);
-    this.telemetry.removePendingDialog(page);
-    try {
-      await page.close();
-    } catch (error) {
-      this.closingPages.delete(page);
-      this.log?.(`[browser:${this.id}] 关闭标签页失败：${errorMessage(error)}`);
-    }
-    this.telemetry.removePage(page);
-    if (wasActive) {
-      const next = this.pages[Math.min(targetIndex - 1, this.pages.length - 1)]!;
-      await this.activatePage(next, false);
-    }
-    this.emitAction("tabs", `关闭标签页 ${targetIndex}`, "done", undefined);
-    return this.getTabs();
+  closeTab(index?: number): Promise<BrowserTabInfo[]> {
+    return this.tabs.closeTab(index);
   }
 
   getConsoleMessages(options: ConsoleQueryOptions = {}): ConsoleQueryResult {
-    return this.telemetry.getConsoleMessages(this.page, options);
+    return this.actions.getConsoleMessages(options);
   }
 
   getNetworkRequests(options: NetworkQueryOptions = {}): NetworkQueryResult {
-    return this.telemetry.getNetworkRequests(this.page, options);
+    return this.actions.getNetworkRequests(options);
   }
 
-  async handleDialog(
+  handleDialog(
     action: "accept" | "dismiss",
     promptText?: string,
   ): Promise<{ info: PendingDialogInfo; url: string }> {
-    if (this.closed) {
-      throw new Error("浏览器会话已关闭");
-    }
-    const current = this.telemetry.takePendingDialog(this.page);
-    if (!current) {
-      throw new Error("当前页面没有待处理的对话框");
-    }
-    const label = `${action === "accept" ? "接受" : "关闭"}对话框：${truncate(
-      current.info.message || current.info.type,
-      40,
-    )}`;
-    const result = await this.trackAction("dialog", label, undefined, async () => {
-      if (action === "accept") {
-        await current.dialog.accept(promptText);
-      } else {
-        await current.dialog.dismiss();
-      }
-      await this.page.waitForTimeout(150).catch(() => undefined);
-      return { url: this.page.url() };
-    });
-    this.telemetry.markDialogHandled(current.info, action);
-    return { info: current.info, url: result.url };
+    return this.actions.handleDialog(action, promptText);
   }
 
   async close(): Promise<void> {
@@ -567,36 +334,26 @@ export class BrowserSession {
     }
   }
 
+  private get page(): Page {
+    return this.tabs.activePage;
+  }
+
   private setupPage(page: Page): void {
     page.setDefaultTimeout(ACTION_TIMEOUT_MS);
     page.setDefaultNavigationTimeout(NAVIGATION_TIMEOUT_MS);
     this.telemetry.attachPage(page);
     page.on("close", () => {
-      void this.handlePageClosed(page);
+      void this.tabs.handlePageClosed(page);
     });
   }
 
-  private handleContextPage(page: Page): void {
-    if (this.closed || this.pages.includes(page)) {
-      return;
-    }
-    this.setupPage(page);
-    this.pages.push(page);
-    if (!this.creatingPage) {
-      void this.activatePage(page, true).catch((error) => {
-        this.log?.(`[browser:${this.id}] 激活新标签页失败：${errorMessage(error)}`);
-      });
-    }
-  }
-
-  private async activatePage(page: Page, announce: boolean): Promise<void> {
-    if (this.closed) {
-      return;
-    }
-    const changed = this.page !== page;
-    this.page = page;
+  private async handleActivatePage(
+    page: Page,
+    changed: boolean,
+    announce: boolean,
+  ): Promise<void> {
     if (changed) {
-      this.clearRefs();
+      this.refs.clear();
     }
     await this.applyViewport(page);
     await this.screencast.switchPage(page).catch((error) => {
@@ -617,70 +374,11 @@ export class BrowserSession {
     }
   }
 
-  private async handlePageClosed(page: Page): Promise<void> {
-    this.telemetry.removePendingDialog(page);
-    if (this.closed) {
-      return;
-    }
-    if (this.closingPages.has(page)) {
-      this.closingPages.delete(page);
-      this.telemetry.removePage(page);
-      return;
-    }
-    const index = this.pages.indexOf(page);
-    if (index >= 0) {
-      this.pages.splice(index, 1);
-    }
-    this.telemetry.removePage(page);
-    if (this.pages.length === 0) {
-      try {
-        this.creatingPage = true;
-        const next = await this.context.newPage();
-        if (!this.pages.includes(next)) {
-          this.setupPage(next);
-          this.pages.push(next);
-        }
-        await this.activatePage(next, false);
-      } catch (error) {
-        this.log?.(`[browser:${this.id}] 重新创建标签页失败：${errorMessage(error)}`);
-      } finally {
-        this.creatingPage = false;
-      }
-      return;
-    }
-    if (this.page === page) {
-      const next = this.pages[Math.min(Math.max(index, 0), this.pages.length - 1)]!;
-      await this.activatePage(next, true).catch((error) => {
-        this.log?.(`[browser:${this.id}] 切换标签页失败：${errorMessage(error)}`);
-      });
-    }
-  }
-
-  private resolveTab(index: number): Page {
-    if (!Number.isInteger(index) || index < 1 || index > this.pages.length) {
-      throw new Error(
-        `标签页序号无效：${index}（当前共 ${this.pages.length} 个标签页，序号从 1 开始）`,
-      );
-    }
-    return this.pages[index - 1]!;
-  }
-
-  private replaceRefs(snapshot: TakenSnapshot): void {
-    this.refs.clear();
-    for (const item of snapshot.refs) {
-      this.refs.set(item.ref, item.label);
-    }
-  }
-
   private assertNoPendingDialog(): void {
     const info = this.telemetry.getPendingDialogInfo(this.page);
     if (info) {
       throw new Error(dialogHint(info));
     }
-  }
-
-  private clearRefs(): void {
-    this.refs.clear();
   }
 
   private clampViewport(width: number, height: number): { width: number; height: number } {
@@ -704,34 +402,6 @@ export class BrowserSession {
       await page.setViewportSize(this.viewport);
     } catch (error) {
       this.log?.(`[browser:${this.id}] 应用视口尺寸失败：${errorMessage(error)}`);
-    }
-  }
-
-  private async resolveRef(ref: string): Promise<{ locator: Locator; label: string }> {
-    const trimmed = String(ref ?? "").trim();
-    if (!/^e\d+$/.test(trimmed)) {
-      throw new Error(`ref 格式无效：${ref}。请使用 browser_snapshot 返回的 eN 形式。`);
-    }
-    if (!this.refs.has(trimmed)) {
-      throw new Error(`ref ${trimmed} 已失效，请重新调用 browser_snapshot 获取最新 ref。`);
-    }
-    const locator = this.page.locator(`[data-native-agent-ref="${trimmed}"]`);
-    if ((await locator.count()) === 0) {
-      this.refs.delete(trimmed);
-      throw new Error(`ref ${trimmed} 已失效，请重新调用 browser_snapshot 获取最新 ref。`);
-    }
-    return { locator: locator.first(), label: this.refs.get(trimmed) ?? "" };
-  }
-
-  private async elementCenter(locator: Locator): Promise<ActionPoint | undefined> {
-    try {
-      const box = await locator.boundingBox({ timeout: 2000 });
-      if (!box) {
-        return undefined;
-      }
-      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    } catch {
-      return undefined;
     }
   }
 
