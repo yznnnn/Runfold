@@ -1,0 +1,298 @@
+import { useEffect, useRef, useState } from "react";
+import type {
+  CapabilitiesSnapshot,
+  ExtensionToWebviewMessage,
+  McpServerStatus,
+  SkillContentResult,
+} from "@native-agent/agent-core/types";
+import { NoticeBanner, type NoticeState } from "../components/NoticeBanner";
+import { vscode } from "../vscodeApi";
+
+const MCP_STATUS_LABEL: Record<McpServerStatus, string> = {
+  disabled: "已禁用",
+  connecting: "连接中",
+  connected: "已连接",
+  error: "错误",
+};
+
+const SKILL_SOURCE_LABEL: Record<string, string> = {
+  builtin: "内置",
+  user: "用户",
+  project: "项目",
+};
+
+export function CapabilitiesApp() {
+  const [snapshot, setSnapshot] = useState<CapabilitiesSnapshot | null>(null);
+  const [notice, setNotice] = useState<NoticeState | null>(null);
+  const [configDraft, setConfigDraft] = useState("");
+  const [skillContent, setSkillContent] = useState<SkillContentResult | null>(null);
+  const configDirtyRef = useRef(false);
+
+  useEffect(() => {
+    const handler = (event: MessageEvent<ExtensionToWebviewMessage>) => {
+      const message = event.data;
+      switch (message.type) {
+        case "capabilities_snapshot": {
+          setSnapshot(message.snapshot);
+          if (!configDirtyRef.current) {
+            setConfigDraft(message.snapshot.mcpConfigJson);
+          }
+          break;
+        }
+        case "skill_content": {
+          setSkillContent(message.result);
+          break;
+        }
+        case "notice": {
+          setNotice({ level: message.level, message: message.message });
+          if (message.level === "info" && message.message.startsWith("MCP 配置已保存")) {
+            configDirtyRef.current = false;
+          }
+          break;
+        }
+        default:
+          break;
+      }
+    };
+    window.addEventListener("message", handler);
+    vscode.postMessage({ type: "init" });
+    return () => window.removeEventListener("message", handler);
+  }, []);
+
+  const saveMcpConfig = () => {
+    vscode.postMessage({ type: "save_mcp_config", configJson: configDraft });
+  };
+
+  return (
+    <div className="agent-root">
+      <NoticeBanner notice={notice} onClose={() => setNotice(null)} />
+      <div className="settings-panel capabilities-panel">
+        <div className="settings-title">能力管理</div>
+        {!snapshot ? (
+          <div className="settings-hint">正在加载…</div>
+        ) : (
+          <>
+            {snapshot.browser && (
+              <div className="capability-section">
+                <div className="capability-section-head">
+                  <span className="capability-section-title">浏览器控制</span>
+                  <span className="capability-badge">内置工具</span>
+                </div>
+                <div className="capability-card">
+                  <div className="capability-row">
+                    <div className="capability-name">
+                      <span>无头浏览器</span>
+                      <span
+                        className={`capability-badge ${
+                          snapshot.browser.enabled
+                            ? snapshot.browser.available
+                              ? "status-connected"
+                              : "status-error"
+                            : ""
+                        }`}
+                      >
+                        {snapshot.browser.enabled
+                          ? snapshot.browser.available
+                            ? "可用"
+                            : "不可用"
+                          : "未启用"}
+                      </span>
+                    </div>
+                    <label className="checkbox-field">
+                      <input
+                        type="checkbox"
+                        checked={snapshot.browser.enabled}
+                        onChange={(event) =>
+                          vscode.postMessage({
+                            type: "set_browser_enabled",
+                            enabled: event.target.checked,
+                          })
+                        }
+                      />
+                      <span>启用</span>
+                    </label>
+                  </div>
+                  <div className="capability-desc">
+                    使用 playwright-core 驱动本机无头浏览器，提供 browser_* 工具，并在编辑器“浏览器”标签页实时投射操作画面；交互类操作在会话内首次调用时审批一次。
+                  </div>
+                  {snapshot.browser.available ? (
+                    <div className="capability-hook">
+                      已检测到：{snapshot.browser.browserName ?? "系统浏览器"}
+                      {snapshot.browser.executablePath
+                        ? ` · ${snapshot.browser.executablePath}`
+                        : ""}
+                      {snapshot.browser.activeSessions > 0
+                        ? ` · 运行中会话 ${snapshot.browser.activeSessions} 个`
+                        : ""}
+                    </div>
+                  ) : (
+                    <div className="capability-error">
+                      {snapshot.browser.error ?? "未检测到可用的系统浏览器"}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="capability-section">
+              <div className="capability-section-head">
+                <span className="capability-section-title">MCP 服务器</span>
+                <button
+                  className="btn secondary"
+                  onClick={() => vscode.postMessage({ type: "refresh_mcp" })}
+                >
+                  刷新连接
+                </button>
+              </div>
+              {snapshot.mcpServers.map((server) => (
+                <div className="capability-card" key={server.name}>
+                  <div className="capability-row">
+                    <div className="capability-name">
+                      <span>{server.name}</span>
+                      {server.builtin && <span className="capability-badge">内置</span>}
+                      <span className={`capability-badge status-${server.status}`}>
+                        {MCP_STATUS_LABEL[server.status]}
+                      </span>
+                    </div>
+                    <label className="checkbox-field">
+                      <input
+                        type="checkbox"
+                        checked={server.enabled}
+                        onChange={(event) =>
+                          vscode.postMessage({
+                            type: "set_mcp_enabled",
+                            name: server.name,
+                            enabled: event.target.checked,
+                          })
+                        }
+                      />
+                      <span>启用</span>
+                    </label>
+                  </div>
+                  {server.description && (
+                    <div className="capability-desc">{server.description}</div>
+                  )}
+                  {server.error && <div className="capability-error">{server.error}</div>}
+                  {server.tools.length > 0 && (
+                    <div className="capability-tools">
+                      {server.tools.map((tool) => (
+                        <div className="capability-tool" key={tool.name}>
+                          <div className="capability-tool-head">
+                            <code>{tool.name}</code>
+                            {tool.readOnly && <span className="capability-badge">只读</span>}
+                          </div>
+                          <div className="capability-tool-desc">{tool.description}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+              <div className="capability-subtitle">自定义 MCP 配置（JSON，stdio）</div>
+              <textarea
+                className="capability-textarea"
+                rows={8}
+                spellCheck={false}
+                value={configDraft}
+                onChange={(event) => {
+                  configDirtyRef.current = true;
+                  setConfigDraft(event.target.value);
+                }}
+              />
+              <div className="settings-actions">
+                <button className="btn primary" onClick={saveMcpConfig}>
+                  保存并重连
+                </button>
+              </div>
+              <div className="settings-hint">
+                格式示例：{"{\"my-server\": {\"command\": \"node\", \"args\": [\"server.js\"], \"env\": {}}}"}。
+                外部 MCP 服务器工具默认需要审批；内置 websearch 启用时会隐藏内置 web_search 工具。
+              </div>
+            </div>
+
+            <div className="capability-section">
+              <div className="capability-section-head">
+                <span className="capability-section-title">Skills</span>
+                <button
+                  className="btn secondary"
+                  onClick={() => vscode.postMessage({ type: "refresh_skills" })}
+                >
+                  重新扫描
+                </button>
+              </div>
+              {snapshot.skills.length === 0 && (
+                <div className="settings-hint">尚未发现技能。可放入内置或用户技能目录。</div>
+              )}
+              {snapshot.skills.map((skill) => (
+                <div className="capability-card" key={`${skill.source}:${skill.name}`}>
+                  <div className="capability-row">
+                    <div className="capability-name">
+                      <span>{skill.name}</span>
+                      <span className="capability-badge">
+                        {SKILL_SOURCE_LABEL[skill.source] ?? skill.source}
+                      </span>
+                      {!skill.platformSupported && (
+                        <span className="capability-badge">不适用当前平台</span>
+                      )}
+                    </div>
+                    <label className="checkbox-field">
+                      <input
+                        type="checkbox"
+                        checked={skill.enabled}
+                        disabled={Boolean(skill.error) || !skill.platformSupported}
+                        onChange={(event) =>
+                          vscode.postMessage({
+                            type: "set_skill_enabled",
+                            name: skill.name,
+                            enabled: event.target.checked,
+                          })
+                        }
+                      />
+                      <span>启用</span>
+                    </label>
+                  </div>
+                  {skill.description && <div className="capability-desc">{skill.description}</div>}
+                  {skill.error && <div className="capability-error">{skill.error}</div>}
+                  {skill.promptHook && (
+                    <div className="capability-hook">触发钩子：{skill.promptHook}</div>
+                  )}
+                  {skill.files.length > 0 && (
+                    <div className="capability-files">
+                      附带文件：{skill.files.join("、")}
+                    </div>
+                  )}
+                  {!skill.error && (
+                    <div className="capability-card-actions">
+                      <button
+                        className="btn secondary"
+                        onClick={() => vscode.postMessage({ type: "read_skill", name: skill.name })}
+                      >
+                        查看内容
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+              {skillContent && (
+                <div className="capability-card">
+                  <div className="capability-row">
+                    <div className="capability-name">
+                      <span>{skillContent.name}</span>
+                    </div>
+                    <button className="btn secondary" onClick={() => setSkillContent(null)}>
+                      关闭
+                    </button>
+                  </div>
+                  <pre className="capability-skill-content">{skillContent.content}</pre>
+                </div>
+              )}
+              <div className="settings-hint">
+                技能目录：{snapshot.skillDirs.join("；")}。项目级技能需手动启用表示确认。
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,83 @@
+import { useState } from "react";
+import { Brain } from "lucide-react";
+import { MarkdownView } from "../MarkdownView";
+import { formatDuration } from "../format";
+import type { UiAssistantStep } from "../state";
+import { FoldChevron } from "./FoldChevron";
+import { ToolCard } from "./ToolCard";
+
+export function AssistantStepView({
+  step,
+  index,
+  showHeader,
+  isActiveStep,
+}: {
+  step: UiAssistantStep;
+  index: number;
+  showHeader: boolean;
+  isActiveStep: boolean;
+}) {
+  const [open, setOpen] = useState(true);
+  const reasoningActive =
+    isActiveStep && step.content.length === 0 && step.toolCalls.length === 0;
+  const stepDurationMs =
+    step.startedAt !== undefined && step.endedAt !== undefined
+      ? Math.max(0, step.endedAt - step.startedAt)
+      : undefined;
+
+  const body = (
+    <>
+      {step.reasoning && (
+        <details className="fold-block" open={reasoningActive}>
+          <summary className="fold-summary">
+            <FoldChevron />
+            <Brain className="fold-icon" size={12} strokeWidth={1.75} aria-hidden="true" />
+            <span className="fold-title">思考</span>
+          </summary>
+          <div className="fold-body reasoning-content">{step.reasoning}</div>
+        </details>
+      )}
+      {step.content.length > 0 && (
+        <div className="assistant-bubble">
+          <MarkdownView content={step.content} />
+          {isActiveStep && <span className="cursor" />}
+        </div>
+      )}
+      {step.toolCalls.length > 0 && (
+        <div className="tool-list">
+          {step.toolCalls.map((tool) => (
+            <ToolCard key={tool.callId} tool={tool} />
+          ))}
+        </div>
+      )}
+      {isActiveStep &&
+        step.content.length === 0 &&
+        step.toolCalls.length === 0 &&
+        !step.reasoning && <div className="thinking">思考中...</div>}
+    </>
+  );
+
+  if (!showHeader) {
+    return <div className="assistant-step">{body}</div>;
+  }
+
+  return (
+    <details className="assistant-step step-block" open={open}>
+      <summary
+        className="step-summary"
+        onClick={(event) => {
+          event.preventDefault();
+          setOpen((value) => !value);
+        }}
+      >
+        <FoldChevron />
+        <span className="step-divider-label">
+          步骤 {index + 1}
+          {stepDurationMs !== undefined && ` · ${formatDuration(stepDurationMs)}`}
+          {step.toolCalls.length > 0 && ` · 工具调用 ${step.toolCalls.length} 次`}
+        </span>
+      </summary>
+      <div className="step-body">{body}</div>
+    </details>
+  );
+}

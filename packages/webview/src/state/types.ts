@@ -1,0 +1,93 @@
+import type { SessionReplayEvent } from "@native-agent/agent-core/session-log";
+import type {
+  AgentEvent,
+  ApprovalRequest,
+  ChatContextItem,
+  ImageAttachment,
+  TokenUsage,
+  TurnMeta,
+} from "@native-agent/agent-core/types";
+
+export interface UiToolCall {
+  callId: string;
+  name: string;
+  argsText: string;
+  status: "running" | "done" | "error";
+  result?: string;
+  images?: ImageAttachment[];
+  startedAt?: number;
+  endedAt?: number;
+}
+
+export interface UiUserMessage {
+  id: string;
+  role: "user";
+  content: string;
+  images?: ImageAttachment[];
+  contexts?: ChatContextItem[];
+  timestamp?: number;
+}
+
+/** 一个 step 内的内容块：思考、正文、工具调用 */
+export interface UiAssistantStep {
+  reasoning: string;
+  content: string;
+  toolCalls: UiToolCall[];
+  usage?: TokenUsage;
+  /** 模型请求耗时（毫秒，不含工具执行时间），用于计算输出 token 速度 */
+  generationMs?: number;
+  startedAt?: number;
+  endedAt?: number;
+}
+
+/** 一个 turn 对应一条助手消息，内部聚合多个 step */
+export interface UiAssistantMessage {
+  id: string;
+  role: "assistant";
+  steps: UiAssistantStep[];
+  streaming: boolean;
+  error?: string;
+  meta?: TurnMeta;
+}
+
+export function emptyStep(startedAt?: number): UiAssistantStep {
+  return {
+    reasoning: "",
+    content: "",
+    toolCalls: [],
+    ...(startedAt !== undefined ? { startedAt } : {}),
+  };
+}
+
+export type UiMessage = UiUserMessage | UiAssistantMessage;
+
+export interface UiState {
+  seq: number;
+  messages: UiMessage[];
+  activeAssistantId: string | null;
+  pendingApprovals: ApprovalRequest[];
+  busy: boolean;
+}
+
+export type Action =
+  | {
+      type: "local_submit";
+      text: string;
+      images?: ImageAttachment[];
+      contexts?: ChatContextItem[];
+      timestamp: number;
+    }
+  | { type: "local_reset" }
+  | { type: "load_session"; events: SessionReplayEvent[] }
+  | { type: "sync_busy"; busy: boolean }
+  | { type: "agent_event"; event: AgentEvent }
+  | { type: "approval_request"; request: ApprovalRequest }
+  | { type: "approval_resolved"; requestId: string; approved: boolean };
+
+export const INITIAL_STATE: UiState = {
+  seq: 0,
+  messages: [],
+  activeAssistantId: null,
+  pendingApprovals: [],
+  busy: false,
+};

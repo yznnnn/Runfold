@@ -1,0 +1,362 @@
+import { estimateImageTokens } from "@native-agent/agent-core/image";
+import { Info, ZoomIn } from "lucide-react";
+import type {
+  AvailableSkillInfo,
+  ImageAttachment,
+  ProviderBalance,
+  PublicConfig,
+} from "@native-agent/agent-core/types";
+import { MAX_ATTACHMENTS } from "../image";
+import { configModelLabel, formatBalance, imageMetaTitle } from "../format";
+import { formatTokenSpeed, type SessionUsageSummary, type UsageBreakdownLines } from "../usage";
+import type { ComposerController } from "../session/useComposer";
+import { vscode } from "../vscodeApi";
+import type { ImagePreviewRequest } from "./ImageLightbox";
+import { UsageTip } from "./UsageTip";
+
+export interface SessionComposerProps {
+  busy: boolean;
+  hasMessages: boolean;
+  config: PublicConfig | null;
+  balance: ProviderBalance | null;
+  attachments: ImageAttachment[];
+  availableSkills: AvailableSkillInfo[];
+  composer: ComposerController;
+  usage: SessionUsageSummary;
+  usageLines?: UsageBreakdownLines;
+  onAddFiles(files: File[]): void;
+  onRemoveAttachment(index: number): void;
+  onOpenImage(request: ImagePreviewRequest): void;
+  onOpenCamera(): void;
+  onExport(): void;
+  onOpenDetails(): void;
+  onSubmit(): void;
+}
+
+/** 会话输入区：附件、技能命令补全、contenteditable 输入框、工具按钮与会话统计 */
+export function SessionComposer({
+  busy,
+  hasMessages,
+  config,
+  balance,
+  attachments,
+  availableSkills,
+  composer,
+  usage,
+  usageLines,
+  onAddFiles,
+  onRemoveAttachment,
+  onOpenImage,
+  onOpenCamera,
+  onExport,
+  onOpenDetails,
+  onSubmit,
+}: SessionComposerProps) {
+  const { composerRef, fileInputRef, composingRef, ui, slashQuery } = composer;
+
+  return (
+    <>
+      <div
+        className="composer"
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault();
+          onAddFiles(Array.from(event.dataTransfer.files));
+        }}
+      >
+        {attachments.length > 0 && (
+          <div className="attachment-list">
+            {attachments.map((image, index) => (
+              <div className="attachment-item" key={`${image.name ?? "image"}-${index}`}>
+                <button
+                  type="button"
+                  className="attachment-preview"
+                  title={`查看大图 · 图片 ${index + 1} · ${imageMetaTitle(image, index)}`}
+                  aria-label={`查看大图：图片 ${index + 1}`}
+                  onClick={() =>
+                    onOpenImage({
+                      dataUrl: image.dataUrl,
+                      title: `图片 ${index + 1} · ${imageMetaTitle(image, index)}`,
+                    })
+                  }
+                >
+                  <img
+                    src={image.dataUrl}
+                    alt={image.name ?? `图片 ${index + 1}`}
+                    title={`图片 ${index + 1} · ${imageMetaTitle(image, index)}`}
+                  />
+                  <span className="attachment-index" aria-hidden="true">
+                    {index + 1}
+                  </span>
+                  {image.width && image.height && (
+                    <span className="attachment-tokens">
+                      ≈{estimateImageTokens(image.width, image.height).toLocaleString("en-US")}
+                    </span>
+                  )}
+                  <span className="image-hover-hint" aria-hidden="true">
+                    <ZoomIn size={16} strokeWidth={2} aria-hidden="true" />
+                  </span>
+                </button>
+                <button
+                  className="attachment-remove"
+                  title="移除图片"
+                  aria-label="移除图片"
+                  onClick={() => onRemoveAttachment(index)}
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="10"
+                    height="10"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="3"
+                    strokeLinecap="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 6l12 12M18 6L6 18" />
+                  </svg>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        {slashQuery !== null &&
+          (() => {
+            const matches = availableSkills.filter((skill) =>
+              skill.name.startsWith(slashQuery),
+            );
+            if (matches.length === 0) {
+              return null;
+            }
+            return (
+              <div className="skill-command-menu" role="listbox" aria-label="手动加载技能">
+                <div className="skill-command-title">手动加载技能</div>
+                {matches.map((skill) => (
+                  <button
+                    key={skill.name}
+                    type="button"
+                    className="skill-command-item"
+                    title={skill.description}
+                    onClick={() => composer.applySkill(skill.name)}
+                  >
+                    <code>/{skill.name}</code>
+                    <span>{skill.description}</span>
+                  </button>
+                ))}
+              </div>
+            );
+          })()}
+        <div
+          ref={composerRef}
+          className="composer-input"
+          contentEditable
+          suppressContentEditableWarning
+          role="textbox"
+          aria-multiline="true"
+          aria-label="输入任务"
+          data-empty={ui.empty ? "true" : "false"}
+          data-placeholder="描述任务，可粘贴或拖入图片；右键文件或选中行可添加为上下文，用 #1 指代第 1 张图"
+          spellCheck={false}
+          onInput={() => composer.syncFromDom()}
+          onPaste={(event) => {
+            const files: File[] = [];
+            for (const item of Array.from(event.clipboardData.items)) {
+              if (item.kind === "file" && item.type.startsWith("image/")) {
+                const file = item.getAsFile();
+                if (file) {
+                  files.push(file);
+                }
+              }
+            }
+            if (files.length > 0) {
+              event.preventDefault();
+              onAddFiles(files);
+              return;
+            }
+            const text = event.clipboardData.getData("text/plain");
+            if (!text) {
+              return;
+            }
+            event.preventDefault();
+            composer.insertText(text);
+          }}
+          onKeyDown={(event) => {
+            if (
+              event.key === "Enter" &&
+              !event.shiftKey &&
+              !composingRef.current &&
+              !event.nativeEvent.isComposing
+            ) {
+              event.preventDefault();
+              onSubmit();
+            }
+          }}
+          onCompositionStart={() => {
+            composingRef.current = true;
+          }}
+          onCompositionEnd={() => {
+            composingRef.current = false;
+            composer.syncFromDom();
+          }}
+        />
+        <div className="composer-actions">
+          <div className="composer-left">
+            <button
+              className="icon-button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={busy || attachments.length >= MAX_ATTACHMENTS}
+              title="添加图片（也支持粘贴或拖拽）"
+              aria-label="添加图片"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="3" y="3" width="18" height="18" rx="3" />
+                <circle cx="8.5" cy="8.5" r="1.5" />
+                <path d="M21 15l-5-5L5 21" />
+              </svg>
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              hidden
+              onChange={(event) => {
+                const files = Array.from(event.target.files ?? []);
+                event.target.value = "";
+                onAddFiles(files);
+              }}
+            />
+            <button
+              className="icon-button"
+              onClick={onOpenCamera}
+              disabled={busy || attachments.length >= MAX_ATTACHMENTS}
+              title="拍照（摄像头）"
+              aria-label="拍照"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+                <circle cx="12" cy="13" r="3.5" />
+              </svg>
+            </button>
+            <button
+              className="icon-button"
+              onClick={onExport}
+              disabled={!hasMessages}
+              title="导出对话为 HTML"
+              aria-label="导出对话为 HTML"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 4v11" />
+                <path d="M7 11l5 5 5-5" />
+                <path d="M5 19h14" />
+              </svg>
+            </button>
+            <button
+              className="icon-button"
+              onClick={onOpenDetails}
+              title="会话详情"
+              aria-label="会话详情"
+            >
+              <Info size={16} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+          </div>
+          <div className="composer-right">
+            {balance && (
+              <>
+                <span
+                  className={`composer-balance${balance.available === false ? " unavailable" : ""}`}
+                  title={
+                    `${balance.source ? `${balance.source} ` : ""}账户余额：` +
+                    `${formatBalance(balance)}${balance.available === false ? "（不可用）" : ""}`
+                  }
+                >
+                  余额 {formatBalance(balance)}
+                </span>
+                {config && <span className="composer-status-sep">·</span>}
+              </>
+            )}
+            {config && (
+              <span className="composer-model" title={`当前模型：${configModelLabel(config)}`}>
+                {configModelLabel(config)}
+              </span>
+            )}
+            {busy && (
+              <button
+                className="icon-button"
+                onClick={() => vscode.postMessage({ type: "abort" })}
+                title="停止"
+                aria-label="停止"
+              >
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+                  <rect x="6" y="6" width="12" height="12" rx="2" />
+                </svg>
+              </button>
+            )}
+            <button
+              className="icon-button primary"
+              onClick={onSubmit}
+              disabled={busy || (!ui.canSend && attachments.length === 0)}
+              title="发送（Enter）"
+              aria-label="发送"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 19V5" />
+                <path d="M5 12l7-7 7 7" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+      {usageLines && (
+        <div className="composer-stats">
+          {usage.turns} 回合
+          {usage.speed !== undefined && ` · 生成速度 ${formatTokenSpeed(usage.speed)}`}
+          {` · ${usageLines.total} · `}
+          <UsageTip text={usageLines.input} tip={usageLines.inputTip} />
+          {" · "}
+          <UsageTip text={usageLines.output} tip={usageLines.outputTip} />
+        </div>
+      )}
+    </>
+  );
+}
