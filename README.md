@@ -21,7 +21,8 @@ packages/              # pnpm workspace，各包依赖与公共导出见各自 p
   agent-core/          # @native-agent/agent-core：纯 TypeScript Agent Core，零第三方依赖、不依赖 vscode
     src/agent.ts       # AgentSession：内核循环（消息循环、工具调度、审批、取消）
     src/tool-registry.ts  # ToolRegistry 端口：内核只读列举与解析工具
-    src/context-window.ts # 发给模型的上下文窗口与图片裁剪策略
+    src/context/       # 上下文管理：token 估算、图片/工具结果治理、预算裁剪
+    src/chat-context.ts # @文件/选区上下文引用的校验与序列化
     src/system-prompt.ts  # 系统提示词骨架与能力提示词片段拼装
     src/capability.ts  # 能力描述符：工具与提示词片段的绑定
     src/llm/           # LLM 接入模块：ModelClient 端口、providers/ 适配器与工厂

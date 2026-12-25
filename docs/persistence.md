@@ -48,11 +48,12 @@
   "baseUrl": "https://api.deepseek.com/v1",
   "model": "deepseek-chat",
   "searchProvider": "deepseek",
-  "supportsVision": true
+  "supportsVision": true,
+  "contextWindow": 128000
 }
 ```
 
-- 字段与 `AgentConfig` 一一对应；读取时逐字段校验，缺失或非法值回退到 `DEFAULT_CONFIG` 的默认值，与现有 `loadConfig()` 的归一化规则一致。`supportsVision` 缺省为 `true`（关闭时请求中图片被省略并替换为文本占位）。
+- 字段与 `AgentConfig` 一一对应；读取时逐字段校验，缺失或非法值回退到 `DEFAULT_CONFIG` 的默认值，与现有 `loadConfig()` 的归一化规则一致。`supportsVision` 缺省为 `true`（关闭时请求中图片被省略并替换为文本占位）；`contextWindow` 缺省为 `128000`（合法范围 1024–2000000，用于上下文预算与历史裁剪）。
 - 保留 `schemaVersion` 用于后续迁移；未知字段忽略。
 - 写入使用「同目录临时文件 + `rename`」原子替换，避免写出半个 JSON。
 - 文件不存在且没有可迁移的旧配置时，不主动创建空文件，首次保存设置时再写入。

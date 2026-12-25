@@ -62,8 +62,11 @@ assistant_start(step)           # 开启一个 step（同一 turn 内可多次�
 
 `ask_user` 是阻塞型工具调用：`tool_start` 发出后工具挂起等待用户在界面上的选择（一次 1-4 题，支持单选/多选/自定义回答），`answer_question` 或「跳过」产生 `tool_result` 后模型进入下一个 step。结果三态为 `answered` / `declined` / `cancelled`：跳过（`declined`）返回 `ok: true` 并在结果里提示模型按最佳判断继续；用户点击停止或关闭会话标签时，挂起的提问以 `cancelled` 解挂并按 `aborted` 结束 turn。`ask_user` 的参数（问题与选项）和结果（选择/自定义回答）作为普通 `tool_call` 记录落盘（v2 格式无需变更），回放时渲染为只读问答卡片：保留完整问题、全部选项与「其他」自定义输入，标记已选项（跳过/取消时均未选中并附对应说明）。
 
-### 图片输入与上下文治理
+### 上下文管理与输入治理
 
+- **请求投影与预算**：上下文管理独立为 `packages/agent-core/src/context/`，内核循环每步调用 `ContextManager.buildRequest(messages, tools)`，从完整会话历史纯函数投影出请求快照；历史本身只增不改，UI 与持久化始终保留完整内容。预算 `inputBudgetTokens = contextWindow - 输出预留 - 安全余量`：输出预留默认 8192 且不超过窗口的 25%，安全余量默认取窗口的 5%（至少 512）；估算同时计入文本（中文 1 token/字、其余含空白 4 字符/token）、图片（按尺寸分块估算）、工具调用参数与工具定义 schema，并用模型返回的真实 `usage.promptTokens` 校准估算比例（限制在 0.5–2 倍，小样本忽略）。
+- **分层治理**：仅在超预算时按需逐级介入，避免无谓裁剪：① 单条超长工具结果保留首尾、中间截断并标注省略信息（单条上限默认 8000 tokens）；② 从最旧开始把较早回合中超出最近 4 条的工具结果替换为省略占位（保留 `toolCallId`/`toolName` 与开头预览，当前最新回合的观察结果暂不动）；③ 按完整回合省略最早历史，并在系统提示词后插入「上下文已省略」说明，最近一个回合始终保留；④ 只剩最新回合仍超预算时继续清理其工具结果（至少保留最新一条）；⑤ 最后把最新一条工具结果截断到剩余预算内。工具图片合成消息带 `synthetic: "tool_image"` 标记，不会被误判为回合起点，整回合丢弃也不会拆散 `assistant.tool_calls` 与 `tool` 的配对。
+- **配置与观测**：`AgentConfig.contextWindow` 默认 128000，可在模型设置中调整；触发裁剪或仍超预算时通过宿主 `log` 输出 `[context]` 摘要（估算/预算、消息数、丢弃回合数、清理工具数、省略图片数、校准系数）。
 - **入站归一化**：用户附件在 Webview 用 canvas 压缩（长边 ≤1568px、二进制 ≤1MB、纠正 EXIF 方向、透明区域垫白、单边超过 8000px 直接拒绝），扩展端按文件头字节校验真实格式（PNG/JPEG/WebP/GIF）并重写规范 data URL；已满足限制的原图直接透传。压缩结果按内容哈希缓存，避免重复编码。
 - **模型视觉能力**：`AgentConfig.supportsVision` 可配置；关闭时模型请求中全部图片被移除，并在对应消息末尾追加文本占位（含省略张数与文件名/尺寸摘要），界面仍保留原图展示。工具返回图片在无视觉能力时同样省略。
 - **历史图片上限**：支持视觉时，每次请求只回传最近 `DEFAULT_MAX_CONTEXT_IMAGES = 4` 张原图（从最新消息向前计数），更早的图片以文本占位替换（如 `[图片已省略：...；仅保留最近 4 张原图]`）。上限裁剪只作用于发给模型的请求快照，不修改会话内消息，配置变化后可恢复。
@@ -85,7 +88,7 @@ assistant_start(step)           # 开启一个 step（同一 turn 内可多次�
 | 正文块 | `ChatMessage.content`、`ModelResponse.text` | 流式 `delta.content`，通过 `onTextDelta` 上报 |
 | 工具调用块 | `ChatMessage.toolCalls` | 流式 `delta.tool_calls` 聚合为完整调用 |
 | 工具结果 | `role: "tool"` 消息 | 含 `toolCallId`、`toolName`、`content`，回传模型形成 observation；工具图片另起一条合成 `user` 消息承载 |
-| 图片治理 | `AgentSession.buildRequestMessages()`（[agent.ts](../packages/agent-core/src/agent.ts)） | 按 `supportsVision` 与最近 4 张原图上限生成请求快照，省略的图片替换为文本占位 |
+| 上下文管理 | `ContextManager`（[context/manager.ts](../packages/agent-core/src/context/manager.ts)） | 每步由 `AgentSession` 调用，按预算与模型能力生成请求快照：图片治理、工具结果截断/清理、按回合省略历史、usage 校准；不修改会话历史 |
 | 事件流 | `AgentEvent`（[types.ts](../packages/agent-core/src/types.ts)） | `assistant_start` / `reasoning_delta` / `text_delta` / `step_usage` / `tool_start` / `tool_result` / `done` / `aborted` / `error` |
 
 模型协议转换（[openai.ts](../packages/agent-core/src/llm/providers/openai.ts)）：
@@ -123,5 +126,5 @@ assistant_start(step)           # 开启一个 step（同一 turn 内可多次�
 
 - 运行中追加/排队用户输入：需要允许运行中提交消息，并把 turn 终点改为「无待执行工具且无排队输入」；
 - 子 Agent：每个子 Agent 拥有独立 Session/Turn/Step，父 Agent 视委派为一次工具调用；
-- 显式计划状态（todo_write / plan）、上下文压缩与超长工具结果外溢（图片已先通过「只保留最近 N 张原图 + 历史占位」完成第一层治理，后续会话压缩可基于占位摘要替换旧图片）；
+- 显式计划状态（todo_write / plan）、基于模型摘要的语义压缩（当前已实现确定性的图片/工具结果裁剪与按回合省略，后续可在触发压缩时调用模型生成跨回合摘要并持久化）；
 - Step 级元信息（每步耗时、token 用量、结束原因）。
