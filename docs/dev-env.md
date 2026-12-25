@@ -41,10 +41,10 @@ dev-env/code-server/code-server-4.151.0-windows-amd64/out/node/entry.js
 在项目根目录执行：
 
 ```powershell
-npm install
-npm run build
-npm run package
-npm run install:ext
+pnpm install
+pnpm run build
+pnpm run package
+pnpm run install:ext
 pwsh scripts/code-server.ps1
 ```
 
@@ -73,10 +73,10 @@ pwsh scripts/code-server.ps1
 
 ```powershell
 # 构建与打包
-npm run typecheck     # TypeScript 类型检查
-npm run build         # 构建扩展与 Webview
-npm run package       # 构建并生成 dist/native-agent-poc.vsix
-npm run install:ext   # 安装 VSIX 到 dev-env/code-server/data/extensions
+pnpm run typecheck     # TypeScript 类型检查
+pnpm run build         # 构建扩展与 Webview
+pnpm run package       # 构建并生成 dist/native-agent-poc.vsix
+pnpm run install:ext   # 安装 VSIX 到 dev-env/code-server/data/extensions
 
 # 通过包装脚本调用 code-server CLI
 pwsh scripts/code-server.ps1 --version
@@ -87,7 +87,7 @@ pwsh scripts/code-server.ps1 --install-extension .\dist\native-agent-poc.vsix --
 ### 开发扩展后的更新流程
 
 1. 修改 `packages/` 下代码
-2. 执行 `npm run package && npm run install:ext`
+2. 执行 `pnpm run package && pnpm run install:ext`
 3. 重启 `pwsh scripts/code-server.ps1`，或在浏览器里刷新窗口
 4. 验证 `pwsh scripts/code-server.ps1 --list-extensions --show-versions` 里有 `poc.native-agent-poc`
 
@@ -103,7 +103,7 @@ pwsh scripts/code-server.ps1 --install-extension .\dist\native-agent-poc.vsix --
 - 联网搜索：左侧「能力管理」视图中的内置 `websearch` MCP 服务默认启用，无需 API Key，按中文 360 → Bing HTML → Bing RSS、非中文 Bing HTML → Bing RSS 回退；
   启用时模型直接使用 `mcp__websearch__search`，内置 `web_search` 自动隐藏，`web_fetch` 保留用于抓取搜索结果中的链接。设置中的 DeepSeek Search API 仅在禁用内置 `websearch` 时作为内置搜索工具使用；搜索 API Key 留空时复用模型 API Key。
 - 能力管理：左侧「能力管理」视图可启停 MCP 服务器、编辑自定义 stdio MCP 配置（JSON），以及查看/启停 Skill（内置 `windows-shell`、用户技能与项目级 `.claude/skills` 等目录）。输入框输入 `/windows-shell` 可手动加载技能。`websearch` 代理可通过 `mcp.json` 的 `servers.websearch.env.SEARCH_PROXY_URL` 配置。详细设计见 [mcp-and-skills.md](mcp-and-skills.md)。
-- 评测与测试：`npm run test:websearch` 运行搜索解析离线 fixture 测试；`npm run eval:windows-skill` 运行 Windows Skill 对比评测并更新 `docs/windows-skill-eval.md`。
+- 评测与测试：`pnpm run test:websearch` 运行搜索解析离线 fixture 测试；`pnpm run eval:windows-skill` 运行 Windows Skill 对比评测并更新 `docs/windows-skill-eval.md`。
 - 如果清空了 `dev-env/code-server/data/`，扩展、模型配置、API Key 与会话历史都会丢失，需要重新安装扩展并重新填写。
 
 ## Windows 下 Explorer 加载问题记录
@@ -190,8 +190,8 @@ Get-Content dev-env\code-server\data\user-data\coder.json
 - **路径限制**：Agent 工具只允许访问工作区内的相对路径，`..` 或绝对路径会被拒绝。
 - **重置环境**：
   - 只清理实验文件：删除 `dev-env/workspace/` 下自己创建的文件，保留 `hello.txt`。
-  - 重置整个 code-server 状态：停止服务后删除 `dev-env/code-server/data/`，重新启动并重新执行 `npm run install:ext` 和模型设置（API Key 也会被清除）。
+  - 重置整个 code-server 状态：停止服务后删除 `dev-env/code-server/data/`，重新启动并重新执行 `pnpm run install:ext` 和模型设置（API Key 也会被清除）。
 - **端口冲突**：8080 被占用时用 `$env:CODE_SERVER_PORT` 换端口。
-- **扩展未出现**：确认 `--list-extensions` 中包含 `poc.native-agent-poc`，必要时重新 `npm run install:ext` 并重启服务。
+- **扩展未出现**：确认 `--list-extensions` 中包含 `poc.native-agent-poc`，必要时重新 `pnpm run install:ext` 并重启服务。
 - **日志噪声**：日志中可能看到 `File not found: ...\vsda\rust\web\vsda_bg.wasm`、`vsda.js` 等信息，当前 Windows 独立包中会出现，但不影响服务和 Agent 使用。
 - **不要提交运行时**：`dev-env/code-server/` 已被 `.gitignore` 忽略，不要把其中的数据、API Key 或扩展目录提交到版本库。

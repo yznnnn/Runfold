@@ -353,7 +353,7 @@ type BrowserPanelCommand =
 ## 十二、测试策略
 
 - **单元测试（已实现部分）**：
-  - `npm run test:browser` 覆盖 URL 协议校验、云元数据/链路本地地址拦截与请求拦截规则。
+  - `pnpm run test:browser` 覆盖 URL 协议校验、云元数据/链路本地地址拦截与请求拦截规则。
   - 快照 ref 注册表、浏览器探测顺序、面板坐标换算可作为后续补充测试项。
 - **集成测试（已通过临时 fixture 验证）**：
   - 本地 HTTP fixture 页面（标题、段落、按钮点击更新文本、链接跳转、表单输入、下拉选择与提交）配合无头 Edge 验证导航、快照、点击、输入、选择、等待、返回、截图、帧事件与关闭事件。
@@ -363,7 +363,7 @@ type BrowserPanelCommand =
   - 通过真实模型在 code-server 中执行“打开本地动态页面 → 点击按钮 → browser_find → 读取控制台与网络日志”，模型依次调用 `browser_navigate` / `browser_click` / `browser_find` / `browser_snapshot` / `browser_console_messages` / `browser_network_requests`，审批只弹出一次，所有工具成功返回且最终回答与页面状态一致。
   - 连续画面验证：模型回合结束后页面定时更新计数，对投影 Canvas 连续 8 次采样得到 8 个不同画面哈希，说明 screencast 与 frame ack 正常工作。
   - 面板恢复验证：刷新 code-server 页面后浏览器投影标签被恢复，并展示“浏览器已休眠，下次操作会自动重启”。
-  - 检查 `npm run check` 通过、单测通过、VSIX 包含 `dist/node_modules/playwright-core`（压缩后约 5MB）并成功安装启动。
+  - 检查 `pnpm run check` 通过、单测通过、VSIX 包含 `dist/node_modules/playwright-core`（压缩后约 5MB）并成功安装启动。
   - 待补充验证：标签页关闭后重开、多会话隔离、会话删除清理、扩展重启清理、长时间连续画面资源占用。
 
 ## 十三、风险与已知限制

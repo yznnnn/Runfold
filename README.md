@@ -17,14 +17,14 @@
 ## 目录结构
 
 ```text
-packages/
-  agent-core/          # 纯 TypeScript Agent Core：循环、类型、工具、模型客户端
+packages/              # pnpm workspace，各包依赖与公共导出见各自 package.json
+  agent-core/          # @native-agent/agent-core：纯 TypeScript Agent Core，零第三方依赖、不依赖 vscode
     src/agent.ts       # AgentSession：消息循环、工具调度、审批、取消
     src/tools.ts       # 文件/命令/联网工具的定义与执行
     src/search.ts      # SearchProvider 抽象与 DeepSeek Search API 实现
     src/models/        # Mock 与 OpenAI 兼容模型客户端
-  extension/           # VS Code 扩展：Webview 面板、AgentHost 适配、审批往返
-  webview/             # React Webview UI
+  extension/           # native-agent-poc：VS Code 扩展（AgentHost 适配、面板宿主、浏览器控制、MCP/Skill）
+  webview/             # @native-agent/webview：React Webview UI（对话、历史、设置、能力管理、浏览器投影）
 scripts/
   build.mjs            # esbuild 构建扩展与 Webview
   package.mjs          # vsce 打包 VSIX
@@ -40,6 +40,7 @@ dev-env/
 ### 环境要求
 
 - Node.js 24
+- pnpm 12（版本已固定在根 `package.json` 的 `packageManager` 字段）
 - PowerShell 7（Windows）
 - code-server 4.151.0 独立包（Windows amd64）
 
@@ -53,13 +54,13 @@ dev-env/code-server/code-server-4.151.0-windows-amd64/out/node/entry.js
 ### 安装依赖与构建
 
 ```powershell
-npm install
-npm run build
-npm run package
-npm run install:ext
+pnpm install
+pnpm run build
+pnpm run package
+pnpm run install:ext
 ```
 
-`npm run install:ext` 会把 `dist/native-agent-poc.vsix` 安装到本地 code-server 的扩展目录。
+`pnpm run install:ext` 会把 `dist/native-agent-poc.vsix` 安装到本地 code-server 的扩展目录。
 
 ### 启动实验环境
 
@@ -112,14 +113,14 @@ pwsh scripts/code-server.ps1
 ## 开发命令
 
 ```powershell
-npm run typecheck     # TypeScript 类型检查
-npm run build         # 构建扩展与 Webview 到 packages/extension/dist
-npm run watch         # 监听构建
-npm run package       # 构建并打包 dist/native-agent-poc.vsix
-npm run install:ext   # 安装 VSIX 到本地 code-server
+pnpm run typecheck     # TypeScript 类型检查
+pnpm run build         # 构建扩展与 Webview 到 packages/extension/dist
+pnpm run watch         # 监听构建
+pnpm run package       # 构建并打包 dist/native-agent-poc.vsix
+pnpm run install:ext   # 安装 VSIX 到本地 code-server
 ```
 
-修改扩展代码后，重新执行 `npm run package && npm run install:ext`，然后重启 code-server（或刷新窗口）加载新版本。
+修改扩展代码后，重新执行 `pnpm run package && pnpm run install:ext`，然后重启 code-server（或刷新窗口）加载新版本。
 
 code-server CLI 也可以直接通过脚本调用：
 
