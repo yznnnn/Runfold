@@ -1,6 +1,6 @@
 import * as path from "node:path";
 import type * as vscode from "vscode";
-import { DEFAULT_CONTEXT_WINDOW, type AgentConfig, type SaveConfigInput } from "@native-agent/agent-core";
+import { DEFAULT_CONTEXT_WINDOW, type AgentConfig, type PublicConfig, type SaveConfigInput } from "@native-agent/agent-core";
 import { atomicWriteJson, readJsonWithRetry } from "./storage";
 
 const CONFIG_KEY = "nativeAgent.config";
@@ -19,6 +19,15 @@ export const DEFAULT_CONFIG: AgentConfig = {
   supportsVision: true,
   contextWindow: DEFAULT_CONTEXT_WINDOW,
 };
+
+/** 下发给 Webview 的配置视图：只暴露是否已保存凭据，不包含明文 Key */
+export function toPublicConfig(
+  config: AgentConfig,
+  apiKey: string | undefined,
+  searchApiKey: string | undefined,
+): PublicConfig {
+  return { ...config, hasApiKey: Boolean(apiKey), hasSearchApiKey: Boolean(searchApiKey) };
+}
 
 export function normalizeContextWindow(raw: unknown): number {
   const value = typeof raw === "number" && Number.isFinite(raw) ? Math.round(raw) : Number.NaN;
