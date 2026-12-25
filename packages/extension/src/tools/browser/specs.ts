@@ -215,3 +215,21 @@ export const handleDialogSpec: ToolSpec = {
     additionalProperties: false,
   },
 };
+
+/** 浏览器能力全部工具规格，供工具清单展示使用（顺序与工具注册顺序一致） */
+export const browserToolSpecs: readonly ToolSpec[] = [
+  navigateSpec,
+  snapshotSpec,
+  clickSpec,
+  typeSpec,
+  selectOptionSpec,
+  pressKeySpec,
+  waitForSpec,
+  screenshotSpec,
+  backSpec,
+  findSpec,
+  tabsSpec,
+  consoleSpec,
+  networkSpec,
+  handleDialogSpec,
+];

@@ -22,7 +22,8 @@ import { PromptRunner, SessionManager, SessionStore } from "./session";
 import { SiwcAuthService } from "./siwc-auth-service";
 import { SkillManager } from "./skills/manager";
 import { assembleCapabilities } from "./tools/index";
-import { WebviewViewHost } from "./webview-view-host";
+import { buildToolInventory } from "./tools/inventory";
+import { HISTORY_VIEW_TYPE, WebviewViewHost } from "./webview-view-host";
 import { WorkspaceActions } from "./workspace-actions";
 
 const DISABLE_AI_FEATURES_SETTING = "chat.disableAIFeatures";
@@ -48,6 +49,7 @@ export class ExtensionCoordinator {
   private readonly promptRunner: PromptRunner;
   private balance: ProviderBalance | null = null;
   private balanceSeq = 0;
+  private capabilitySeq = 0;
   private initPromise?: Promise<void>;
 
   constructor(
@@ -226,11 +228,21 @@ export class ExtensionCoordinator {
   }
 
   private broadcastCapabilities(): void {
-    if (!this.webviewViewHost.hasView("capabilities")) {
+    void this.postCapabilitiesSnapshot();
+  }
+
+  private async postCapabilitiesSnapshot(): Promise<void> {
+    if (!this.webviewViewHost.hasView("history")) {
+      return;
+    }
+    const seq = ++this.capabilitySeq;
+    const { config } = await this.configStore.load();
+    if (seq !== this.capabilitySeq || !this.webviewViewHost.hasView("history")) {
       return;
     }
     const browserRuntime = this.browserBridge.browserManager.describe();
-    this.webviewViewHost.post("capabilities", {
+    const browserEnabled = this.browserBridge.isEnabled();
+    this.webviewViewHost.post("history", {
       type: "capabilities_snapshot",
       snapshot: {
         mcpServers: this.mcpManager.getSnapshot(),
@@ -238,7 +250,7 @@ export class ExtensionCoordinator {
         skills: this.skillManager.getSnapshot(),
         skillDirs: this.skillManager.getDirectories(),
         browser: {
-          enabled: this.browserBridge.isEnabled(),
+          enabled: browserEnabled,
           available: browserRuntime.available,
           ...(browserRuntime.browserName ? { browserName: browserRuntime.browserName } : {}),
           ...(browserRuntime.executablePath
@@ -247,6 +259,14 @@ export class ExtensionCoordinator {
           activeSessions: browserRuntime.activeSessions,
           ...(browserRuntime.error ? { error: browserRuntime.error } : {}),
         },
+        tools: buildToolInventory({
+          config,
+          browserEnabled,
+          browserAvailable: browserRuntime.available,
+          ...(browserRuntime.error ? { browserError: browserRuntime.error } : {}),
+          mcpManager: this.mcpManager,
+          skillManager: this.skillManager,
+        }),
       },
     });
   }
@@ -301,6 +321,14 @@ export class ExtensionCoordinator {
 
   async createNewSession(): Promise<void> {
     await this.sessionManager.createNewSession();
+  }
+
+  /** 打开侧栏内的设置抽屉（命令面板或视图标题栏齿轮触发） */
+  async openSettings(): Promise<void> {
+    void vscode.commands
+      .executeCommand(`${HISTORY_VIEW_TYPE}.focus`)
+      .then(undefined, () => undefined);
+    this.webviewViewHost.requestOpenSettings();
   }
 
   async reviveSessionPanel(panel: vscode.WebviewPanel, sessionId: string): Promise<void> {
@@ -367,7 +395,7 @@ export class ExtensionCoordinator {
 
   private async postSiwcStatus(status?: SiwcStatus): Promise<void> {
     const current = status ?? (await this.siwcAuthService.getStatus());
-    this.webviewViewHost.post("settings", {
+    this.webviewViewHost.post("history", {
       type: "siwc_status",
       siwc: this.buildSiwcStatusInfo(current),
     });
@@ -415,14 +443,14 @@ export class ExtensionCoordinator {
       this.siwcModels = [];
       await this.postSiwcStatus(status);
       if (!status.planEnabled) {
-        this.webviewViewHost.post("settings", {
+        this.webviewViewHost.post("history", {
           type: "notice",
           level: "error",
           message:
             "已登录 ChatGPT，但授权未包含使用订阅额度的权限（chatgpt.tokens.use.direct）。请在 ChatGPT 设置中允许该应用使用订阅额度后重新登录并同意授权。",
         });
       } else {
-        this.webviewViewHost.post("settings", {
+        this.webviewViewHost.post("history", {
           type: "notice",
           level: "info",
           message: `已登录 ChatGPT${status.email ? `：${status.email}` : ""}`,
@@ -433,7 +461,7 @@ export class ExtensionCoordinator {
       const message = error instanceof Error ? error.message : String(error);
       this.output.appendLine(`[siwc] 登录失败：${message}`);
       await this.postSiwcStatus().catch(() => undefined);
-      this.webviewViewHost.post("settings", {
+      this.webviewViewHost.post("history", {
         type: "notice",
         level: "error",
         message: `ChatGPT 登录失败：${message}`,
@@ -447,7 +475,7 @@ export class ExtensionCoordinator {
       this.siwcModels = [];
       this.output.appendLine("[siwc] 已退出 ChatGPT 登录");
       await this.postSiwcStatus();
-      this.webviewViewHost.post("settings", {
+      this.webviewViewHost.post("history", {
         type: "notice",
         level: "info",
         message: "已退出 ChatGPT 登录",
@@ -456,7 +484,7 @@ export class ExtensionCoordinator {
       const message = error instanceof Error ? error.message : String(error);
       this.output.appendLine(`[siwc] 退出登录失败：${message}`);
       await this.postSiwcStatus().catch(() => undefined);
-      this.webviewViewHost.post("settings", {
+      this.webviewViewHost.post("history", {
         type: "notice",
         level: "error",
         message: `退出 ChatGPT 登录失败：${message}`,
@@ -468,7 +496,7 @@ export class ExtensionCoordinator {
     try {
       const { config, apiKey, searchApiKey } = await this.configStore.save(input);
       const publicConfig = toPublicConfig(config, apiKey, searchApiKey);
-      this.webviewViewHost.post("settings", { type: "config_saved", config: publicConfig });
+      this.webviewViewHost.post("history", { type: "config_saved", config: publicConfig });
       for (const runtime of this.sessionManager.listRuntimes()) {
         this.webviewViewHost.postToRuntime(runtime, {
           type: "config_saved",
@@ -479,10 +507,12 @@ export class ExtensionCoordinator {
       if (config.provider === "openai-siwc" && this.siwcModels.length === 0) {
         void this.refreshSiwcModels();
       }
+      // 联网搜索开关等配置变化会影响工具启用状态，同步刷新能力快照
+      this.broadcastCapabilities();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.output.appendLine(`[config] 保存设置失败：${message}`);
-      this.webviewViewHost.post("settings", {
+      this.webviewViewHost.post("history", {
         type: "notice",
         level: "error",
         message: `保存设置失败：${message}`,

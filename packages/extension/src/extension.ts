@@ -3,12 +3,7 @@ import { BROWSER_VIEW_TYPE } from "./browser/panel";
 import { ExtensionCoordinator } from "./extension-coordinator";
 import { SESSION_VIEW_TYPE } from "./session";
 import { isSafeFileId } from "./storage";
-import {
-  CAPABILITIES_VIEW_TYPE,
-  HISTORY_VIEW_TYPE,
-  SETTINGS_VIEW_TYPE,
-  WebviewViewProvider,
-} from "./webview-view-host";
+import { HISTORY_VIEW_TYPE, WebviewViewProvider } from "./webview-view-host";
 
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel("Native Agent POC");
@@ -25,16 +20,6 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.window.registerWebviewViewProvider(
       HISTORY_VIEW_TYPE,
       new WebviewViewProvider(coordinator.webviewViewHost, "history"),
-      webviewOptions,
-    ),
-    vscode.window.registerWebviewViewProvider(
-      SETTINGS_VIEW_TYPE,
-      new WebviewViewProvider(coordinator.webviewViewHost, "settings"),
-      webviewOptions,
-    ),
-    vscode.window.registerWebviewViewProvider(
-      CAPABILITIES_VIEW_TYPE,
-      new WebviewViewProvider(coordinator.webviewViewHost, "capabilities"),
       webviewOptions,
     ),
     { dispose: () => coordinator.dispose() },
@@ -70,10 +55,8 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("nativeAgent.addSelectionContext", () => {
       void coordinator.addSelectionContext();
     }),
-    vscode.commands.registerCommand("nativeAgent.openSettings", async () => {
-      await vscode.commands
-        .executeCommand("nativeAgent.settings.focus")
-        .then(undefined, () => undefined);
+    vscode.commands.registerCommand("nativeAgent.openSettings", () => {
+      void coordinator.openSettings();
     }),
   );
 

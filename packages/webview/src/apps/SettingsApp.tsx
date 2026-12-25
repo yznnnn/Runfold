@@ -10,7 +10,7 @@ import { NoticeBanner, type NoticeState } from "../components/NoticeBanner";
 import { SettingsPanel, type DraftConfig } from "../components/SettingsPanel";
 import { vscode } from "../vscodeApi";
 
-export function SettingsApp() {
+export function SettingsApp({ embedded = false }: { embedded?: boolean } = {}) {
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [providers, setProviders] = useState<readonly ProviderPresetInfo[]>([]);
   const [siwc, setSiwc] = useState<SiwcStatusInfo | null>(null);
@@ -149,8 +149,8 @@ export function SettingsApp() {
     });
   };
 
-  return (
-    <div className="agent-root">
+  const content = (
+    <>
       <NoticeBanner notice={notice} onClose={() => setNotice(null)} />
       <SettingsPanel
         draft={draft}
@@ -163,6 +163,11 @@ export function SettingsApp() {
         onSiwcLogout={siwcLogout}
         onOpenUrl={(url) => vscode.postMessage({ type: "open_url", url })}
       />
-    </div>
+    </>
+  );
+  return embedded ? (
+    <div className="drawer-pane">{content}</div>
+  ) : (
+    <div className="agent-root">{content}</div>
   );
 }

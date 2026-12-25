@@ -13,10 +13,8 @@ import type { McpManager } from "./mcp/manager";
 import type { SkillManager } from "./skills/manager";
 
 export const HISTORY_VIEW_TYPE = "nativeAgent.history";
-export const SETTINGS_VIEW_TYPE = "nativeAgent.settings";
-export const CAPABILITIES_VIEW_TYPE = "nativeAgent.capabilities";
 
-export type ViewKind = "history" | "settings" | "capabilities";
+export type ViewKind = "history";
 export type WebviewKind = "session" | ViewKind;
 
 /** 视图宿主向应用层转发动作的接口：由组合根绑定到各 manager */
@@ -46,11 +44,12 @@ export interface WebviewViewHostOptions {
 }
 
 /**
- * 侧边栏 Webview 宿主：负责 history / settings / capabilities 三个视图的
- * HTML 渲染、消息路由与事件广播，具体业务动作通过 `WebviewViewActions` 交给应用层。
+ * 侧边栏 Webview 宿主：只承载会话历史视图（内置模型/能力设置抽屉），
+ * 负责 HTML 渲染、消息路由与事件广播，具体业务动作通过 `WebviewViewActions` 交给应用层。
  */
 export class WebviewViewHost {
   private readonly views = new Map<ViewKind, vscode.WebviewView>();
+  private pendingOpenSettings = false;
 
   constructor(private readonly options: WebviewViewHostOptions) {}
 
@@ -85,6 +84,15 @@ export class WebviewViewHost {
 
   postToHistory(message: ExtensionToWebviewMessage): void {
     this.post("history", message);
+  }
+
+  /** 请求打开设置抽屉；视图尚未加载时等其 init 后再下发，避免消息丢失 */
+  requestOpenSettings(): void {
+    if (this.views.has("history")) {
+      this.post("history", { type: "open_settings" });
+      return;
+    }
+    this.pendingOpenSettings = true;
   }
 
   postToRuntime(
@@ -143,7 +151,7 @@ export class WebviewViewHost {
     if (message.type === "init") {
       await actions.ensureInitialized();
       const { config, apiKey, searchApiKey } = await configStore.load();
-      const siwc = kind === "settings" ? await actions.getSiwcStatus() : undefined;
+      const siwc = await actions.getSiwcStatus();
       this.post(kind, {
         type: "init",
         config: toPublicConfig(config, apiKey, searchApiKey),
@@ -153,125 +161,117 @@ export class WebviewViewHost {
         skills: skillManager.getPromptSkills(),
         ...(siwc ? { siwc } : {}),
       });
-      if (kind === "history") {
-        actions.broadcastSessionList();
-      }
-      if (kind === "capabilities") {
-        actions.broadcastCapabilities();
-      }
-      return;
-    }
-    if (kind === "history") {
-      switch (message.type) {
-        case "open_session": {
-          await actions.openSession(message.id);
-          break;
-        }
-        case "new_session": {
-          await actions.createNewSession();
-          break;
-        }
-        case "delete_session": {
-          await actions.deleteSession(message.id);
-          break;
-        }
-        case "rename_session": {
-          await actions.renameSession(message.id, message.title);
-          break;
-        }
-        default:
-          break;
-      }
-      return;
-    }
-    if (kind === "settings") {
-      switch (message.type) {
-        case "save_config":
-          await actions.saveConfig(message.config);
-          return;
-        case "siwc_login":
-          await actions.siwcLogin();
-          return;
-        case "siwc_logout":
-          await actions.siwcLogout();
-          return;
-        case "open_url": {
-          const url = String(message.url ?? "").trim();
-          if (/^https?:\/\//i.test(url)) {
-            await vscode.env.openExternal(vscode.Uri.parse(url));
-          }
-          return;
-        }
-        default:
-          return;
-      }
-    }
-    if (kind === "capabilities") {
-      await actions.ensureInitialized();
-      try {
-        switch (message.type) {
-          case "save_mcp_config": {
-            await mcpManager.saveCustomConfig(message.configJson);
-            this.post("capabilities", {
-              type: "notice",
-              level: "info",
-              message: "MCP 配置已保存并重新连接",
-            });
-            break;
-          }
-          case "set_mcp_enabled": {
-            await mcpManager.setEnabled(message.name, message.enabled);
-            break;
-          }
-          case "refresh_mcp": {
-            await mcpManager.refresh();
-            this.post("capabilities", {
-              type: "notice",
-              level: "info",
-              message: "MCP 连接已刷新",
-            });
-            break;
-          }
-          case "set_browser_enabled": {
-            await actions.setBrowserEnabled(message.enabled);
-            this.post("capabilities", {
-              type: "notice",
-              level: "info",
-              message: message.enabled
-                ? "浏览器控制已启用，下次对话将提供 browser_* 工具"
-                : "浏览器控制已关闭",
-            });
-            break;
-          }
-          case "set_skill_enabled": {
-            await skillManager.setEnabled(message.name, message.enabled);
-            break;
-          }
-          case "refresh_skills": {
-            await skillManager.refresh();
-            this.post("capabilities", {
-              type: "notice",
-              level: "info",
-              message: "技能列表已刷新",
-            });
-            break;
-          }
-          case "read_skill": {
-            const result = await skillManager.getContent(message.name);
-            this.post("capabilities", { type: "skill_content", result });
-            break;
-          }
-          default:
-            break;
-        }
-      } catch (error) {
-        this.post("capabilities", {
-          type: "notice",
-          level: "error",
-          message: error instanceof Error ? error.message : String(error),
-        });
-      }
+      actions.broadcastSessionList();
       actions.broadcastCapabilities();
+      if (this.pendingOpenSettings) {
+        this.pendingOpenSettings = false;
+        this.post(kind, { type: "open_settings" });
+      }
+      return;
+    }
+
+    await actions.ensureInitialized();
+    switch (message.type) {
+      case "open_session": {
+        await actions.openSession(message.id);
+        break;
+      }
+      case "new_session": {
+        await actions.createNewSession();
+        break;
+      }
+      case "delete_session": {
+        await actions.deleteSession(message.id);
+        break;
+      }
+      case "rename_session": {
+        await actions.renameSession(message.id, message.title);
+        break;
+      }
+      case "save_config": {
+        await actions.saveConfig(message.config);
+        break;
+      }
+      case "siwc_login": {
+        await actions.siwcLogin();
+        break;
+      }
+      case "siwc_logout": {
+        await actions.siwcLogout();
+        break;
+      }
+      case "open_url": {
+        const url = String(message.url ?? "").trim();
+        if (/^https?:\/\//i.test(url)) {
+          await vscode.env.openExternal(vscode.Uri.parse(url));
+        }
+        break;
+      }
+      case "save_mcp_config":
+      case "set_mcp_enabled":
+      case "refresh_mcp":
+      case "set_browser_enabled":
+      case "set_skill_enabled":
+      case "refresh_skills":
+      case "read_skill": {
+        try {
+          switch (message.type) {
+            case "save_mcp_config": {
+              await mcpManager.saveCustomConfig(message.configJson);
+              this.post(kind, {
+                type: "notice",
+                level: "info",
+                message: "MCP 配置已保存并重新连接",
+              });
+              break;
+            }
+            case "set_mcp_enabled": {
+              await mcpManager.setEnabled(message.name, message.enabled);
+              break;
+            }
+            case "refresh_mcp": {
+              await mcpManager.refresh();
+              this.post(kind, { type: "notice", level: "info", message: "MCP 连接已刷新" });
+              break;
+            }
+            case "set_browser_enabled": {
+              await actions.setBrowserEnabled(message.enabled);
+              this.post(kind, {
+                type: "notice",
+                level: "info",
+                message: message.enabled
+                  ? "浏览器控制已启用，下次对话将提供 browser_* 工具"
+                  : "浏览器控制已关闭",
+              });
+              break;
+            }
+            case "set_skill_enabled": {
+              await skillManager.setEnabled(message.name, message.enabled);
+              break;
+            }
+            case "refresh_skills": {
+              await skillManager.refresh();
+              this.post(kind, { type: "notice", level: "info", message: "技能列表已刷新" });
+              break;
+            }
+            case "read_skill": {
+              const result = await skillManager.getContent(message.name);
+              this.post(kind, { type: "skill_content", result });
+              break;
+            }
+          }
+        } catch (error) {
+          this.post(kind, {
+            type: "notice",
+            level: "error",
+            message: error instanceof Error ? error.message : String(error),
+          });
+        }
+        actions.broadcastCapabilities();
+        break;
+      }
+      default:
+        break;
     }
   }
 }

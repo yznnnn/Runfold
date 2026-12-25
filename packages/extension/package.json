@@ -42,18 +42,6 @@
           "name": "会话历史",
           "type": "webview",
           "contextualTitle": "会话历史"
-        },
-        {
-          "id": "nativeAgent.settings",
-          "name": "模型设置",
-          "type": "webview",
-          "contextualTitle": "模型设置"
-        },
-        {
-          "id": "nativeAgent.capabilities",
-          "name": "能力管理",
-          "type": "webview",
-          "contextualTitle": "能力管理"
         }
       ]
     },
@@ -93,6 +81,11 @@
           "command": "nativeAgent.openBrowser",
           "when": "view == nativeAgent.history",
           "group": "navigation@2"
+        },
+        {
+          "command": "nativeAgent.openSettings",
+          "when": "view == nativeAgent.history",
+          "group": "navigation@3"
         }
       ],
       "explorer/context": [

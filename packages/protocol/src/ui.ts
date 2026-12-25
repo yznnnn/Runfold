@@ -111,12 +111,26 @@ export interface BrowserCapabilityInfo {
   error?: string;
 }
 
+export type ToolGroupId = "core" | "web" | "browser" | "skills" | "mcp";
+
+export interface CapabilityToolInfo {
+  name: string;
+  description: string;
+  group: ToolGroupId;
+  enabled: boolean;
+  requiresApproval?: boolean;
+  /** 未启用或受限时的补充说明，例如开关未开、被 MCP 替代或浏览器不可用 */
+  statusText?: string;
+}
+
 export interface CapabilitiesSnapshot {
   mcpServers: McpServerInfo[];
   mcpConfigJson: string;
   skills: SkillInfo[];
   skillDirs: string[];
   browser?: BrowserCapabilityInfo;
+  /** 当前可用与未启用的全部工具清单（核心、联网、浏览器、技能、MCP） */
+  tools: CapabilityToolInfo[];
 }
 
 export interface SkillContentResult {
@@ -183,6 +197,7 @@ export type ExtensionToWebviewMessage =
       siwc?: SiwcStatusInfo;
     }
   | { type: "siwc_status"; siwc: SiwcStatusInfo }
+  | { type: "open_settings" }
   | { type: "available_skills"; skills: AvailableSkillInfo[] }
   | { type: "agent_event"; event: AgentEvent }
   | { type: "approval_request"; request: ApprovalRequest }

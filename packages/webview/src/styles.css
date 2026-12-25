@@ -1988,6 +1988,102 @@ button.ask-user-option:hover {
   gap: 6px;
 }
 
+.settings-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.settings-drawer {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+  border-left: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.25));
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.25);
+  animation: settings-drawer-in 140ms ease-out;
+}
+
+@keyframes settings-drawer-in {
+  from {
+    transform: translateX(12px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-drawer {
+    animation: none;
+  }
+}
+
+.settings-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 12%, transparent);
+}
+
+.settings-drawer-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.settings-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 12%, transparent);
+}
+
+.settings-tab {
+  flex: 1 1 0;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--vscode-foreground, inherit);
+  opacity: 0.7;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.settings-tab:hover {
+  opacity: 1;
+  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.15));
+}
+
+.settings-tab.active {
+  opacity: 1;
+  background: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.25));
+}
+
+.settings-drawer-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.drawer-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .siwc-box {
   display: flex;
   flex-direction: column;
@@ -2142,10 +2238,99 @@ button.ask-user-option:hover {
   gap: 6px;
 }
 
+.capability-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 6px;
+  background: var(--vscode-input-background, rgba(128, 128, 128, 0.12));
+}
+
+.capability-tab {
+  flex: 1 1 0;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--vscode-foreground, inherit);
+  opacity: 0.7;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.capability-tab:hover {
+  opacity: 1;
+}
+
+.capability-tab.active {
+  opacity: 1;
+  background: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.25));
+}
+
 .capability-section {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.tool-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tool-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.tool-group-title {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.tool-group-count {
+  font-size: 11px;
+  opacity: 0.65;
+}
+
+.tool-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tool-card {
+  gap: 3px;
+}
+
+.tool-card.disabled {
+  opacity: 0.72;
+}
+
+.tool-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+.tool-name {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.tool-badges {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 .capability-section-head {
