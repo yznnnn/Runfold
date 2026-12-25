@@ -11,6 +11,8 @@ export interface AgentConfig {
   searchProvider: SearchProviderId;
   /** 当前模型是否支持图片输入（视觉）；关闭时图片会被省略并替换为文本占位 */
   supportsVision: boolean;
+  /** 模型上下文窗口大小（tokens），用于上下文预算与历史裁剪 */
+  contextWindow: number;
 }
 
 export interface PublicConfig extends AgentConfig {
@@ -60,6 +62,11 @@ export interface ChatMessage {
   toolCalls?: ToolCall[];
   toolCallId?: string;
   toolName?: string;
+  /**
+   * 内部合成消息标记：工具返回图片时追加的 user 消息，不属于用户新回合。
+   * 上下文按回合裁剪时据此避免把合成消息误判为回合起点。
+   */
+  synthetic?: "tool_image";
 }
 
 export interface JsonSchema {
@@ -266,6 +273,7 @@ export interface SaveConfigInput {
   searchProvider?: SearchProviderId;
   searchApiKey?: string;
   supportsVision?: boolean;
+  contextWindow?: number;
 }
 
 export interface SessionDetails {

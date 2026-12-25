@@ -3,7 +3,7 @@ import {
   contextFileName,
   contextRangeLabel,
   formatContextDescription,
-} from "@native-agent/agent-core/context";
+} from "@native-agent/agent-core/chat-context";
 import type { ChatContextItem } from "@native-agent/agent-core/types";
 import { vscode } from "./vscodeApi";
 

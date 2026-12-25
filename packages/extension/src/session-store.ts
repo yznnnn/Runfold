@@ -482,6 +482,7 @@ export function buildModelHistory(events: SessionReplayEvent[]): ChatMessage[] {
     if (toolImageEntries.length > 0) {
       history.push({
         role: "user",
+        synthetic: "tool_image",
         content: buildToolImageMessageContent(
           toolImageEntries.map((entry) => ({
             toolName: entry.toolName,

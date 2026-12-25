@@ -1,6 +1,6 @@
 import * as path from "node:path";
 import type * as vscode from "vscode";
-import type { AgentConfig, SaveConfigInput } from "@native-agent/agent-core";
+import { DEFAULT_CONTEXT_WINDOW, type AgentConfig, type SaveConfigInput } from "@native-agent/agent-core";
 import { atomicWriteJson, readJsonWithRetry } from "./storage";
 
 const CONFIG_KEY = "nativeAgent.config";
@@ -8,6 +8,8 @@ const API_KEY_SECRET = "nativeAgent.apiKey";
 const SEARCH_API_KEY_SECRET = "nativeAgent.searchApiKey";
 const CONFIG_SCHEMA_VERSION = 1;
 const CREDENTIALS_SCHEMA_VERSION = 1;
+const MIN_CONTEXT_WINDOW = 1024;
+const MAX_CONTEXT_WINDOW = 2_000_000;
 
 export const DEFAULT_CONFIG: AgentConfig = {
   provider: "mock",
@@ -15,7 +17,16 @@ export const DEFAULT_CONFIG: AgentConfig = {
   model: "gpt-4o-mini",
   searchProvider: "deepseek",
   supportsVision: true,
+  contextWindow: DEFAULT_CONTEXT_WINDOW,
 };
+
+export function normalizeContextWindow(raw: unknown): number {
+  const value = typeof raw === "number" && Number.isFinite(raw) ? Math.round(raw) : Number.NaN;
+  if (!Number.isFinite(value)) {
+    return DEFAULT_CONTEXT_WINDOW;
+  }
+  return Math.min(MAX_CONTEXT_WINDOW, Math.max(MIN_CONTEXT_WINDOW, value));
+}
 
 export interface LoadedConfig {
   config: AgentConfig;
@@ -44,6 +55,7 @@ function normalizeConfig(raw: unknown): AgentConfig {
         : DEFAULT_CONFIG.model,
     searchProvider: stored.searchProvider === "off" ? "off" : "deepseek",
     supportsVision: stored.supportsVision !== false,
+    contextWindow: normalizeContextWindow(stored.contextWindow),
   };
 }
 
@@ -119,6 +131,7 @@ export class ConfigStore {
       model: String(input.model ?? "").trim() || DEFAULT_CONFIG.model,
       searchProvider: input.searchProvider === "off" ? "off" : "deepseek",
       supportsVision: input.supportsVision !== false,
+      contextWindow: normalizeContextWindow(input.contextWindow),
     };
     await atomicWriteJson(this.settingsPath, {
       schemaVersion: CONFIG_SCHEMA_VERSION,

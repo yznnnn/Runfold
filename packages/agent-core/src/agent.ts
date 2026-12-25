@@ -1,4 +1,4 @@
-import { buildRequestMessages, DEFAULT_MAX_CONTEXT_IMAGES } from "./context-window.ts";
+import { ContextManager, DEFAULT_MAX_CONTEXT_IMAGES } from "./context/index.ts";
 import { buildToolImageMessageContent } from "./image.ts";
 import type { ModelClient } from "./llm/types.ts";
 import { DEFAULT_SYSTEM_PROMPT } from "./system-prompt.ts";
@@ -13,6 +13,10 @@ export interface AgentSessionOptions {
   supportsVision?: boolean;
   /** 回传给模型的历史图片上限，默认 4 张 */
   maxContextImages?: number;
+  /** 模型上下文窗口大小（tokens），默认 128000，用于上下文预算与历史裁剪 */
+  contextWindow?: number;
+  /** 为模型输出预留的 tokens，默认 8192 */
+  maxOutputTokens?: number;
 }
 
 export interface SendParams {
@@ -35,24 +39,31 @@ export class AgentSession {
   private systemPrompt: string;
   private readonly toolRegistry: ToolRegistry;
   private readonly maxSteps: number;
-  private supportsVision: boolean;
-  private readonly maxContextImages: number;
+  private readonly contextManager: ContextManager;
 
   constructor(options: AgentSessionOptions) {
     this.systemPrompt = options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
     this.messages = [{ role: "system", content: this.systemPrompt }];
     this.toolRegistry = options.toolRegistry;
     this.maxSteps = options.maxSteps ?? 12;
-    this.supportsVision = options.supportsVision ?? true;
-    this.maxContextImages = Math.max(
-      0,
-      Math.floor(options.maxContextImages ?? DEFAULT_MAX_CONTEXT_IMAGES),
-    );
+    this.contextManager = new ContextManager({
+      ...(options.contextWindow !== undefined ? { contextWindow: options.contextWindow } : {}),
+      ...(options.maxOutputTokens !== undefined
+        ? { maxOutputTokens: options.maxOutputTokens }
+        : {}),
+      supportsVision: options.supportsVision ?? true,
+      maxContextImages: options.maxContextImages ?? DEFAULT_MAX_CONTEXT_IMAGES,
+    });
   }
 
   /** 按当前配置的模型能力决定请求中是否携带图片 */
   setSupportsVision(enabled: boolean): void {
-    this.supportsVision = enabled;
+    this.contextManager.setSupportsVision(enabled);
+  }
+
+  /** 模型配置变化时同步上下文预算窗口 */
+  setContextWindow(tokens: number): void {
+    this.contextManager.setContextWindow(tokens);
   }
 
   reset(): void {
@@ -115,11 +126,22 @@ export class AgentSession {
         const specs = this.toolRegistry.list().map((tool) => tool.spec);
         let streamedText = "";
         let streamedReasoning = "";
-        const requestMessages = buildRequestMessages(this.messages, {
-          supportsVision: this.supportsVision,
-          maxContextImages: this.maxContextImages,
-        });
-        const response = await model.complete(requestMessages, specs, {
+        const request = this.contextManager.buildRequest(this.messages, specs);
+        if (
+          request.stats.droppedMessages > 0 ||
+          request.stats.prunedToolResults > 0 ||
+          request.stats.overBudget
+        ) {
+          host.log?.(
+            `[context] step=${step} tokens=${request.stats.estimatedTokens}/${request.stats.inputBudgetTokens} ` +
+              `messages=${request.stats.requestMessages}/${request.stats.totalMessages} ` +
+              `droppedTurns=${request.stats.droppedTurns} droppedMessages=${request.stats.droppedMessages} ` +
+              `prunedTools=${request.stats.prunedToolResults} omittedImages=${request.stats.omittedImages} ` +
+              `calibration=${request.stats.calibration.toFixed(2)}` +
+              (request.stats.overBudget ? " overBudget=true" : ""),
+          );
+        }
+        const response = await model.complete(request.messages, specs, {
           signal,
           onReasoningDelta: (delta) => {
             streamedReasoning += delta;
@@ -132,6 +154,10 @@ export class AgentSession {
         });
 
         if (response.usage) {
+          this.contextManager.recordUsage(
+            response.usage.promptTokens,
+            request.stats.rawEstimatedTokens,
+          );
           onEvent({ type: "step_usage", usage: response.usage });
         }
 
@@ -256,6 +282,7 @@ export class AgentSession {
         if (toolImageEntries.length > 0) {
           this.messages.push({
             role: "user",
+            synthetic: "tool_image",
             content: buildToolImageMessageContent(
               toolImageEntries.map((entry) => ({
                 toolName: entry.toolName,

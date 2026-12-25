@@ -1151,6 +1151,8 @@ class NativeAgentController {
     const session = new AgentSession({
       toolRegistry: toolkit,
       systemPrompt: this.buildSystemPromptFromCapabilities(capabilities),
+      supportsVision: config.supportsVision,
+      contextWindow: config.contextWindow,
     });
     let turnCounter = 0;
     if (loaded) {
@@ -1775,6 +1777,7 @@ class NativeAgentController {
       runtime.toolkit.setCapabilities(capabilities);
       runtime.session.setSystemPrompt(this.buildSystemPromptFromCapabilities(capabilities));
       runtime.session.setSupportsVision(config.supportsVision);
+      runtime.session.setContextWindow(config.contextWindow);
       if (images.length > 0 && !config.supportsVision) {
         this.postToRuntime(runtime, {
           type: "notice",

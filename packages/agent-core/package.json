@@ -9,7 +9,8 @@
     ".": "./src/index.ts",
     "./types": "./src/types.ts",
     "./image": "./src/image.ts",
-    "./context": "./src/context.ts",
+    "./chat-context": "./src/chat-context.ts",
+    "./context": "./src/context/index.ts",
     "./session-log": "./src/session-log.ts"
   }
 }

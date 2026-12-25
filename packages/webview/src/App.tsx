@@ -20,7 +20,8 @@ import {
   contextKey,
   splitContentWithContexts,
   type ComposerContentSegment,
-} from "@native-agent/agent-core/context";
+} from "@native-agent/agent-core/chat-context";
+import { DEFAULT_CONTEXT_WINDOW } from "@native-agent/agent-core/context";
 import { FileRefChip, createFileRefElement } from "./FileRefChip";
 import { MarkdownView } from "./MarkdownView";
 import { vscode } from "./vscodeApi";
@@ -1800,6 +1801,7 @@ interface DraftConfig {
   searchProvider: SearchProviderId;
   searchApiKey: string;
   supportsVision: boolean;
+  contextWindow: string;
 }
 
 function SettingsPanel({
@@ -1853,6 +1855,18 @@ function SettingsPanel({
         <span>支持图片输入（视觉）</span>
       </label>
       <label className="field">
+        <span>上下文窗口（tokens）</span>
+        <input
+          type="number"
+          min={1024}
+          step={1024}
+          value={draft.contextWindow}
+          onChange={(event) => onChange({ contextWindow: event.target.value })}
+          placeholder={String(DEFAULT_CONTEXT_WINDOW)}
+          spellCheck={false}
+        />
+      </label>
+      <label className="field">
         <span>API Key</span>
         <input
           type="password"
@@ -1892,6 +1906,7 @@ function SettingsPanel({
         Mock 模式无需 API Key，可离线验证完整 Agent 链路。OpenAI 兼容模式支持任何提供
         /chat/completions 的服务（如 OpenAI、DeepSeek、本地模型网关）。
         「支持图片输入」仅在所选模型具备视觉能力时开启；关闭后图片会被省略并以文本占位告知模型。
+        「上下文窗口」用于估算上下文预算，超出时自动裁剪较早历史与超长工具结果，建议与模型实际窗口一致。
         联网搜索通过 DeepSeek Search / Fetch API 获取实时信息，搜索词与抓取的网页地址会发送给该服务；
         未单独配置搜索 API Key 时复用上方模型 API Key。
       </div>
@@ -3099,6 +3114,7 @@ function SettingsApp() {
     searchProvider: "deepseek",
     searchApiKey: "",
     supportsVision: true,
+    contextWindow: String(DEFAULT_CONTEXT_WINDOW),
   });
 
   useEffect(() => {
@@ -3136,6 +3152,7 @@ function SettingsApp() {
       searchProvider: "deepseek" as SearchProviderId,
       hasSearchApiKey: false,
       supportsVision: true,
+      contextWindow: DEFAULT_CONTEXT_WINDOW,
     };
     setDraft({
       provider: base.provider,
@@ -3145,10 +3162,12 @@ function SettingsApp() {
       searchProvider: base.searchProvider,
       searchApiKey: "",
       supportsVision: base.supportsVision,
+      contextWindow: String(base.contextWindow),
     });
   }, [config]);
 
   const saveSettings = () => {
+    const parsedContextWindow = Number(draft.contextWindow);
     vscode.postMessage({
       type: "save_config",
       config: {
@@ -3159,6 +3178,10 @@ function SettingsApp() {
         searchProvider: draft.searchProvider,
         searchApiKey: draft.searchApiKey.trim() || undefined,
         supportsVision: draft.supportsVision,
+        contextWindow:
+          Number.isFinite(parsedContextWindow) && parsedContextWindow > 0
+            ? Math.round(parsedContextWindow)
+            : undefined,
       },
     });
   };
