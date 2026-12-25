@@ -1,4 +1,3 @@
-import * as crypto from "node:crypto";
 import * as vscode from "vscode";
 import {
   AgentSession,
@@ -14,17 +13,15 @@ import {
   type WebviewToExtensionMessage,
 } from "@native-agent/agent-core";
 import { toPublicConfig, type ConfigStore } from "./config-store";
+import { SessionInteractions } from "./session/interactions";
 import type { LoadedSession, SessionStore } from "./session-store";
 import type { SkillManager } from "./skills/manager";
 import { isSafeFileId } from "./storage";
 import { CapabilityToolkit } from "./tools/index";
-import { normalizeImageAttachment, normalizeImages, normalizeQuestionResponse } from "./webview-input";
+import { normalizeImages, normalizeQuestionResponse } from "./webview-input";
 import type { WebviewViewHost } from "./webview-view-host";
 
 export const SESSION_VIEW_TYPE = "nativeAgent.session";
-
-const IMAGE_NORMALIZATION_TIMEOUT_MS = 20000;
-const IMAGE_NORMALIZATION_CACHE_LIMIT = 32;
 
 function maxTurnNumber(events: Array<{ turnId: string }>): number {
   let max = 0;
@@ -46,12 +43,6 @@ export interface SessionRuntime {
   runSeq: number;
   abortController?: AbortController;
   activeRunPromise?: Promise<void>;
-  pendingApprovals: Map<string, (approved: boolean) => void>;
-  pendingQuestions: Map<string, (response: UserQuestionResponse) => void>;
-  pendingImageRequests: Map<
-    string,
-    (response: { image?: ImageAttachment; error?: string }) => void
-  >;
   /** Webview 是否已完成初始化握手，未完成前上下文先暂存在 pendingContexts */
   webviewReady: boolean;
   pendingContexts: ChatContextItem[];
@@ -91,16 +82,21 @@ export interface SessionManagerOptions {
 
 /**
  * 会话运行时与面板生命周期管理器：
- * 维护 SessionRuntime 注册表、会话标签页与序列化恢复、会话列表广播，
- * 以及运行期的审批/提问/图片归一化等待交互。
+ * 维护 SessionRuntime 注册表、会话标签页与序列化恢复、会话列表广播与消息路由，
+ * 运行期的审批/提问/图片归一化等待交互委托给 SessionInteractions。
  */
 export class SessionManager {
   private readonly runtimes = new Map<string, SessionRuntime>();
   private readonly openingSessions = new Set<string>();
-  private readonly imageNormalizationCache = new Map<string, ImageAttachment>();
+  private readonly interactions: SessionInteractions;
   private activeSessionId: string | null = null;
 
-  constructor(private readonly options: SessionManagerOptions) {}
+  constructor(private readonly options: SessionManagerOptions) {
+    this.interactions = new SessionInteractions({
+      output: options.output,
+      viewHost: options.viewHost,
+    });
+  }
 
   listRuntimes(): SessionRuntime[] {
     return [...this.runtimes.values()];
@@ -319,55 +315,23 @@ export class SessionManager {
   }
 
   requestApproval(runtime: SessionRuntime, request: ApprovalRequest): Promise<boolean> {
-    if (!runtime.panel) {
-      return Promise.resolve(false);
-    }
-    this.options.output.appendLine(
-      `[approval] id=${request.id} session=${runtime.sessionId} tool=${request.toolName} summary=${request.summary}`,
-    );
-    return new Promise<boolean>((resolve) => {
-      runtime.pendingApprovals.set(request.id, resolve);
-      this.options.viewHost.postToRuntime(runtime, { type: "approval_request", request });
-    });
+    return this.interactions.requestApproval(runtime, request);
   }
 
   requestQuestion(
     runtime: SessionRuntime,
     request: UserQuestionRequest,
   ): Promise<UserQuestionResponse> {
-    if (!runtime.panel) {
-      return Promise.resolve({ status: "cancelled" });
-    }
-    this.options.output.appendLine(
-      `[question] id=${request.id} session=${runtime.sessionId} questions=${request.questions.length}`,
-    );
-    return new Promise<UserQuestionResponse>((resolve) => {
-      runtime.pendingQuestions.set(request.id, resolve);
-    });
+    return this.interactions.requestQuestion(runtime, request);
   }
 
   /** 工具读取图片时复用 Webview 的 canvas 归一化管线，并缓存结果避免重复压缩 */
-  async normalizeImageForModel(
+  normalizeImageForModel(
     runtime: SessionRuntime,
     dataUrl: string,
     name: string,
   ): Promise<ImageAttachment> {
-    const cacheKey = crypto.createHash("sha256").update(dataUrl).digest("hex");
-    const cached = this.imageNormalizationCache.get(cacheKey);
-    if (cached) {
-      this.imageNormalizationCache.delete(cacheKey);
-      this.imageNormalizationCache.set(cacheKey, cached);
-      return { ...cached, ...(name ? { name } : {}) };
-    }
-    const normalized = await this.requestImageNormalization(runtime, dataUrl, name);
-    this.imageNormalizationCache.set(cacheKey, normalized);
-    if (this.imageNormalizationCache.size > IMAGE_NORMALIZATION_CACHE_LIMIT) {
-      const oldest = this.imageNormalizationCache.keys().next().value;
-      if (oldest !== undefined) {
-        this.imageNormalizationCache.delete(oldest);
-      }
-    }
-    return normalized;
+    return this.interactions.normalizeImageForModel(runtime, dataUrl, name);
   }
 
   private async createNewSessionInternal(): Promise<void> {
@@ -411,9 +375,6 @@ export class SessionManager {
       turnCounter,
       busy: false,
       runSeq: 0,
-      pendingApprovals: new Map(),
-      pendingQuestions: new Map(),
-      pendingImageRequests: new Map(),
       webviewReady: false,
       pendingContexts: [],
       panelDisposables: [],
@@ -464,9 +425,9 @@ export class SessionManager {
       disposable.dispose();
     }
     runtime.abortController?.abort();
-    this.rejectAllApprovals(runtime);
-    this.rejectAllQuestions(runtime);
-    this.rejectAllImageRequests(runtime, "会话已关闭");
+    this.interactions.rejectAllApprovals(runtime);
+    this.interactions.rejectAllQuestions(runtime);
+    this.interactions.rejectAllImageRequests(runtime, "会话已关闭");
     if (!runtime.busy && this.runtimes.get(runtime.sessionId) === runtime) {
       this.runtimes.delete(runtime.sessionId);
       void this.options.closeBrowserSession(runtime.sessionId);
@@ -514,11 +475,11 @@ export class SessionManager {
         break;
       }
       case "approval_response": {
-        this.resolveApproval(runtime, message.requestId, Boolean(message.approved));
+        this.interactions.resolveApproval(runtime, message.requestId, Boolean(message.approved));
         break;
       }
       case "answer_question": {
-        this.resolveQuestion(
+        this.interactions.resolveQuestion(
           runtime,
           message.requestId,
           normalizeQuestionResponse(message.response),
@@ -526,14 +487,14 @@ export class SessionManager {
         break;
       }
       case "normalize_image_response": {
-        this.resolveImageNormalization(runtime, message);
+        this.interactions.resolveImageNormalization(runtime, message);
         break;
       }
       case "abort": {
         runtime.abortController?.abort();
-        this.rejectAllApprovals(runtime);
-        this.rejectAllQuestions(runtime);
-        this.rejectAllImageRequests(runtime, "已中止");
+        this.interactions.rejectAllApprovals(runtime);
+        this.interactions.rejectAllQuestions(runtime);
+        this.interactions.rejectAllImageRequests(runtime, "已中止");
         break;
       }
       case "get_session_details": {
@@ -581,128 +542,4 @@ export class SessionManager {
     }
   }
 
-  private resolveApproval(
-    runtime: SessionRuntime,
-    requestId: string,
-    approved: boolean,
-  ): void {
-    const resolve = runtime.pendingApprovals.get(requestId);
-    if (!resolve) {
-      return;
-    }
-    runtime.pendingApprovals.delete(requestId);
-    resolve(approved);
-    this.options.viewHost.postToRuntime(runtime, {
-      type: "approval_resolved",
-      requestId,
-      approved,
-    });
-  }
-
-  private rejectAllApprovals(runtime: SessionRuntime): void {
-    if (runtime.pendingApprovals.size === 0) {
-      return;
-    }
-    const pending = [...runtime.pendingApprovals.entries()];
-    runtime.pendingApprovals.clear();
-    for (const [requestId, resolve] of pending) {
-      resolve(false);
-      this.options.viewHost.postToRuntime(runtime, {
-        type: "approval_resolved",
-        requestId,
-        approved: false,
-      });
-    }
-  }
-
-  private resolveImageNormalization(
-    runtime: SessionRuntime,
-    message: Extract<WebviewToExtensionMessage, { type: "normalize_image_response" }>,
-  ): void {
-    const resolve = runtime.pendingImageRequests.get(message.requestId);
-    if (!resolve) {
-      return;
-    }
-    runtime.pendingImageRequests.delete(message.requestId);
-    const image = normalizeImageAttachment(message.image);
-    if (image) {
-      resolve({ image });
-    } else {
-      resolve({ error: message.error || "图片归一化返回无效结果" });
-    }
-  }
-
-  private rejectAllImageRequests(runtime: SessionRuntime, reason: string): void {
-    if (runtime.pendingImageRequests.size === 0) {
-      return;
-    }
-    const pending = [...runtime.pendingImageRequests.values()];
-    runtime.pendingImageRequests.clear();
-    for (const resolve of pending) {
-      resolve({ error: reason });
-    }
-  }
-
-  private requestImageNormalization(
-    runtime: SessionRuntime,
-    dataUrl: string,
-    name: string,
-  ): Promise<ImageAttachment> {
-    if (!runtime.panel) {
-      return Promise.reject(new Error("当前没有可用的会话窗口，无法压缩图片"));
-    }
-    const requestId = crypto.randomUUID();
-    return new Promise<ImageAttachment>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        if (!runtime.pendingImageRequests.delete(requestId)) {
-          return;
-        }
-        reject(new Error("图片归一化超时"));
-      }, IMAGE_NORMALIZATION_TIMEOUT_MS);
-      runtime.pendingImageRequests.set(requestId, ({ image, error }) => {
-        clearTimeout(timer);
-        if (image) {
-          resolve(image);
-        } else {
-          reject(new Error(error || "图片归一化失败"));
-        }
-      });
-      this.options.viewHost.postToRuntime(runtime, {
-        type: "normalize_image_request",
-        requestId,
-        dataUrl,
-        name,
-      });
-    });
-  }
-
-  private resolveQuestion(
-    runtime: SessionRuntime,
-    requestId: string,
-    response: UserQuestionResponse,
-  ): void {
-    const resolve = runtime.pendingQuestions.get(requestId);
-    if (!resolve) {
-      return;
-    }
-    runtime.pendingQuestions.delete(requestId);
-    this.options.output.appendLine(
-      `[question] id=${requestId} session=${runtime.sessionId} status=${response.status}`,
-    );
-    resolve(response);
-  }
-
-  private rejectAllQuestions(runtime: SessionRuntime): void {
-    if (runtime.pendingQuestions.size === 0) {
-      return;
-    }
-    const pending = [...runtime.pendingQuestions.entries()];
-    runtime.pendingQuestions.clear();
-    for (const [requestId, resolve] of pending) {
-      this.options.output.appendLine(
-        `[question] id=${requestId} session=${runtime.sessionId} status=cancelled`,
-      );
-      resolve({ status: "cancelled" });
-    }
-  }
 }
