@@ -311,7 +311,7 @@ type BrowserPanelCommand =
 - `packages/extension/src/browser/screencast.ts`：`PageScreencast`，CDP `Page.startScreencast` 连续帧采集、ack 背压与帧率控制、页面切换/关闭清理。
 - `packages/extension/src/browser/launcher.ts`：按平台探测系统浏览器可执行文件。
 - `packages/extension/src/browser/snapshot.ts`：基于可见 DOM 遍历的页面结构序列化、查找过滤与 ref 注册。
-- `packages/extension/src/tools/browser/tools.ts`、`specs.ts`：`browser_*` 工具声明（`specs.ts`）与参数校验、会话级审批、对话框提示、结果格式化（`tools.ts`）。
+- `packages/extension/src/tools/browser/`：`tools.ts` 为工具集门面，`specs.ts` 声明 `browser_*` 工具规格，`runtime.ts` 提供会话获取、投影面板准备与信任审批共享运行时，`interaction-tools.ts` 注册页面交互工具（navigate / snapshot / click / type / select_option / press_key / wait_for / screenshot / back），`inspection-tools.ts` 注册查找、标签页、控制台/网络与对话框工具，`format.ts` 提供纯参数校验与结果格式化。
 - `packages/extension/src/browser/panel.ts`：编辑器 WebviewPanel 管理与消息桥接、事件缓存、标题同步、可见性驱动的连续画面启停与面板恢复。
 - `packages/extension/src/browser/protocol.ts`：扩展与浏览器 Webview 的消息类型。
 - `packages/extension/src/browser/security.ts`：URL 协议校验与云元数据/链路本地地址拦截。
@@ -319,10 +319,11 @@ type BrowserPanelCommand =
 - `packages/webview/src/browser/main.tsx`、`BrowserView.tsx`、`BrowserToolbar.tsx`、`useFrameRenderer.ts`、`useInputBridge.ts`、`frame.ts`、`browserApi.ts`、`browser.css`：独立浏览器投影前端入口；`main.tsx` 持久化 `sessionId` 供面板恢复；`useFrameRenderer` 负责帧解码/绘制/尺寸监听，`useInputBridge` 负责人工接管输入桥，`BrowserToolbar` 负责地址栏与导航按钮。
 - `packages/extension/test/browser-security.test.mjs`：URL 校验与请求拦截单元测试。
 - `packages/extension/test/browser-refs.test.mjs`：ref 注册表映射重建、格式与失效校验单元测试。
+- `packages/extension/test/browser-tool-format.test.mjs`：浏览器工具参数校验与结果格式化单元测试。
 
 ### 修改文件（已实现）
 
-- `package.json`：新增固定版本 `playwright-core` 依赖；新增 `test:browser` 与 `test:browser-refs` 脚本。
+- `package.json`：新增固定版本 `playwright-core` 依赖；新增 `test:browser`、`test:browser-refs` 与 `test:browser-tools` 脚本。
 - `scripts/build.mjs`：新增浏览器 Webview 构建入口（产物 `dist/browser.js`、`dist/browser.css`）；复制 `playwright-core` 到 `dist/node_modules`。
 - `packages/extension/src/browser/bridge.ts`：`BrowserBridge` 内部初始化 `BrowserManager` / `BrowserPanelManager` / 开关设置，处理能力管理开关与状态、打开浏览器面板、投影命令路由、会话删除/关闭与扩展停用时清理；`extension-coordinator.ts` 仅负责装配，并通过回调在开关变化后刷新会话能力与广播；`extension.ts` 仅负责激活入口与注册。
 - `packages/agent-core/src/capability.ts`、`system-prompt.ts`：系统提示词由内核骨架与能力片段（`toolLines` / `rules` / `sections`）拼装，不再为单个能力开布尔选项；浏览器片段位于 `packages/extension/src/tools/browser/prompt.ts`。
@@ -360,7 +361,8 @@ type BrowserPanelCommand =
 
 - **单元测试（已实现部分）**：
   - `pnpm run test:browser` 覆盖 URL 协议校验、云元数据/链路本地地址拦截与请求拦截规则。
-  - 快照 ref 注册表、浏览器探测顺序、面板坐标换算可作为后续补充测试项。
+  - `pnpm run test:browser-refs` 覆盖 ref 注册表映射重建、格式与失效校验；`pnpm run test:browser-tools` 覆盖工具层参数校验与结果格式化。
+  - 浏览器探测顺序、面板坐标换算可作为后续补充测试项。
 - **集成测试（已通过临时 fixture 验证）**：
   - 本地 HTTP fixture 页面（标题、段落、按钮点击更新文本、链接跳转、表单输入、下拉选择与提交）配合无头 Edge 验证导航、快照、点击、输入、选择、等待、返回、截图、帧事件与关闭事件。
   - 工具层验证审批拒绝不创建会话、不打开面板；首次批准后同会话后续动作不再重复审批；非法 URL 不触发审批。
