@@ -88,7 +88,7 @@ assistant_start(step)           # 开启一个 step（同一 turn 内可多次�
 | 图片治理 | `AgentSession.buildRequestMessages()`（[agent.ts](../packages/agent-core/src/agent.ts)） | 按 `supportsVision` 与最近 4 张原图上限生成请求快照，省略的图片替换为文本占位 |
 | 事件流 | `AgentEvent`（[types.ts](../packages/agent-core/src/types.ts)） | `assistant_start` / `reasoning_delta` / `text_delta` / `step_usage` / `tool_start` / `tool_result` / `done` / `aborted` / `error` |
 
-模型协议转换（[openai.ts](../packages/agent-core/src/models/openai.ts)）：
+模型协议转换（[openai.ts](../packages/agent-core/src/llm/providers/openai.ts)）：
 
 - 流式响应分别解析 `delta.reasoning_content`、`delta.content`、`delta.tool_calls`；
 - 历史中的 assistant 消息带有 `reasoning` 时，以 `reasoning_content` 字段回传给接口；

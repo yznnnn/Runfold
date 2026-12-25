@@ -22,7 +22,7 @@ packages/              # pnpm workspace，各包依赖与公共导出见各自 p
     src/agent.ts       # AgentSession：消息循环、工具调度、审批、取消
     src/tools.ts       # 文件/命令/联网工具的定义与执行
     src/search.ts      # SearchProvider 抽象与 DeepSeek Search API 实现
-    src/models/        # Mock 与 OpenAI 兼容模型客户端
+    src/llm/           # LLM 接入模块：ModelClient 端口、providers/ 适配器与工厂
   extension/           # native-agent-poc：VS Code 扩展（AgentHost 适配、面板宿主、浏览器控制、MCP/Skill）
   webview/             # @native-agent/webview：React Webview UI（对话、历史、设置、能力管理、浏览器投影）
 scripts/

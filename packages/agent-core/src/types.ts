@@ -252,27 +252,6 @@ export type AgentEvent =
   | { type: "aborted"; meta?: TurnMeta }
   | { type: "error"; message: string; meta?: TurnMeta };
 
-export interface ModelRequestOptions {
-  signal?: AbortSignal;
-  onReasoningDelta?: (delta: string) => void;
-  onTextDelta?: (delta: string) => void;
-}
-
-export interface ModelResponse {
-  text: string;
-  reasoning?: string;
-  usage?: TokenUsage;
-  toolCalls: ToolCall[];
-}
-
-export interface ModelClient {
-  complete(
-    messages: ChatMessage[],
-    tools: ToolSpec[],
-    options: ModelRequestOptions,
-  ): Promise<ModelResponse>;
-}
-
 export interface ToolContext {
   host: AgentHost;
   signal?: AbortSignal;

@@ -1,11 +1,11 @@
 import { buildToolImageMessageContent } from "./image";
+import type { ModelClient } from "./llm/types";
 import { normalizeHttpUrl } from "./search";
 import type {
   AgentEvent,
   AgentHost,
   ChatMessage,
   ImageAttachment,
-  ModelClient,
   ToolCall,
   ToolDefinition,
 } from "./types";
