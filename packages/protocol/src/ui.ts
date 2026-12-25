@@ -19,6 +19,7 @@ export interface PublicConfig extends AgentConfig {
 
 export interface ModelOptionInfo {
   id: string;
+  name?: string;
   contextWindow?: number;
   maxOutputTokens?: number;
   supportsVision?: boolean;
@@ -31,11 +32,22 @@ export interface ProviderPresetInfo {
   id: string;
   label: string;
   protocol: string;
+  /** 鉴权方式：缺省为静态 API Key，siwc 为 ChatGPT 订阅 OAuth */
+  auth?: "api-key" | "siwc";
   defaultBaseUrl: string;
   defaultModel: string;
   defaultSupportsVision: boolean;
   defaultContextWindow: number;
   models: readonly ModelOptionInfo[];
+}
+
+/** SIWC（ChatGPT 订阅）登录状态与账号可用模型 */
+export interface SiwcStatusInfo {
+  loggedIn: boolean;
+  pending: boolean;
+  email?: string;
+  planEnabled?: boolean;
+  models?: ModelOptionInfo[];
 }
 
 export interface SaveConfigInput {
@@ -146,6 +158,8 @@ export type WebviewToExtensionMessage =
   | { type: "rename_session"; id: string; title: string }
   | { type: "get_session_details" }
   | { type: "save_config"; config: SaveConfigInput }
+  | { type: "siwc_login" }
+  | { type: "siwc_logout" }
   | { type: "export_html"; bodyHtml: string }
   | { type: "open_context"; context: ChatContextItem }
   | { type: "open_url"; url: string }
@@ -166,7 +180,9 @@ export type ExtensionToWebviewMessage =
       busy: boolean;
       systemPrompt: string;
       skills?: AvailableSkillInfo[];
+      siwc?: SiwcStatusInfo;
     }
+  | { type: "siwc_status"; siwc: SiwcStatusInfo }
   | { type: "available_skills"; skills: AvailableSkillInfo[] }
   | { type: "agent_event"; event: AgentEvent }
   | { type: "approval_request"; request: ApprovalRequest }

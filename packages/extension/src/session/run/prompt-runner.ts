@@ -39,6 +39,8 @@ export interface PromptRunnerOptions {
   ): Capability[];
   buildSystemPromptFromCapabilities(capabilities: readonly Capability[]): string;
   refreshBalance(config: AgentConfig, apiKey: string | undefined): Promise<void>;
+  /** SIWC 动态令牌回调；配置为 ChatGPT 订阅来源时使用 */
+  siwcTokenProvider?: () => Promise<string>;
 }
 
 /** 单轮对话执行器：驱动 AgentSession，并将事件记录与标题生成分别委托出去 */
@@ -50,6 +52,7 @@ export class PromptRunner {
       output: options.output,
       sessionStore: options.sessionStore,
       sessionManager: options.sessionManager,
+      siwcTokenProvider: options.siwcTokenProvider,
     });
   }
 
@@ -187,7 +190,7 @@ export class PromptRunner {
       const debugPrompt = process.env.NATIVE_AGENT_DEBUG_PROMPT === "1";
       const model = createModelClient(
         config,
-        apiKey,
+        { apiKey, tokenProvider: this.options.siwcTokenProvider },
         debugPrompt ? (line) => output.appendLine(line) : undefined,
       );
       output.appendLine(

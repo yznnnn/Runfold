@@ -12,6 +12,8 @@ export interface TitleGeneratorOptions {
   output: vscode.OutputChannel;
   sessionStore: SessionStore;
   sessionManager: SessionManager;
+  /** SIWC 动态令牌回调；配置为 ChatGPT 订阅来源时使用 */
+  siwcTokenProvider?: () => Promise<string>;
 }
 
 /** 新会话标题生成：异步调用当前模型生成简洁标题，失败或超时保留首条消息摘要 */
@@ -32,7 +34,10 @@ export class TitleGenerator {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TITLE_TIMEOUT_MS);
     try {
-      const model = createModelClient({ ...config, searchProvider: "off" }, apiKey);
+      const model = createModelClient(
+        { ...config, searchProvider: "off" },
+        { apiKey, tokenProvider: this.options.siwcTokenProvider },
+      );
       const response = await model.complete(
         [
           { role: "system", content: TITLE_SYSTEM_PROMPT },

@@ -1988,6 +1988,90 @@ button.ask-user-option:hover {
   gap: 6px;
 }
 
+.siwc-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 6px;
+  border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.25));
+  background: var(--vscode-editorWidget-background, transparent);
+  font-size: 12px;
+}
+
+.siwc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.siwc-badge {
+  font-size: 10px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--vscode-button-background, #0e639c) 18%, transparent);
+  color: var(--vscode-foreground);
+  white-space: nowrap;
+}
+
+.siwc-badge.warn {
+  background: color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 22%, transparent);
+}
+
+.siwc-desc {
+  opacity: 0.75;
+  line-height: 1.5;
+  font-size: 11px;
+}
+
+.siwc-account {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.siwc-email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.siwc-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 11px;
+  opacity: 0.75;
+}
+
+.link-button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--vscode-textLink-foreground, #3794ff);
+  font: inherit;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  text-decoration: underline;
+}
+
+.siwc-hint {
+  font-size: 11px;
+  opacity: 0.7;
+  line-height: 1.5;
+}
+
+.siwc-box .btn {
+  align-self: flex-start;
+}
+
 .camera-overlay {
   position: absolute;
   inset: 0;

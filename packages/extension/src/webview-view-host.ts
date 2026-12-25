@@ -5,6 +5,7 @@ import { listProviderPresets } from "@native-agent/llm";
 import type {
   ExtensionToWebviewMessage,
   SaveConfigInput,
+  SiwcStatusInfo,
   WebviewToExtensionMessage,
 } from "@native-agent/protocol";
 import { toPublicConfig, type ConfigStore } from "./config-store";
@@ -27,6 +28,9 @@ export interface WebviewViewActions {
   deleteSession(id: string): Promise<void>;
   renameSession(id: string, title: string): Promise<void>;
   saveConfig(input: SaveConfigInput): Promise<void>;
+  getSiwcStatus(): Promise<SiwcStatusInfo>;
+  siwcLogin(): Promise<void>;
+  siwcLogout(): Promise<void>;
   setBrowserEnabled(enabled: boolean): Promise<void>;
   broadcastSessionList(): void;
   broadcastCapabilities(): void;
@@ -139,6 +143,7 @@ export class WebviewViewHost {
     if (message.type === "init") {
       await actions.ensureInitialized();
       const { config, apiKey, searchApiKey } = await configStore.load();
+      const siwc = kind === "settings" ? await actions.getSiwcStatus() : undefined;
       this.post(kind, {
         type: "init",
         config: toPublicConfig(config, apiKey, searchApiKey),
@@ -146,6 +151,7 @@ export class WebviewViewHost {
         busy: false,
         systemPrompt: actions.buildSystemPrompt(config, apiKey, searchApiKey),
         skills: skillManager.getPromptSkills(),
+        ...(siwc ? { siwc } : {}),
       });
       if (kind === "history") {
         actions.broadcastSessionList();
@@ -178,9 +184,27 @@ export class WebviewViewHost {
       }
       return;
     }
-    if (kind === "settings" && message.type === "save_config") {
-      await actions.saveConfig(message.config);
-      return;
+    if (kind === "settings") {
+      switch (message.type) {
+        case "save_config":
+          await actions.saveConfig(message.config);
+          return;
+        case "siwc_login":
+          await actions.siwcLogin();
+          return;
+        case "siwc_logout":
+          await actions.siwcLogout();
+          return;
+        case "open_url": {
+          const url = String(message.url ?? "").trim();
+          if (/^https?:\/\//i.test(url)) {
+            await vscode.env.openExternal(vscode.Uri.parse(url));
+          }
+          return;
+        }
+        default:
+          return;
+      }
     }
     if (kind === "capabilities") {
       await actions.ensureInitialized();

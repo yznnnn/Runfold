@@ -5,7 +5,13 @@ import {
   type AgentConfig,
   type Capability,
 } from "@native-agent/agent-core";
-import type { ProviderBalance, SaveConfigInput } from "@native-agent/protocol";
+import type { SiwcStatus } from "@native-agent/llm";
+import type {
+  ModelOptionInfo,
+  ProviderBalance,
+  SaveConfigInput,
+  SiwcStatusInfo,
+} from "@native-agent/protocol";
 import { fetchProviderBalance } from "./balance";
 import { BrowserBridge } from "./browser/bridge";
 import { ConfigStore, toPublicConfig } from "./config-store";
@@ -13,6 +19,7 @@ import { HtmlExporter } from "./export-html";
 import { describeRuntimeEnvironment } from "./host";
 import { McpManager } from "./mcp/manager";
 import { PromptRunner, SessionManager, SessionStore } from "./session";
+import { SiwcAuthService } from "./siwc-auth-service";
 import { SkillManager } from "./skills/manager";
 import { assembleCapabilities } from "./tools/index";
 import { WebviewViewHost } from "./webview-view-host";
@@ -27,6 +34,9 @@ const DISABLE_AI_FEATURES_SETTING = "chat.disableAIFeatures";
 export class ExtensionCoordinator {
   private readonly environmentText: string;
   private readonly configStore: ConfigStore;
+  private readonly siwcAuthService: SiwcAuthService;
+  private siwcModels: ModelOptionInfo[] = [];
+  private siwcModelsLoading?: Promise<void>;
   private readonly sessionStore: SessionStore;
   private readonly mcpManager: McpManager;
   private readonly skillManager: SkillManager;
@@ -50,6 +60,10 @@ export class ExtensionCoordinator {
     const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     this.environmentText = describeRuntimeEnvironment(workspaceRoot);
     this.configStore = new ConfigStore(context, log);
+    this.siwcAuthService = new SiwcAuthService({
+      dataDir: context.globalStorageUri.fsPath,
+      log,
+    });
     this.sessionStore = new SessionStore(context.globalStorageUri.fsPath, workspaceRoot, log);
     this.mcpManager = new McpManager({
       dataDir: context.globalStorageUri.fsPath,
@@ -93,6 +107,9 @@ export class ExtensionCoordinator {
         deleteSession: (id) => this.sessionManager.deleteSession(id),
         renameSession: (id, title) => this.sessionManager.renameSession(id, title),
         saveConfig: (input) => this.saveConfig(input),
+        getSiwcStatus: () => this.getSiwcStatusInfo(),
+        siwcLogin: () => this.handleSiwcLogin(),
+        siwcLogout: () => this.handleSiwcLogout(),
         setBrowserEnabled: (enabled) => this.browserBridge.setBrowserEnabled(enabled),
         broadcastSessionList: () => this.sessionManager.broadcastSessionList(),
         broadcastCapabilities: () => this.broadcastCapabilities(),
@@ -150,6 +167,7 @@ export class ExtensionCoordinator {
       buildSystemPromptFromCapabilities: (capabilities) =>
         this.buildSystemPromptFromCapabilities(capabilities),
       refreshBalance: (config, apiKey) => this.refreshBalance(config, apiKey),
+      siwcTokenProvider: () => this.siwcAuthService.getAccessToken(),
     });
 
     this.mcpManager.onDidChange(() => {
@@ -325,6 +343,127 @@ export class ExtensionCoordinator {
     }
   }
 
+  private async getSiwcStatusInfo(): Promise<SiwcStatusInfo> {
+    try {
+      const status = await this.siwcAuthService.getStatus();
+      if (status.loggedIn && this.siwcModels.length === 0) {
+        void this.refreshSiwcModels();
+      }
+      return this.buildSiwcStatusInfo(status);
+    } catch (error) {
+      this.output.appendLine(
+        `[siwc] 读取登录状态失败：${error instanceof Error ? error.message : String(error)}`,
+      );
+      return { loggedIn: false, pending: false };
+    }
+  }
+
+  private buildSiwcStatusInfo(status: SiwcStatus): SiwcStatusInfo {
+    return {
+      ...status,
+      ...(status.loggedIn && this.siwcModels.length > 0 ? { models: this.siwcModels } : {}),
+    };
+  }
+
+  private async postSiwcStatus(status?: SiwcStatus): Promise<void> {
+    const current = status ?? (await this.siwcAuthService.getStatus());
+    this.webviewViewHost.post("settings", {
+      type: "siwc_status",
+      siwc: this.buildSiwcStatusInfo(current),
+    });
+  }
+
+  /** 拉取当前 ChatGPT 账号可用模型列表并推送到设置界面 */
+  private refreshSiwcModels(): Promise<void> {
+    if (this.siwcModelsLoading) {
+      return this.siwcModelsLoading;
+    }
+    const task = (async () => {
+      try {
+        const { config } = await this.configStore.load();
+        const baseUrl = config.provider === "openai-siwc" ? config.baseUrl : "";
+        const models = await this.siwcAuthService.listModels(baseUrl);
+        this.siwcModels = models;
+        this.output.appendLine(
+          `[siwc] 已获取可用模型 ${models.length} 个${models.length > 0 ? `：${models.map((model) => model.id).join(", ")}` : ""}`,
+        );
+        await this.postSiwcStatus();
+      } catch (error) {
+        this.output.appendLine(
+          `[siwc] 获取模型列表失败：${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    })().finally(() => {
+      if (this.siwcModelsLoading === task) {
+        this.siwcModelsLoading = undefined;
+      }
+    });
+    this.siwcModelsLoading = task;
+    return task;
+  }
+
+  private async handleSiwcLogin(): Promise<void> {
+    try {
+      const current = await this.siwcAuthService.getStatus();
+      if (!current.loggedIn) {
+        await this.postSiwcStatus({ ...current, pending: true });
+      }
+      const status = await this.siwcAuthService.login();
+      this.output.appendLine(
+        `[siwc] 登录完成 email=${status.email ?? "unknown"} planEnabled=${status.planEnabled === true}`,
+      );
+      this.siwcModels = [];
+      await this.postSiwcStatus(status);
+      if (!status.planEnabled) {
+        this.webviewViewHost.post("settings", {
+          type: "notice",
+          level: "error",
+          message:
+            "已登录 ChatGPT，但授权未包含使用订阅额度的权限（chatgpt.tokens.use.direct）。请在 ChatGPT 设置中允许该应用使用订阅额度后重新登录并同意授权。",
+        });
+      } else {
+        this.webviewViewHost.post("settings", {
+          type: "notice",
+          level: "info",
+          message: `已登录 ChatGPT${status.email ? `：${status.email}` : ""}`,
+        });
+      }
+      void this.refreshSiwcModels();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.output.appendLine(`[siwc] 登录失败：${message}`);
+      await this.postSiwcStatus().catch(() => undefined);
+      this.webviewViewHost.post("settings", {
+        type: "notice",
+        level: "error",
+        message: `ChatGPT 登录失败：${message}`,
+      });
+    }
+  }
+
+  private async handleSiwcLogout(): Promise<void> {
+    try {
+      await this.siwcAuthService.logout();
+      this.siwcModels = [];
+      this.output.appendLine("[siwc] 已退出 ChatGPT 登录");
+      await this.postSiwcStatus();
+      this.webviewViewHost.post("settings", {
+        type: "notice",
+        level: "info",
+        message: "已退出 ChatGPT 登录",
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.output.appendLine(`[siwc] 退出登录失败：${message}`);
+      await this.postSiwcStatus().catch(() => undefined);
+      this.webviewViewHost.post("settings", {
+        type: "notice",
+        level: "error",
+        message: `退出 ChatGPT 登录失败：${message}`,
+      });
+    }
+  }
+
   private async saveConfig(input: SaveConfigInput): Promise<void> {
     try {
       const { config, apiKey, searchApiKey } = await this.configStore.save(input);
@@ -337,6 +476,9 @@ export class ExtensionCoordinator {
         });
       }
       void this.refreshBalance(config, apiKey);
+      if (config.provider === "openai-siwc" && this.siwcModels.length === 0) {
+        void this.refreshSiwcModels();
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.output.appendLine(`[config] 保存设置失败：${message}`);

@@ -4,6 +4,7 @@ import type {
   ExtensionToWebviewMessage,
   ProviderPresetInfo,
   PublicConfig,
+  SiwcStatusInfo,
 } from "@native-agent/protocol";
 import { NoticeBanner, type NoticeState } from "../components/NoticeBanner";
 import { SettingsPanel, type DraftConfig } from "../components/SettingsPanel";
@@ -12,6 +13,7 @@ import { vscode } from "../vscodeApi";
 export function SettingsApp() {
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [providers, setProviders] = useState<readonly ProviderPresetInfo[]>([]);
+  const [siwc, setSiwc] = useState<SiwcStatusInfo | null>(null);
   const [notice, setNotice] = useState<NoticeState | null>(null);
   const [draft, setDraft] = useState<DraftConfig>({
     provider: "mock",
@@ -31,6 +33,11 @@ export function SettingsApp() {
         case "init": {
           setConfig(message.config);
           setProviders(message.providers);
+          setSiwc(message.siwc ?? null);
+          break;
+        }
+        case "siwc_status": {
+          setSiwc(message.siwc);
           break;
         }
         case "config_saved": {
@@ -94,6 +101,21 @@ export function SettingsApp() {
     });
   };
 
+  const siwcLogin = () => {
+    setSiwc((current) => ({
+      loggedIn: current?.loggedIn ?? false,
+      pending: true,
+      ...(current?.email ? { email: current.email } : {}),
+      ...(current?.planEnabled !== undefined ? { planEnabled: current.planEnabled } : {}),
+      ...(current?.models ? { models: current.models } : {}),
+    }));
+    vscode.postMessage({ type: "siwc_login" });
+  };
+
+  const siwcLogout = () => {
+    vscode.postMessage({ type: "siwc_logout" });
+  };
+
   const updateDraft = (patch: Partial<DraftConfig>) => {
     setDraft((current) => {
       const next = { ...current, ...patch };
@@ -134,8 +156,12 @@ export function SettingsApp() {
         draft={draft}
         config={config}
         providers={providers}
+        siwc={siwc}
         onChange={updateDraft}
         onSave={saveSettings}
+        onSiwcLogin={siwcLogin}
+        onSiwcLogout={siwcLogout}
+        onOpenUrl={(url) => vscode.postMessage({ type: "open_url", url })}
       />
     </div>
   );
