@@ -302,11 +302,13 @@ type BrowserPanelCommand =
 ### 新增文件（已实现）
 
 - `packages/extension/src/browser/manager.ts`：`BrowserManager`，浏览器启动、会话上下文管理、请求拦截、空闲回收、信任状态与连续画面开关。
-- `packages/extension/src/browser/session.ts`：`BrowserSession`，多标签页、页面导航、快照/ref、查找、点击/输入/选择/按键/等待/截图/返回、控制台/网络日志、对话框处理与帧推送。
+- `packages/extension/src/browser/session.ts`：`BrowserSession`，多标签页、页面导航、快照/ref、查找、点击/输入/选择/按键/等待/截图/返回、标签页切换与帧推送。
+- `packages/extension/src/browser/telemetry.ts`：`PageTelemetry`，按标签页采集控制台/网络日志、跟踪待处理对话框并驱动动作竞态中断。
+- `packages/extension/src/browser/input.ts`：`InputDispatcher`，人工接管鼠标/滚轮/键盘/文本输入的串行注入队列。
 - `packages/extension/src/browser/screencast.ts`：`PageScreencast`，CDP `Page.startScreencast` 连续帧采集、ack 背压与帧率控制、页面切换/关闭清理。
 - `packages/extension/src/browser/launcher.ts`：按平台探测系统浏览器可执行文件。
 - `packages/extension/src/browser/snapshot.ts`：基于可见 DOM 遍历的页面结构序列化、查找过滤与 ref 注册。
-- `packages/extension/src/tools/browser/tools.ts`：`browser_*` 工具定义、参数校验、会话级审批、对话框提示与结果格式化。
+- `packages/extension/src/tools/browser/tools.ts`、`specs.ts`：`browser_*` 工具声明（`specs.ts`）与参数校验、会话级审批、对话框提示、结果格式化（`tools.ts`）。
 - `packages/extension/src/browser/panel.ts`：编辑器 WebviewPanel 管理与消息桥接、事件缓存、标题同步、可见性驱动的连续画面启停与面板恢复。
 - `packages/extension/src/browser/protocol.ts`：扩展与浏览器 Webview 的消息类型。
 - `packages/extension/src/browser/security.ts`：URL 协议校验与云元数据/链路本地地址拦截。
