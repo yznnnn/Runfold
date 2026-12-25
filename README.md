@@ -32,12 +32,15 @@ packages/              # pnpm workspace，各包依赖与公共导出见各自 p
     src/browser/bridge.ts # 浏览器子系统门面：BrowserManager / BrowserPanelManager / 开关与投影命令路由
     src/workspace-actions.ts # 编辑器动作：打开上下文文件、添加文件/选区上下文、打开外链与分栏解析
     src/export-html.ts     # 导出对话为可离线打开的独立 HTML
-    src/session-manager.ts # 会话运行时注册表、标签页生命周期、消息路由与会话列表广播
-    src/session/interactions.ts # 会话等待交互：工具审批、用户提问、图片归一化请求与缓存
-    src/prompt-runner.ts   # 单轮运行编排与生命周期管理
-    src/turn-recorder.ts   # 运行事件记录：step / turn_end 落盘与 UI 事件转发
-    src/title-generator.ts # 新会话标题异步生成
-    src/skill-command.ts   # 输入框 /技能名 手动加载解析
+    src/session/       # 会话管理模块：runtime/ 运行时与交互、run/ 单轮运行与记录、store/ 持久化与回放
+      index.ts         # 模块对外门面（SessionManager / SessionStore / PromptRunner 等）
+      runtime/session-manager.ts # 会话运行时注册表、标签页生命周期、消息路由与会话列表广播
+      runtime/interactions.ts    # 工具审批、用户提问、图片归一化请求与缓存
+      run/prompt-runner.ts       # 单轮运行编排与生命周期管理
+      run/turn-recorder.ts       # step / turn_end 落盘与 UI 事件转发
+      run/title-generator.ts     # 新会话标题异步生成
+      run/skill-command.ts       # 输入框 /技能名 手动加载解析
+      store/session-store.ts     # 会话索引与 JSONL 追加、附件读写、回放与模型历史构建
     src/webview-view-host.ts # 侧边栏 Webview 宿主：HTML 渲染、消息路由与广播
     src/tools/         # 能力组：core / web / browser / skills / mcp，各自包含工具、提示词与启用条件；registry.ts 提供 CapabilityToolkit 与装配器
   webview/             # @native-agent/webview：React Webview UI（对话、历史、设置、能力管理、浏览器投影）
