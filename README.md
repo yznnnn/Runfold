@@ -25,7 +25,11 @@ packages/              # pnpm workspace，各包依赖与公共导出见各自 p
     src/chat-context.ts # @文件/选区上下文引用的校验与序列化
     src/system-prompt.ts  # 系统提示词骨架与能力提示词片段拼装
     src/capability.ts  # 能力描述符：工具与提示词片段的绑定
-    src/llm/           # LLM 接入模块：ModelClient 端口、providers/ 适配器与工厂
+    src/llm/           # ModelClient 端口契约：循环核心只依赖该接口，不感知厂商协议
+  llm/                 # @native-agent/llm：模型接入适配器与工厂，协议层基于官方 openai SDK
+    src/index.ts       # createModelClient 工厂与适配器导出
+    src/providers/openai.ts # OpenAI 兼容 Chat Completions 适配器：请求映射、流式增量与用量归一化
+    src/providers/mock.ts   # 离线演示适配器
   protocol/            # @native-agent/protocol：扩展宿主与 Webview 的共享契约：ui.ts（会话/视图消息与快照）、browser.ts（浏览器面板协议）
   extension/           # native-agent-poc：VS Code 扩展 + 组合根（AgentHost 适配、面板宿主、能力装配）
     src/extension.ts   # 扩展激活入口：注册侧边栏视图、会话/浏览器面板序列化器与命令
