@@ -119,6 +119,40 @@ test("MiniMax 模型列表：仅 id 时与本地能力目录合并，未知模�
   assert.equal(legacy.reasoning, false);
 });
 
+test("SIWC 模型列表：解析 models[].slug 与 display_name，仅保留 visibility=list", async () => {
+  let captured;
+  globalThis.fetch = async (url, init) => {
+    captured = { url: String(url), headers: new Headers(init.headers) };
+    return jsonResponse({
+      models: [
+        { slug: "gpt-6.2-sol", display_name: "GPT-6.2 Sol", visibility: "list" },
+        { slug: "gpt-6.2-sol", display_name: "重复项", visibility: "list" },
+        { slug: "gpt-internal", display_name: "Internal", visibility: "hide" },
+        { slug: "gpt-6.1-mini", visibility: "list" },
+      ],
+    });
+  };
+
+  const models = await fetchProviderModels(
+    { provider: "openai-siwc", baseUrl: "https://api.openai.com/v1" },
+    "oauth-token",
+  );
+
+  assert.equal(captured.url, "https://api.openai.com/v1/models");
+  assert.equal(captured.headers.get("authorization"), "Bearer oauth-token");
+  assert.deepEqual(
+    models.map((model) => model.id),
+    ["gpt-6.2-sol", "gpt-6.1-mini"],
+  );
+  const sol = models[0];
+  assert.equal(sol.name, "GPT-6.2 Sol");
+  assert.equal(sol.contextWindow, 128_000);
+  assert.equal(sol.supportsVision, true);
+  assert.equal(sol.supportsTools, true);
+  assert.equal(sol.reasoning, false);
+  assert.equal(models[1].name, undefined);
+});
+
 test("模型列表错误：缺少 Key、未支持来源与 HTTP 错误", async () => {
   await assert.rejects(
     () => fetchProviderModels({ provider: "deepseek", baseUrl: "" }, undefined),

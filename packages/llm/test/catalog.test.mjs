@@ -5,6 +5,7 @@ import {
   DEFAULT_PROVIDER_ID,
   MockModelClient,
   OpenAICompatibleModelClient,
+  ResponsesModelClient,
   createModelClient,
   findProviderPreset,
   listProviderPresets,
@@ -35,6 +36,7 @@ test("预设表包含主流厂商且字段完整", () => {
   for (const id of [
     "mock",
     "openai",
+    "openai-siwc",
     "anthropic",
     "deepseek",
     "deepseek-anthropic",
@@ -44,7 +46,10 @@ test("预设表包含主流厂商且字段完整", () => {
     assert.equal(ids.includes(id), true, `缺少预设 ${id}`);
   }
   for (const preset of presets) {
-    assert.equal(["mock", "openai-chat", "anthropic"].includes(preset.protocol), true);
+    assert.equal(
+      ["mock", "openai-chat", "openai-responses", "anthropic"].includes(preset.protocol),
+      true,
+    );
     assert.equal(preset.label.length > 0, true);
     if (preset.protocol !== "mock") {
       assert.equal(preset.defaultBaseUrl.startsWith("https://"), true);
@@ -109,6 +114,16 @@ test("DeepSeek 与 MiniMax 预设：协议、默认值与兼容参数", () => {
   );
 });
 
+test("ChatGPT 订阅（SIWC）预设：Responses 协议与动态模型列表", () => {
+  const siwc = resolveProviderPreset("openai-siwc");
+  assert.equal(siwc.protocol, "openai-responses");
+  assert.equal(siwc.auth, "siwc");
+  assert.equal(siwc.defaultBaseUrl, "https://api.openai.com/v1");
+  assert.equal(siwc.modelsApi, "siwc");
+  assert.equal(siwc.defaultSupportsVision, true);
+  assert.equal(siwc.models.length, 0);
+});
+
 test("工厂按预设协议分发适配器", () => {
   assert.equal(createModelClient(baseConfig({ provider: "mock" })) instanceof MockModelClient, true);
   assert.equal(createModelClient(baseConfig({ provider: "unknown" })) instanceof MockModelClient, true);
@@ -128,6 +143,13 @@ test("工厂按预设协议分发适配器", () => {
   );
   assert.equal(
     createModelClient(baseConfig({ provider: "minimax" })) instanceof OpenAICompatibleModelClient,
+    true,
+  );
+  assert.equal(
+    createModelClient(
+      baseConfig({ provider: "openai-siwc", baseUrl: "", model: "" }),
+      { tokenProvider: async () => "token-1" },
+    ) instanceof ResponsesModelClient,
     true,
   );
 });
