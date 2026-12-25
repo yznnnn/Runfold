@@ -19,11 +19,14 @@
 ```text
 packages/              # pnpm workspace，各包依赖与公共导出见各自 package.json
   agent-core/          # @native-agent/agent-core：纯 TypeScript Agent Core，零第三方依赖、不依赖 vscode
-    src/agent.ts       # AgentSession：消息循环、工具调度、审批、取消
-    src/tools.ts       # 文件/命令/联网工具的定义与执行
-    src/search.ts      # SearchProvider 抽象与 DeepSeek Search API 实现
+    src/agent.ts       # AgentSession：内核循环（消息循环、工具调度、审批、取消）
+    src/tool-registry.ts  # ToolRegistry 端口：内核只读列举与解析工具
+    src/context-window.ts # 发给模型的上下文窗口与图片裁剪策略
+    src/system-prompt.ts  # 系统提示词骨架与能力提示词片段拼装
+    src/capability.ts  # 能力描述符：工具与提示词片段的绑定
     src/llm/           # LLM 接入模块：ModelClient 端口、providers/ 适配器与工厂
-  extension/           # native-agent-poc：VS Code 扩展（AgentHost 适配、面板宿主、浏览器控制、MCP/Skill）
+  extension/           # native-agent-poc：VS Code 扩展 + 组合根（AgentHost 适配、面板宿主、能力装配）
+    src/tools/         # 能力组：core / web / browser / skills / mcp，各自包含工具、提示词与启用条件；registry.ts 提供 CapabilityToolkit 与装配器
   webview/             # @native-agent/webview：React Webview UI（对话、历史、设置、能力管理、浏览器投影）
 scripts/
   build.mjs            # esbuild 构建扩展与 Webview

@@ -43,7 +43,7 @@
 扩展宿主进程
 ├─ 模型侧（控制与理解）
 │   ├─ AgentSession（agent-core，不变）
-│   └─ browser/tools.ts（Agent 工具适配）
+│   └─ tools/browser/tools.ts（Agent 工具适配）
 │        │ 调用 browser_* 内置工具
 │        ▼
 ├─ 浏览器核心
@@ -62,7 +62,7 @@
 
 数据流分两条，互不混用：
 
-1. **控制与理解链路（模型侧）**：模型调用 `browser_*` 工具 → `browser/tools.ts` 适配为 `BrowserSession` 操作 → 由 `BrowserHost` 托管的 `playwright-core` 执行 → 返回文本结果（页面信息、无障碍树快照）或按需截图附件 → 进入模型上下文。
+1. **控制与理解链路（模型侧）**：模型调用 `browser_*` 工具 → `tools/browser/tools.ts` 适配为 `BrowserSession` 操作 → 由 `BrowserHost` 托管的 `playwright-core` 执行 → 返回文本结果（页面信息、无障碍树快照）或按需截图附件 → 进入模型上下文。
 2. **投影链路（用户侧）**：`BrowserSession` 推送画面帧与动作事件 → `BrowserPanel` 转发到 Webview 前端 → Canvas 绘制；这条链路不产生模型 token。
 
 ### 模块边界与后续轻量公网浏览器演进
@@ -261,11 +261,11 @@ type BrowserPanelCommand =
 
 - 「能力管理」视图新增内置能力卡片“浏览器控制”，展示启用状态、探测到的浏览器路径与版本、当前运行中的会话数。
 - 开关状态独立持久化到 `<globalStorage>/browser.json`（`{ "schemaVersion": 1, "enabled": true }`），与 Agent 模型配置解耦；`executablePath` 作为可选配置预留。
-- 通过既有能力变更通知机制刷新各会话的工具与系统提示词：启用时把 `browser_*` 工具加入 `buildTools` 结果并重新 `session.setTools`；禁用时移除并关闭全部浏览器会话与投影面板。
+- 通过既有能力变更通知机制刷新各会话的工具与系统提示词：启用时把 `browser_*` 工具加入能力列表并更新 `CapabilityToolkit` 与系统提示词；禁用时移除并关闭全部浏览器会话与投影面板。
 
 ### 系统提示词
 
-仅在启用浏览器工具时注入简短规则：`buildDefaultSystemPrompt` 新增 `hasBrowserTools` 选项，由扩展根据浏览器开关传入。实际注入内容为：
+仅在启用浏览器能力时注入简短规则：浏览器能力描述符通过 `prompt.toolLines` 与 `prompt.rules` 提供片段（定义在 `tools/browser/prompt.ts` 的 `BROWSER_CAPABILITY_PROMPT`），由扩展按开关加入能力装配并拼入系统提示词。实际注入内容为：
 
 ```text
 - browser_*：内置无头浏览器工具（browser_navigate / browser_snapshot / browser_find / browser_click / browser_type / browser_select_option / browser_press_key / browser_wait_for / browser_take_screenshot / browser_tabs / browser_console_messages / browser_network_requests / browser_handle_dialog / browser_back）。操作过程会实时显示在编辑器的“浏览器”标签页中。
@@ -306,7 +306,7 @@ type BrowserPanelCommand =
 - `packages/extension/src/browser/screencast.ts`：`PageScreencast`，CDP `Page.startScreencast` 连续帧采集、ack 背压与帧率控制、页面切换/关闭清理。
 - `packages/extension/src/browser/launcher.ts`：按平台探测系统浏览器可执行文件。
 - `packages/extension/src/browser/snapshot.ts`：基于可见 DOM 遍历的页面结构序列化、查找过滤与 ref 注册。
-- `packages/extension/src/browser/tools.ts`：`browser_*` 工具定义、参数校验、会话级审批、对话框提示与结果格式化。
+- `packages/extension/src/tools/browser/tools.ts`：`browser_*` 工具定义、参数校验、会话级审批、对话框提示与结果格式化。
 - `packages/extension/src/browser/panel.ts`：编辑器 WebviewPanel 管理与消息桥接、事件缓存、标题同步、可见性驱动的连续画面启停与面板恢复。
 - `packages/extension/src/browser/protocol.ts`：扩展与浏览器 Webview 的消息类型。
 - `packages/extension/src/browser/security.ts`：URL 协议校验与云元数据/链路本地地址拦截。
@@ -319,7 +319,7 @@ type BrowserPanelCommand =
 - `package.json`：新增固定版本 `playwright-core` 依赖；新增 `test:browser` 脚本。
 - `scripts/build.mjs`：新增浏览器 Webview 构建入口（产物 `dist/browser.js`、`dist/browser.css`）；复制 `playwright-core` 到 `dist/node_modules`。
 - `packages/extension/src/extension.ts`：初始化 `BrowserManager` / `BrowserPanelManager`、根据开关为每个会话构建浏览器工具、处理能力管理开关与状态、打开浏览器面板、会话删除/关闭与扩展停用时清理。
-- `packages/agent-core/src/agent.ts`：`SystemPromptOptions` 增加 `hasBrowserTools` 选项并注入浏览器工具说明与使用规则。
+- `packages/agent-core/src/capability.ts`、`system-prompt.ts`：系统提示词由内核骨架与能力片段（`toolLines` / `rules` / `sections`）拼装，不再为单个能力开布尔选项；浏览器片段位于 `packages/extension/src/tools/browser/prompt.ts`。
 - `packages/agent-core/src/types.ts`：新增 `BrowserCapabilityInfo`、`CapabilitiesSnapshot.browser` 与 `set_browser_enabled` 消息类型。
 - `packages/webview/src/App.tsx`：能力管理视图增加“浏览器控制”卡片、开关与检测结果展示。
 
