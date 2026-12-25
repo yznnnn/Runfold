@@ -8,19 +8,16 @@ import {
   MAX_IMAGE_DIMENSION,
   buildDefaultSystemPrompt,
   buildUserPromptWithContext,
-  coreTools,
   createModelClient,
-  createSearchProvider,
-  defaultTools,
   normalizeContextItem,
   normalizeContexts,
   parseImageDataUrl,
   readImageDimensions,
   sniffImageMime,
-  webTools,
   type AgentConfig,
   type AgentEvent,
   type ApprovalRequest,
+  type Capability,
   type ChatContextItem,
   type ExtensionToWebviewMessage,
   type ImageAttachment,
@@ -31,7 +28,6 @@ import {
   type SessionToolCallRecord,
   type SessionTurnEndRecord,
   type TokenUsage,
-  type ToolDefinition,
   type TurnMeta,
   type UserQuestionAnswer,
   type UserQuestionRequest,
@@ -48,8 +44,8 @@ import { isSafeFileId } from "./storage";
 import { BrowserManager } from "./browser/manager";
 import { BROWSER_VIEW_TYPE, BrowserPanelManager } from "./browser/panel";
 import { BrowserSettingsStore } from "./browser/settings";
-import { createBrowserTools } from "./browser/tools";
 import type { BrowserPanelCommand } from "./browser/protocol";
+import { assembleCapabilities, CapabilityToolkit } from "./tools/index";
 
 const MAX_UI_TOOL_RESULT = 12000;
 const MAX_IMAGES_PER_MESSAGE = 4;
@@ -347,6 +343,7 @@ function maxTurnNumber(events: Array<{ turnId: string }>): number {
 interface SessionRuntime {
   sessionId: string;
   session: AgentSession;
+  toolkit: CapabilityToolkit;
   turnCounter: number;
   busy: boolean;
   runSeq: number;
@@ -442,63 +439,61 @@ class NativeAgentController {
     });
   }
 
-  private buildSystemPrompt(): string {
-    return buildDefaultSystemPrompt({
-      environment: this.environmentText,
-      skills: this.skillManager.getPromptSkills(),
-      promptHooks: this.skillManager.getPromptHooks(),
-      hasMcpTools: this.mcpManager.getToolDefinitions().length > 0,
-      hasBrowserTools: this.browserEnabled,
+  /** 装配当前配置下启用的能力：按能力组顺序收集工具与提示词片段 */
+  private buildCapabilities(
+    config: AgentConfig,
+    apiKey: string | undefined,
+    searchApiKey: string | undefined,
+    sessionId?: string,
+  ): Capability[] {
+    return assembleCapabilities({
+      config,
+      apiKey,
+      searchApiKey,
+      sessionId,
+      browserEnabled: this.browserEnabled,
+      browserManager: this.browserManager,
+      ensureBrowserPanel: (id) => this.ensureBrowserPanel(id),
+      skillManager: this.skillManager,
+      mcpManager: this.mcpManager,
+      log: (line) => {
+        this.output.appendLine(line);
+      },
     });
   }
 
-  private buildTools(config: AgentConfig, sessionId?: string): ToolDefinition[] {
-    const hasMcpSearch = this.mcpManager.hasTool("websearch", "search");
-    const mcpTools = this.mcpManager.getToolDefinitions();
-    const tools: ToolDefinition[] = [...coreTools];
-    const skillTool = this.skillManager.getToolDefinition();
-    if (skillTool) {
-      tools.push(skillTool);
-    }
-    const includeWeb = config.searchProvider !== "off" || hasMcpSearch;
-    if (includeWeb) {
-      const fetchTool = webTools.find((tool) => tool.spec.name === "web_fetch");
-      if (fetchTool) {
-        tools.push(fetchTool);
-      }
-      if (config.searchProvider !== "off" && !hasMcpSearch) {
-        const searchTool = webTools.find((tool) => tool.spec.name === "web_search");
-        if (searchTool) {
-          tools.push(searchTool);
-        }
-      }
-    }
-    if (this.browserEnabled && sessionId) {
-      tools.push(
-        ...createBrowserTools({
-          manager: this.browserManager,
-          sessionId,
-          ensurePanel: () => this.ensureBrowserPanel(sessionId),
-          log: (line) => {
-            this.output.appendLine(line);
-          },
-        }),
-      );
-    }
-    tools.push(...mcpTools);
-    return tools;
+  private buildSystemPrompt(
+    config: AgentConfig,
+    apiKey?: string,
+    searchApiKey?: string,
+  ): string {
+    return this.buildSystemPromptFromCapabilities(
+      this.buildCapabilities(config, apiKey, searchApiKey),
+    );
+  }
+
+  private buildSystemPromptFromCapabilities(capabilities: readonly Capability[]): string {
+    return buildDefaultSystemPrompt({
+      environment: this.environmentText,
+      capabilities,
+    });
   }
 
   private async refreshRuntimesAfterCapabilitiesChange(): Promise<void> {
     try {
-      const { config } = await this.configStore.load();
-      const prompt = this.buildSystemPrompt();
+      const { config, apiKey, searchApiKey } = await this.configStore.load();
       for (const runtime of this.runtimes.values()) {
         if (runtime.busy) {
           continue;
         }
-        runtime.session.setSystemPrompt(prompt);
-        runtime.session.setTools(this.buildTools(config, runtime.sessionId));
+        const capabilities = this.buildCapabilities(
+          config,
+          apiKey,
+          searchApiKey,
+          runtime.sessionId,
+        );
+        runtime.toolkit.setCapabilities(capabilities);
+        runtime.session.setSystemPrompt(this.buildSystemPromptFromCapabilities(capabilities));
       }
     } catch (error) {
       this.output.appendLine(
@@ -679,7 +674,7 @@ class NativeAgentController {
         type: "init",
         config: toPublicConfig(config, apiKey, searchApiKey),
         busy: false,
-        systemPrompt: this.buildSystemPrompt(),
+        systemPrompt: this.buildSystemPrompt(config, apiKey, searchApiKey),
         skills: this.skillManager.getPromptSkills(),
       });
       if (kind === "history") {
@@ -1144,10 +1139,18 @@ class NativeAgentController {
     }
   }
 
-  private buildRuntime(sessionId: string, loaded: LoadedSession | null): SessionRuntime {
+  private buildRuntime(
+    sessionId: string,
+    loaded: LoadedSession | null,
+    config: AgentConfig,
+    apiKey: string | undefined,
+    searchApiKey: string | undefined,
+  ): SessionRuntime {
+    const capabilities = this.buildCapabilities(config, apiKey, searchApiKey, sessionId);
+    const toolkit = new CapabilityToolkit(capabilities);
     const session = new AgentSession({
-      tools: defaultTools,
-      systemPrompt: this.buildSystemPrompt(),
+      toolRegistry: toolkit,
+      systemPrompt: this.buildSystemPromptFromCapabilities(capabilities),
     });
     let turnCounter = 0;
     if (loaded) {
@@ -1159,6 +1162,7 @@ class NativeAgentController {
     return {
       sessionId,
       session,
+      toolkit,
       turnCounter,
       busy: false,
       runSeq: 0,
@@ -1207,7 +1211,8 @@ class NativeAgentController {
         }
       }
       const loaded = await this.sessionStore.loadSession(sessionId);
-      const created = this.buildRuntime(sessionId, loaded);
+      const { config, apiKey, searchApiKey } = await this.configStore.load();
+      const created = this.buildRuntime(sessionId, loaded, config, apiKey, searchApiKey);
       this.runtimes.set(sessionId, created);
       const panel = vscode.window.createWebviewPanel(
         SESSION_VIEW_TYPE,
@@ -1247,7 +1252,8 @@ class NativeAgentController {
         this.attachPanel(existing, panel);
       } else {
         const loaded = await this.sessionStore.loadSession(sessionId);
-        const runtime = this.buildRuntime(sessionId, loaded);
+        const { config, apiKey, searchApiKey } = await this.configStore.load();
+        const runtime = this.buildRuntime(sessionId, loaded, config, apiKey, searchApiKey);
         this.runtimes.set(sessionId, runtime);
         this.attachPanel(runtime, panel);
       }
@@ -1322,7 +1328,7 @@ class NativeAgentController {
           type: "init",
           config: toPublicConfig(config, apiKey, searchApiKey),
           busy: runtime.busy,
-          systemPrompt: this.buildSystemPrompt(),
+          systemPrompt: this.buildSystemPrompt(config, apiKey, searchApiKey),
           skills: this.skillManager.getPromptSkills(),
         });
         const loaded = await this.sessionStore.loadSession(runtime.sessionId);
@@ -1760,8 +1766,14 @@ class NativeAgentController {
         void this.generateSessionTitle(sessionId, fallbackTitle, titleSeed, config, apiKey);
       }
 
-      runtime.session.setSystemPrompt(this.buildSystemPrompt());
-      runtime.session.setTools(this.buildTools(config, runtime.sessionId));
+      const capabilities = this.buildCapabilities(
+        config,
+        apiKey,
+        searchApiKey,
+        runtime.sessionId,
+      );
+      runtime.toolkit.setCapabilities(capabilities);
+      runtime.session.setSystemPrompt(this.buildSystemPromptFromCapabilities(capabilities));
       runtime.session.setSupportsVision(config.supportsVision);
       if (images.length > 0 && !config.supportsVision) {
         this.postToRuntime(runtime, {
@@ -1770,15 +1782,10 @@ class NativeAgentController {
           message: `当前模型未启用视觉输入，本轮 ${images.length} 张图片已对模型省略；可在模型设置中开启“支持图片输入（视觉）”。`,
         });
       }
-      const searchProvider = createSearchProvider(
-        config.searchProvider,
-        searchApiKey?.trim() || apiKey,
-      );
       const host = new VsCodeAgentHost(
         (request) => this.requestApproval(runtime, request),
         (request) => this.requestQuestion(runtime, request),
         this.output,
-        searchProvider,
         (dataUrl, name) => this.normalizeImageForModel(runtime, dataUrl, name),
       );
       const debugPrompt = process.env.NATIVE_AGENT_DEBUG_PROMPT === "1";

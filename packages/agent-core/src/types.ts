@@ -128,22 +128,6 @@ export interface CommandResult {
   timedOut: boolean;
 }
 
-export interface WebSearchResultItem {
-  title: string;
-  url: string;
-  snippet: string;
-  summary: string;
-  date?: string;
-  siteName?: string;
-}
-
-export interface WebFetchResult {
-  url: string;
-  title: string;
-  content: string;
-  truncated: boolean;
-}
-
 export interface ReadImageResult {
   mime: string;
   /** 原始文件字节数 */
@@ -193,11 +177,6 @@ export interface AgentHost {
   editFile(path: string, oldText: string, newText: string): Promise<{ path: string; replaced: number }>;
   runCommand(command: string, options?: { timeoutMs?: number }): Promise<CommandResult>;
   searchFiles(options: SearchFilesOptions): Promise<SearchFilesResult>;
-  webSearch(
-    query: string,
-    options?: { count?: number; signal?: AbortSignal },
-  ): Promise<WebSearchResultItem[]>;
-  webFetch(url: string, options?: { signal?: AbortSignal }): Promise<WebFetchResult>;
   approve(request: ApprovalRequest): Promise<boolean>;
   askUser(request: UserQuestionRequest): Promise<UserQuestionResponse>;
   log?(message: string): void;

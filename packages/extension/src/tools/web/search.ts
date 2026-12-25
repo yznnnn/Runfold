@@ -1,8 +1,20 @@
-import type {
-  SearchProviderId,
-  WebFetchResult,
-  WebSearchResultItem,
-} from "./types.ts";
+import type { SearchProviderId } from "@native-agent/agent-core/types";
+
+export interface WebSearchResultItem {
+  title: string;
+  url: string;
+  snippet: string;
+  summary: string;
+  date?: string;
+  siteName?: string;
+}
+
+export interface WebFetchResult {
+  url: string;
+  title: string;
+  content: string;
+  truncated: boolean;
+}
 
 export const MAX_FETCH_CONTENT_CHARS = 12000;
 const MAX_SUMMARY_CHARS = 1200;

@@ -1,5 +1,6 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import type { Capability } from "@native-agent/agent-core";
 import type {
   SkillContentResult,
   SkillInfo,
@@ -461,6 +462,38 @@ export class SkillManager {
 
   getDirectories(): string[] {
     return [this.options.builtinDir, this.options.userDir, ...this.projectSkillDirs];
+  }
+
+  /** 技能能力：存在可用技能时提供 load_skill 工具与对应的提示词片段 */
+  getCapability(): Capability | null {
+    const tool = this.getToolDefinition();
+    if (!tool) {
+      return null;
+    }
+    const skills = this.getPromptSkills().filter(
+      (skill) => skill.name.trim().length > 0 && skill.description.trim().length > 0,
+    );
+    if (skills.length === 0) {
+      return { id: "skills", tools: [tool] };
+    }
+    const promptHooks = this.getPromptHooks();
+    const section = `可用技能（任务匹配时先用 load_skill 加载完整正文，再按其中说明执行）：\n${skills
+      .map((skill) => `- ${skill.name}：${skill.description}`)
+      .join("\n")}\n${
+      promptHooks.length > 0
+        ? `\n强制触发要求：\n${promptHooks.map((hook) => `- ${hook}`).join("\n")}`
+        : ""
+    }`;
+    return {
+      id: "skills",
+      tools: [tool],
+      prompt: {
+        toolLines: [
+          "- load_skill：按名称加载可用技能的完整说明（SKILL.md）及其附带资源文件列表。任务与技能描述匹配时，先用它读取正文再执行，不要只凭名称猜测内容。",
+        ],
+        sections: [section],
+      },
+    };
   }
 
   getToolDefinition(): ToolDefinition | null {

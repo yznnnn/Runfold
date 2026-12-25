@@ -10,7 +10,6 @@
     "./types": "./src/types.ts",
     "./image": "./src/image.ts",
     "./context": "./src/context.ts",
-    "./search": "./src/search.ts",
     "./session-log": "./src/session-log.ts"
   }
 }

@@ -1,8 +1,8 @@
 import type { ToolContext, ToolDefinition, ToolSpec } from "@native-agent/agent-core/types";
-import type { BrowserManager } from "./manager";
-import { validateBrowserUrl } from "./security";
-import type { BrowserSession, BrowserTabInfo } from "./session";
-import type { TakenSnapshot } from "./snapshot";
+import type { BrowserManager } from "../../browser/manager";
+import { validateBrowserUrl } from "../../browser/security.ts";
+import type { BrowserSession, BrowserTabInfo } from "../../browser/session";
+import type { TakenSnapshot } from "../../browser/snapshot";
 
 export interface BrowserToolsOptions {
   manager: BrowserManager;

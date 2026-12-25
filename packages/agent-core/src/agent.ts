@@ -1,17 +1,12 @@
 import { buildRequestMessages, DEFAULT_MAX_CONTEXT_IMAGES } from "./context-window.ts";
 import { buildToolImageMessageContent } from "./image.ts";
 import type { ModelClient } from "./llm/types.ts";
-import type {
-  AgentEvent,
-  AgentHost,
-  ChatMessage,
-  ImageAttachment,
-  ToolDefinition,
-} from "./types.ts";
 import { DEFAULT_SYSTEM_PROMPT } from "./system-prompt.ts";
+import type { ToolRegistry } from "./tool-registry.ts";
+import type { AgentEvent, AgentHost, ChatMessage, ImageAttachment } from "./types.ts";
 
 export interface AgentSessionOptions {
-  tools: ToolDefinition[];
+  toolRegistry: ToolRegistry;
   systemPrompt?: string;
   maxSteps?: number;
   /** 当前模型是否支持图片输入，默认 true；关闭时请求中图片会被替换为文本占位 */
@@ -38,8 +33,7 @@ function isAbortError(error: unknown): boolean {
 export class AgentSession {
   readonly messages: ChatMessage[];
   private systemPrompt: string;
-  private tools: ToolDefinition[];
-  private toolMap: Map<string, ToolDefinition>;
+  private readonly toolRegistry: ToolRegistry;
   private readonly maxSteps: number;
   private supportsVision: boolean;
   private readonly maxContextImages: number;
@@ -47,8 +41,7 @@ export class AgentSession {
   constructor(options: AgentSessionOptions) {
     this.systemPrompt = options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
     this.messages = [{ role: "system", content: this.systemPrompt }];
-    this.tools = options.tools;
-    this.toolMap = new Map(options.tools.map((tool) => [tool.spec.name, tool]));
+    this.toolRegistry = options.toolRegistry;
     this.maxSteps = options.maxSteps ?? 12;
     this.supportsVision = options.supportsVision ?? true;
     this.maxContextImages = Math.max(
@@ -87,12 +80,6 @@ export class AgentSession {
     }
   }
 
-  /** 按配置动态更新可用工具（例如开启或关闭联网搜索） */
-  setTools(tools: ToolDefinition[]): void {
-    this.tools = tools;
-    this.toolMap = new Map(tools.map((tool) => [tool.spec.name, tool]));
-  }
-
   /** 外部能力或运行环境变化时同步系统提示词 */
   setSystemPrompt(prompt: string): void {
     this.systemPrompt = prompt;
@@ -115,7 +102,6 @@ export class AgentSession {
       content: userInput,
       ...(images && images.length > 0 ? { images } : {}),
     });
-    const specs = this.tools.map((tool) => tool.spec);
 
     try {
       for (let step = 0; step < this.maxSteps; step++) {
@@ -126,6 +112,7 @@ export class AgentSession {
 
         onEvent({ type: "assistant_start", step });
 
+        const specs = this.toolRegistry.list().map((tool) => tool.spec);
         let streamedText = "";
         let streamedReasoning = "";
         const requestMessages = buildRequestMessages(this.messages, {
@@ -179,7 +166,7 @@ export class AgentSession {
             return;
           }
 
-          const tool = this.toolMap.get(call.name);
+          const tool = this.toolRegistry.get(call.name);
           let result: { ok: boolean; content: string; images?: ImageAttachment[] };
 
           if (!tool) {

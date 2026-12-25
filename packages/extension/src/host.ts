@@ -9,7 +9,6 @@ import {
   readImageDimensions,
   sniffImageMime,
 } from "@native-agent/agent-core/image";
-import { normalizeHttpUrl, type SearchProvider } from "@native-agent/agent-core/search";
 import type {
   AgentHost,
   ApprovalRequest,
@@ -21,8 +20,6 @@ import type {
   SearchFilesResult,
   UserQuestionRequest,
   UserQuestionResponse,
-  WebFetchResult,
-  WebSearchResultItem,
 } from "@native-agent/agent-core/types";
 
 const MAX_FILE_BYTES = 512 * 1024;
@@ -192,7 +189,6 @@ export class VsCodeAgentHost implements AgentHost {
     private readonly approvalHandler: (request: ApprovalRequest) => Promise<boolean>,
     private readonly questionHandler: (request: UserQuestionRequest) => Promise<UserQuestionResponse>,
     private readonly output: vscode.OutputChannel,
-    private readonly searchProvider?: SearchProvider,
     /** 归一化图片（缩放/转码/去 EXIF），由宿主通过与 Webview 共用的压缩管线实现 */
     private readonly imageNormalizer?: (dataUrl: string, name: string) => Promise<ImageAttachment | null>,
   ) {}
@@ -658,40 +654,12 @@ export class VsCodeAgentHost implements AgentHost {
     return { files, matches, truncated };
   }
 
-  webSearch(
-    query: string,
-    options?: { count?: number; signal?: AbortSignal },
-  ): Promise<WebSearchResultItem[]> {
-    const provider = this.requireSearchProvider();
-    this.output.appendLine(`[web_search] provider=${provider.id} query=${JSON.stringify(query.slice(0, 120))}`);
-    return provider.search(query, options);
-  }
-
-  webFetch(url: string, options?: { signal?: AbortSignal }): Promise<WebFetchResult> {
-    const provider = this.requireSearchProvider();
-    const normalized = normalizeHttpUrl(url);
-    if (!normalized) {
-      throw new Error("url 必须是合法的 http/https 地址");
-    }
-    this.output.appendLine(`[web_fetch] provider=${provider.id} url=${normalized}`);
-    return provider.fetch(normalized, options);
-  }
-
   approve(request: ApprovalRequest): Promise<boolean> {
     return this.approvalHandler(request);
   }
 
   askUser(request: UserQuestionRequest): Promise<UserQuestionResponse> {
     return this.questionHandler(request);
-  }
-
-  private requireSearchProvider(): SearchProvider {
-    if (!this.searchProvider) {
-      throw new Error(
-        "联网搜索未启用或未配置 API Key。请在设置中开启联网搜索，并填写 DeepSeek API Key（或复用已配置的模型 API Key）。",
-      );
-    }
-    return this.searchProvider;
   }
 
   private requireRoot(): string {
