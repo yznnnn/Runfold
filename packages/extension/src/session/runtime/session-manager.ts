@@ -12,14 +12,14 @@ import {
   type UserQuestionResponse,
   type WebviewToExtensionMessage,
 } from "@native-agent/agent-core";
-import { toPublicConfig, type ConfigStore } from "./config-store";
-import { SessionInteractions } from "./session/interactions";
-import type { LoadedSession, SessionStore } from "./session-store";
-import type { SkillManager } from "./skills/manager";
-import { isSafeFileId } from "./storage";
-import { CapabilityToolkit } from "./tools/index";
-import { normalizeImages, normalizeQuestionResponse } from "./webview-input";
-import type { WebviewViewHost } from "./webview-view-host";
+import { toPublicConfig, type ConfigStore } from "../../config-store";
+import type { SkillManager } from "../../skills/manager";
+import { isSafeFileId } from "../../storage";
+import { CapabilityToolkit } from "../../tools/index";
+import { normalizeImages, normalizeQuestionResponse } from "../../webview-input";
+import type { WebviewViewHost } from "../../webview-view-host";
+import { SessionInteractions } from "./interactions";
+import type { LoadedSession, SessionStore } from "../store/session-store";
 
 export const SESSION_VIEW_TYPE = "nativeAgent.session";
 

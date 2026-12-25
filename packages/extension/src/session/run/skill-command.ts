@@ -1,5 +1,5 @@
 import type * as vscode from "vscode";
-import type { SkillManager } from "./skills/manager";
+import type { SkillManager } from "../../skills/manager";
 
 /** 解析输入框开头的 /技能名，手动加载技能并拼接进模型请求 */
 export async function expandSkillCommand(

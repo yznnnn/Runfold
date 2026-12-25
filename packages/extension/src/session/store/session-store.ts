@@ -31,7 +31,7 @@ import {
   isSafeFileId,
   readJsonWithRetry,
   workspaceKey,
-} from "./storage";
+} from "../../storage";
 
 const TITLE_MAX_LENGTH = 40;
 

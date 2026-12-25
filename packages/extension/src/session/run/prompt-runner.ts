@@ -8,15 +8,15 @@ import {
   type ChatContextItem,
   type ImageAttachment,
 } from "@native-agent/agent-core";
-import type { ConfigStore } from "./config-store";
-import { VsCodeAgentHost } from "./host";
-import type { SessionManager, SessionRuntime } from "./session-manager";
-import type { SessionStore } from "./session-store";
+import type { ConfigStore } from "../../config-store";
+import { VsCodeAgentHost } from "../../host";
+import type { SkillManager } from "../../skills/manager";
+import type { WebviewViewHost } from "../../webview-view-host";
+import type { SessionManager, SessionRuntime } from "../runtime/session-manager";
+import type { SessionStore } from "../store/session-store";
 import { expandSkillCommand } from "./skill-command";
-import type { SkillManager } from "./skills/manager";
 import { TitleGenerator } from "./title-generator";
 import { TurnRecorder } from "./turn-recorder";
-import type { WebviewViewHost } from "./webview-view-host";
 
 function modelDisplayName(config: AgentConfig): string {
   return config.provider === "mock" ? "Mock 模型" : config.model || "(未设置模型)";

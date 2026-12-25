@@ -7,9 +7,9 @@ import type {
   UserQuestionResponse,
   WebviewToExtensionMessage,
 } from "@native-agent/agent-core";
-import type { SessionRuntime } from "../session-manager";
-import { normalizeImageAttachment } from "../webview-input";
-import type { WebviewViewHost } from "../webview-view-host";
+import { normalizeImageAttachment } from "../../webview-input";
+import type { WebviewViewHost } from "../../webview-view-host";
+import type { SessionRuntime } from "./session-manager";
 
 const IMAGE_NORMALIZATION_TIMEOUT_MS = 20000;
 const IMAGE_NORMALIZATION_CACHE_LIMIT = 32;

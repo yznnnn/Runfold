@@ -8,9 +8,9 @@ import type {
   TokenUsage,
   TurnMeta,
 } from "@native-agent/agent-core";
-import type { SessionRuntime } from "./session-manager";
-import type { SessionStore } from "./session-store";
-import type { WebviewViewHost } from "./webview-view-host";
+import type { WebviewViewHost } from "../../webview-view-host";
+import type { SessionRuntime } from "../runtime/session-manager";
+import type { SessionStore } from "../store/session-store";
 
 const MAX_UI_TOOL_RESULT = 12000;
 

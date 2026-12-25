@@ -2,7 +2,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { normalizeContextItem, type ChatContextItem } from "@native-agent/agent-core";
-import type { SessionRuntime } from "./session-manager";
+import type { SessionRuntime } from "./session";
 
 export interface WorkspaceActionsOptions {
   output: vscode.OutputChannel;

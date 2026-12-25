@@ -1,7 +1,7 @@
 import type * as vscode from "vscode";
 import { createModelClient, type AgentConfig } from "@native-agent/agent-core";
-import type { SessionManager } from "./session-manager";
-import type { SessionStore } from "./session-store";
+import type { SessionManager } from "../runtime/session-manager";
+import type { SessionStore } from "../store/session-store";
 
 const TITLE_TIMEOUT_MS = 15000;
 const TITLE_SYSTEM_PROMPT =

@@ -2,7 +2,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import type { SessionRuntime } from "./session-manager";
+import type { SessionRuntime } from "./session";
 import type { WebviewViewHost } from "./webview-view-host";
 
 /** 导出 HTML 时使用的主题变量，补全 Webview 中由 VS Code 注入的 --vscode-* 变量 */

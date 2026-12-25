@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import { BROWSER_VIEW_TYPE } from "./browser/panel";
 import { ExtensionCoordinator } from "./extension-coordinator";
-import { SESSION_VIEW_TYPE } from "./session-manager";
+import { SESSION_VIEW_TYPE } from "./session";
 import { isSafeFileId } from "./storage";
 import {
   CAPABILITIES_VIEW_TYPE,
