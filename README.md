@@ -28,9 +28,16 @@ packages/              # pnpm workspace，各包依赖与公共导出见各自 p
     src/llm/           # LLM 接入模块：ModelClient 端口、providers/ 适配器与工厂
   extension/           # native-agent-poc：VS Code 扩展 + 组合根（AgentHost 适配、面板宿主、能力装配）
     src/extension.ts   # 扩展激活入口：注册侧边栏视图、会话/浏览器面板序列化器与命令
-    src/extension-coordinator.ts # 组合根：装配管理器与 store，负责浏览器桥接、编辑器动作、配置与导出
-    src/session-manager.ts # 会话运行时注册表、标签页生命周期、等待交互（审批/提问/图片归一化）
-    src/prompt-runner.ts # 单轮运行编排、事件转发与会话日志落盘、标题生成
+    src/extension-coordinator.ts # 组合根：装配管理器与 store，负责初始化、能力装配与广播、配置保存、余额刷新
+    src/browser/bridge.ts # 浏览器子系统门面：BrowserManager / BrowserPanelManager / 开关与投影命令路由
+    src/workspace-actions.ts # 编辑器动作：打开上下文文件、添加文件/选区上下文、打开外链与分栏解析
+    src/export-html.ts     # 导出对话为可离线打开的独立 HTML
+    src/session-manager.ts # 会话运行时注册表、标签页生命周期、消息路由与会话列表广播
+    src/session/interactions.ts # 会话等待交互：工具审批、用户提问、图片归一化请求与缓存
+    src/prompt-runner.ts   # 单轮运行编排与生命周期管理
+    src/turn-recorder.ts   # 运行事件记录：step / turn_end 落盘与 UI 事件转发
+    src/title-generator.ts # 新会话标题异步生成
+    src/skill-command.ts   # 输入框 /技能名 手动加载解析
     src/webview-view-host.ts # 侧边栏 Webview 宿主：HTML 渲染、消息路由与广播
     src/tools/         # 能力组：core / web / browser / skills / mcp，各自包含工具、提示词与启用条件；registry.ts 提供 CapabilityToolkit 与装配器
   webview/             # @native-agent/webview：React Webview UI（对话、历史、设置、能力管理、浏览器投影）
