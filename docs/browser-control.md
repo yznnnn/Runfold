@@ -318,7 +318,7 @@ type BrowserPanelCommand =
 
 - `package.json`：新增固定版本 `playwright-core` 依赖；新增 `test:browser` 脚本。
 - `scripts/build.mjs`：新增浏览器 Webview 构建入口（产物 `dist/browser.js`、`dist/browser.css`）；复制 `playwright-core` 到 `dist/node_modules`。
-- `packages/extension/src/extension.ts`：初始化 `BrowserManager` / `BrowserPanelManager`、根据开关为每个会话构建浏览器工具、处理能力管理开关与状态、打开浏览器面板、会话删除/关闭与扩展停用时清理。
+- `packages/extension/src/extension-coordinator.ts`：初始化 `BrowserManager` / `BrowserPanelManager`、根据开关为每个会话构建浏览器工具、处理能力管理开关与状态、打开浏览器面板、会话删除/关闭与扩展停用时清理；`extension.ts` 仅负责激活入口与注册。
 - `packages/agent-core/src/capability.ts`、`system-prompt.ts`：系统提示词由内核骨架与能力片段（`toolLines` / `rules` / `sections`）拼装，不再为单个能力开布尔选项；浏览器片段位于 `packages/extension/src/tools/browser/prompt.ts`。
 - `packages/agent-core/src/types.ts`：新增 `BrowserCapabilityInfo`、`CapabilitiesSnapshot.browser` 与 `set_browser_enabled` 消息类型。
 - `packages/webview/src/App.tsx`：能力管理视图增加“浏览器控制”卡片、开关与检测结果展示。

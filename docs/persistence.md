@@ -336,7 +336,7 @@ Webview 不再自行从 `setState` 恢复消息，而由扩展宿主在初始化
 | 会话恢复 | [agent.ts](../packages/agent-core/src/agent.ts) | `AgentSession.hydrate()` 从历史 `ChatMessage[]` 恢复模型上下文；请求快照按视觉能力与最近图片上限治理 |
 | 图片工具函数 | [image.ts](../packages/agent-core/src/image.ts) | 按字节识别格式、解析尺寸与 EXIF 方向、估算图片 token、工具图片说明文本 |
 | 图片归一化 | [image.ts](../packages/webview/src/image.ts) | Webview canvas 压缩（长边 1568px / 1MB）、EXIF 纠正、透明垫白、内存缓存 |
-| 扩展宿主接入 | [extension.ts](../packages/extension/src/extension.ts) | 多会话运行时、编辑器标签 `WebviewPanel` + Serializer、左侧历史/设置视图、事件边界落盘、审批与会话管理 |
+| 扩展宿主接入 | [extension.ts](../packages/extension/src/extension.ts)、[extension-coordinator.ts](../packages/extension/src/extension-coordinator.ts)、[session-manager.ts](../packages/extension/src/session-manager.ts)、[prompt-runner.ts](../packages/extension/src/prompt-runner.ts)、[webview-view-host.ts](../packages/extension/src/webview-view-host.ts) | 激活入口与组合根；多会话运行时、编辑器标签 `WebviewPanel` + Serializer、左侧历史/设置视图、事件边界落盘、审批与会话管理 |
 | Webview UI | [App.tsx](../packages/webview/src/App.tsx) | 按 `data-view` 拆分为 `session`（编辑器会话面板）、`history`（左侧会话列表）、`settings`（左侧设置表单）三种模式 |
 
 已实现范围：
