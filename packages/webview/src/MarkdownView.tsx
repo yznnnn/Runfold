@@ -32,7 +32,7 @@ import php from "highlight.js/lib/languages/php";
 import ruby from "highlight.js/lib/languages/ruby";
 import lua from "highlight.js/lib/languages/lua";
 import makefile from "highlight.js/lib/languages/makefile";
-import type { ChatContextItem } from "../../agent-core/src/types";
+import type { ChatContextItem } from "@native-agent/agent-core/types";
 import { FileRefChip } from "./FileRefChip";
 import { vscode } from "./vscodeApi";
 

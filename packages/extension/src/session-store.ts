@@ -24,7 +24,7 @@ import {
   type SessionUserRecord,
   type TokenUsage,
   type TurnFinishReason,
-} from "../../agent-core/src/index";
+} from "@native-agent/agent-core";
 import {
   atomicWriteFile,
   atomicWriteJson,

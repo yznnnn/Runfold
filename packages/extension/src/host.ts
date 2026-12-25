@@ -8,8 +8,8 @@ import {
   MAX_IMAGE_DIMENSION,
   readImageDimensions,
   sniffImageMime,
-} from "../../agent-core/src/image";
-import { normalizeHttpUrl, type SearchProvider } from "../../agent-core/src/search";
+} from "@native-agent/agent-core/image";
+import { normalizeHttpUrl, type SearchProvider } from "@native-agent/agent-core/search";
 import type {
   AgentHost,
   ApprovalRequest,
@@ -23,7 +23,7 @@ import type {
   UserQuestionResponse,
   WebFetchResult,
   WebSearchResultItem,
-} from "../../agent-core/src/types";
+} from "@native-agent/agent-core/types";
 
 const MAX_FILE_BYTES = 512 * 1024;
 const SEARCH_IGNORED_DIRS = new Set(["node_modules", ".git"]);

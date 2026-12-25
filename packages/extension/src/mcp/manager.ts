@@ -5,7 +5,7 @@ import type {
   McpToolInfo,
   ToolDefinition,
   ImageAttachment,
-} from "../../../agent-core/src/types";
+} from "@native-agent/agent-core/types";
 import {
   BUILTIN_SEARCH_SERVER,
   McpConfigStore,

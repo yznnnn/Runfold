@@ -1,4 +1,4 @@
-import type { WebviewToExtensionMessage } from "../../agent-core/src/types";
+import type { WebviewToExtensionMessage } from "@native-agent/agent-core/types";
 
 interface VsCodeApi {
   postMessage(message: WebviewToExtensionMessage): void;

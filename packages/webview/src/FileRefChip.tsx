@@ -3,8 +3,8 @@ import {
   contextFileName,
   contextRangeLabel,
   formatContextDescription,
-} from "../../agent-core/src/context";
-import type { ChatContextItem } from "../../agent-core/src/types";
+} from "@native-agent/agent-core/context";
+import type { ChatContextItem } from "@native-agent/agent-core/types";
 import { vscode } from "./vscodeApi";
 
 interface FileRefChipProps {

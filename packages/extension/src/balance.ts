@@ -1,4 +1,4 @@
-import type { ProviderBalance } from "../../agent-core/src/types";
+import type { ProviderBalance } from "@native-agent/agent-core/types";
 
 const BALANCE_TIMEOUT_MS = 6000;
 

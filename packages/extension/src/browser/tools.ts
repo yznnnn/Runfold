@@ -1,4 +1,4 @@
-import type { ToolContext, ToolDefinition, ToolSpec } from "../../../agent-core/src/types";
+import type { ToolContext, ToolDefinition, ToolSpec } from "@native-agent/agent-core/types";
 import type { BrowserManager } from "./manager";
 import { validateBrowserUrl } from "./security";
 import type { BrowserSession, BrowserTabInfo } from "./session";

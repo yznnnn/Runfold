@@ -6,7 +6,7 @@ import type {
   SkillSource,
   ToolDefinition,
   ToolSpec,
-} from "../../../agent-core/src/types";
+} from "@native-agent/agent-core/types";
 import { atomicWriteJson, readJsonWithRetry } from "../storage";
 
 const SKILL_FILE_NAME = "SKILL.md";

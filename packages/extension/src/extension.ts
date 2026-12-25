@@ -37,7 +37,7 @@ import {
   type UserQuestionRequest,
   type UserQuestionResponse,
   type WebviewToExtensionMessage,
-} from "../../agent-core/src/index";
+} from "@native-agent/agent-core";
 import { describeRuntimeEnvironment, VsCodeAgentHost } from "./host";
 import { fetchProviderBalance } from "./balance";
 import { ConfigStore } from "./config-store";

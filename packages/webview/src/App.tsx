@@ -14,13 +14,13 @@ import {
   X,
   ZoomIn,
 } from "lucide-react";
-import { estimateImageTokens } from "../../agent-core/src/image";
+import { estimateImageTokens } from "@native-agent/agent-core/image";
 import {
   buildContentFromSegments,
   contextKey,
   splitContentWithContexts,
   type ComposerContentSegment,
-} from "../../agent-core/src/context";
+} from "@native-agent/agent-core/context";
 import { FileRefChip, createFileRefElement } from "./FileRefChip";
 import { MarkdownView } from "./MarkdownView";
 import { vscode } from "./vscodeApi";
@@ -50,8 +50,8 @@ import type {
   UserQuestion,
   UserQuestionOption,
   UserQuestionResponse,
-} from "../../agent-core/src/types";
-import type { SessionReplayEvent, SessionSummary } from "../../agent-core/src/session-log";
+} from "@native-agent/agent-core/types";
+import type { SessionReplayEvent, SessionSummary } from "@native-agent/agent-core/session-log";
 
 const CAMERA_START_TIMEOUT_MS = 15000;
 

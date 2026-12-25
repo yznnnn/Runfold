@@ -5,8 +5,8 @@ import {
   readJpegOrientation,
   sniffImageMime,
   type ImageMime,
-} from "../../agent-core/src/image";
-import type { ImageAttachment } from "../../agent-core/src/types";
+} from "@native-agent/agent-core/image";
+import type { ImageAttachment } from "@native-agent/agent-core/types";
 
 export const MAX_ATTACHMENTS = 4;
 export const MAX_SOURCE_IMAGE_BYTES = 10 * 1024 * 1024;
