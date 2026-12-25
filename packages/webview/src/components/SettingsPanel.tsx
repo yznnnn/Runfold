@@ -1,9 +1,5 @@
-import { DEFAULT_CONTEXT_WINDOW } from "@native-agent/agent-core/context";
-import type {
-  AgentProvider,
-  PublicConfig,
-  SearchProviderId,
-} from "@native-agent/agent-core/types";
+import { DEFAULT_CONTEXT_WINDOW, type AgentProvider, type SearchProviderId } from "@native-agent/agent-core";
+import type { PublicConfig } from "@native-agent/protocol";
 
 export interface DraftConfig {
   provider: AgentProvider;

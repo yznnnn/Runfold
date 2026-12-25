@@ -4,7 +4,7 @@ import type {
   ExtensionToWebviewMessage,
   McpServerStatus,
   SkillContentResult,
-} from "@native-agent/agent-core/types";
+} from "@native-agent/protocol";
 import { NoticeBanner, type NoticeState } from "../components/NoticeBanner";
 import { vscode } from "../vscodeApi";
 

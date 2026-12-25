@@ -1,11 +1,6 @@
 import * as path from "node:path";
-import type { Capability } from "@native-agent/agent-core";
-import type {
-  SkillContentResult,
-  SkillInfo,
-  SkillSource,
-  ToolDefinition,
-} from "@native-agent/agent-core/types";
+import type { Capability, ToolDefinition } from "@native-agent/agent-core";
+import type { SkillContentResult, SkillInfo, SkillSource } from "@native-agent/protocol";
 import { discoverSkills, type SkillDirectory, type SkillRecord } from "./discovery";
 import { currentPlatformName, SkillStateStore } from "./state";
 import {

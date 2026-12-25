@@ -4,9 +4,8 @@ import {
   buildDefaultSystemPrompt,
   type AgentConfig,
   type Capability,
-  type ProviderBalance,
-  type SaveConfigInput,
 } from "@native-agent/agent-core";
+import type { ProviderBalance, SaveConfigInput } from "@native-agent/protocol";
 import { fetchProviderBalance } from "./balance";
 import { BrowserBridge } from "./browser/bridge";
 import { ConfigStore, toPublicConfig } from "./config-store";

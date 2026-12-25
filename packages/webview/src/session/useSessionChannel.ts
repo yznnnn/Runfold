@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import type { ChatContextItem } from "@native-agent/agent-core";
 import type {
   AvailableSkillInfo,
-  ChatContextItem,
   ExtensionToWebviewMessage,
   ProviderBalance,
   PublicConfig,
   SessionDetails,
-} from "@native-agent/agent-core/types";
+} from "@native-agent/protocol";
 import { normalizeImageFromDataUrl } from "../image";
 import type { NoticeState } from "../components/NoticeBanner";
 import type { Action } from "../state";

@@ -1,5 +1,5 @@
 import type { Locator, Page } from "playwright-core";
-import type { BrowserActionKind } from "./protocol";
+import type { BrowserActionKind } from "@native-agent/protocol";
 import { validateBrowserUrl } from "./security";
 import type { RefRegistry } from "./session-refs";
 import { takePageSnapshot, type TakenSnapshot } from "./snapshot";

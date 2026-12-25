@@ -1,9 +1,5 @@
-import { estimateImageTokens } from "@native-agent/agent-core/image";
-import type {
-  ImageAttachment,
-  ProviderBalance,
-  PublicConfig,
-} from "@native-agent/agent-core/types";
+import { estimateImageTokens, type ImageAttachment } from "@native-agent/agent-core";
+import type { ProviderBalance, PublicConfig } from "@native-agent/protocol";
 
 export function imageMetaTitle(image: ImageAttachment, index: number): string {
   const label = image.name ?? `图片 ${index + 1}`;

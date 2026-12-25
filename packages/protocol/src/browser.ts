@@ -1,3 +1,5 @@
+/** 浏览器面板（extension 宿主 ↔ webview 投影视图）双向协议 */
+
 export type BrowserStatus = "running" | "idle" | "error";
 
 export type BrowserActionKind =

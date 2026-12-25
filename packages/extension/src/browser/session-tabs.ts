@@ -1,5 +1,5 @@
 import type { Page } from "playwright-core";
-import type { BrowserActionKind, BrowserActionStatus } from "./protocol";
+import type { BrowserActionKind, BrowserActionStatus } from "@native-agent/protocol";
 import type { ActionPoint } from "./session-actions";
 
 export interface BrowserTabInfo {

@@ -1,10 +1,5 @@
-import type { Capability } from "@native-agent/agent-core";
-import type {
-  McpServerInfo,
-  McpServerStatus,
-  McpToolInfo,
-  ToolDefinition,
-} from "@native-agent/agent-core/types";
+import type { Capability, ToolDefinition } from "@native-agent/agent-core";
+import type { McpServerInfo, McpServerStatus, McpToolInfo } from "@native-agent/protocol";
 import {
   BUILTIN_SEARCH_SERVER,
   McpConfigStore,

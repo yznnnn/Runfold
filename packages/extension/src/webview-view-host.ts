@@ -1,11 +1,11 @@
 import * as crypto from "node:crypto";
 import * as vscode from "vscode";
+import type { AgentConfig } from "@native-agent/agent-core";
 import type {
-  AgentConfig,
   ExtensionToWebviewMessage,
   SaveConfigInput,
   WebviewToExtensionMessage,
-} from "@native-agent/agent-core";
+} from "@native-agent/protocol";
 import { toPublicConfig, type ConfigStore } from "./config-store";
 import type { McpManager } from "./mcp/manager";
 import type { SkillManager } from "./skills/manager";

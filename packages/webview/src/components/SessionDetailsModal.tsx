@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Info, X } from "lucide-react";
-import type { SessionDetails } from "@native-agent/agent-core/types";
+import type { SessionDetails } from "@native-agent/protocol";
 
 interface SessionDetailsModalProps {
   details: SessionDetails | null;

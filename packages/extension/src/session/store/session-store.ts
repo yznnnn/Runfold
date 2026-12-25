@@ -8,7 +8,6 @@ import {
   type ChatMessage,
   type ImageAttachment,
   type PersistedUserImage,
-  type SessionDetails,
   type SessionHeaderRecord,
   type SessionReplayEvent,
   type SessionStepRecord,
@@ -16,6 +15,7 @@ import {
   type SessionTurnEndRecord,
   type SessionUserRecord,
 } from "@native-agent/agent-core";
+import type { SessionDetails } from "@native-agent/protocol";
 import { isSafeFileId, workspaceKey } from "../../storage";
 import { AttachmentStore } from "./attachments";
 import {

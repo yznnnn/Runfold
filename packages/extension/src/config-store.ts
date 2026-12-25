@@ -1,6 +1,7 @@
 import * as path from "node:path";
 import type * as vscode from "vscode";
-import { DEFAULT_CONTEXT_WINDOW, type AgentConfig, type PublicConfig, type SaveConfigInput } from "@native-agent/agent-core";
+import { DEFAULT_CONTEXT_WINDOW, type AgentConfig } from "@native-agent/agent-core";
+import type { PublicConfig, SaveConfigInput } from "@native-agent/protocol";
 import { atomicWriteJson, readJsonWithRetry } from "./storage";
 
 const CONFIG_KEY = "nativeAgent.config";

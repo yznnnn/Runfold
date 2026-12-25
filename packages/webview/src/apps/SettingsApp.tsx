@@ -1,11 +1,6 @@
 import { useEffect, useState } from "react";
-import { DEFAULT_CONTEXT_WINDOW } from "@native-agent/agent-core/context";
-import type {
-  AgentProvider,
-  ExtensionToWebviewMessage,
-  PublicConfig,
-  SearchProviderId,
-} from "@native-agent/agent-core/types";
+import { DEFAULT_CONTEXT_WINDOW, type AgentProvider, type SearchProviderId } from "@native-agent/agent-core";
+import type { ExtensionToWebviewMessage, PublicConfig } from "@native-agent/protocol";
 import { NoticeBanner, type NoticeState } from "../components/NoticeBanner";
 import { SettingsPanel, type DraftConfig } from "../components/SettingsPanel";
 import { vscode } from "../vscodeApi";

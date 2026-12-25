@@ -209,15 +209,27 @@ importers:
       '@native-agent/agent-core':
         specifier: workspace:*
         version: link:../agent-core
+      '@native-agent/protocol':
+        specifier: workspace:*
+        version: link:../protocol
       '@types/vscode':
         specifier: ^1.150.0
         version: 1.150.0
+
+  packages/protocol:
+    devDependencies:
+      '@native-agent/agent-core':
+        specifier: workspace:*
+        version: link:../agent-core
 
   packages/webview:
     dependencies:
       '@native-agent/agent-core':
         specifier: workspace:*
         version: link:../agent-core
+      '@native-agent/protocol':
+        specifier: workspace:*
+        version: link:../protocol
       highlight.js:
         specifier: ^11.13.0
         version: 11.13.0

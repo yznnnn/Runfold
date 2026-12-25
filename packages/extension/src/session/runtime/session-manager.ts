@@ -5,11 +5,10 @@ import {
   type Capability,
   type ChatContextItem,
   type ImageAttachment,
-  type ProviderBalance,
   type UserQuestionRequest,
   type UserQuestionResponse,
-  type WebviewToExtensionMessage,
 } from "@native-agent/agent-core";
+import type { ProviderBalance, WebviewToExtensionMessage } from "@native-agent/protocol";
 import type { ConfigStore } from "../../config-store";
 import type { SkillManager } from "../../skills/manager";
 import { isSafeFileId } from "../../storage";

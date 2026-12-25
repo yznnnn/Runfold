@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import type { ExtensionToWebviewMessage } from "@native-agent/agent-core/types";
-import type { SessionSummary } from "@native-agent/agent-core/session-log";
+import type { SessionSummary } from "@native-agent/agent-core";
+import type { ExtensionToWebviewMessage } from "@native-agent/protocol";
 import { NoticeBanner, type NoticeState } from "../components/NoticeBanner";
 import { SessionHistoryPanel } from "../components/SessionHistoryPanel";
 import { vscode } from "../vscodeApi";

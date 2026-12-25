@@ -1,6 +1,6 @@
 import { chromium, type Browser, type BrowserContext } from "playwright-core";
 import { browserMissingMessage, detectBrowser } from "./launcher";
-import type { BrowserPanelEvent } from "./protocol";
+import type { BrowserPanelEvent } from "@native-agent/protocol";
 import { isBlockedRequestUrl } from "./security";
 import { BrowserSession } from "./session";
 

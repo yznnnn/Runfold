@@ -5,7 +5,7 @@ import type {
   BrowserActionStatus,
   BrowserPanelEvent,
   BrowserStatus,
-} from "./protocol";
+} from "@native-agent/protocol";
 import { PageScreencast } from "./screencast";
 import {
   ACTION_TIMEOUT_MS,

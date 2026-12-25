@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
-import type { SessionSummary, WebviewToExtensionMessage } from "@native-agent/agent-core";
+import type { SessionSummary } from "@native-agent/agent-core";
+import type { WebviewToExtensionMessage } from "@native-agent/protocol";
 import type { WebviewViewHost } from "../../webview-view-host";
 import { SESSION_VIEW_TYPE, type SessionRuntime } from "./session-runtime";
 

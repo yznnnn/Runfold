@@ -1,7 +1,7 @@
 import type {
   BrowserPanelCommand,
   BrowserPanelEvent,
-} from "../../../extension/src/browser/protocol";
+} from "@native-agent/protocol";
 
 interface BrowserVsCodeApi {
   postMessage(message: BrowserPanelCommand): void;

@@ -1,11 +1,7 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import type { Capability } from "@native-agent/agent-core";
-import type {
-  SkillContentResult,
-  ToolDefinition,
-  ToolSpec,
-} from "@native-agent/agent-core/types";
+import type { Capability, ToolDefinition, ToolSpec } from "@native-agent/agent-core";
+import type { SkillContentResult } from "@native-agent/protocol";
 import type { SkillRecord } from "./discovery";
 import { stripBom } from "./frontmatter";
 

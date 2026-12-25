@@ -1,11 +1,6 @@
-import { estimateImageTokens } from "@native-agent/agent-core/image";
+import { estimateImageTokens, type ImageAttachment } from "@native-agent/agent-core";
+import type { AvailableSkillInfo, ProviderBalance, PublicConfig } from "@native-agent/protocol";
 import { Info, ZoomIn } from "lucide-react";
-import type {
-  AvailableSkillInfo,
-  ImageAttachment,
-  ProviderBalance,
-  PublicConfig,
-} from "@native-agent/agent-core/types";
 import { MAX_ATTACHMENTS } from "../image";
 import { configModelLabel, formatBalance, imageMetaTitle } from "../format";
 import { formatTokenSpeed, type SessionUsageSummary, type UsageBreakdownLines } from "../usage";

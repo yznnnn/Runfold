@@ -12,7 +12,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
-import type { BrowserModifierKey, BrowserMouseButton } from "../../../extension/src/browser/protocol";
+import type { BrowserModifierKey, BrowserMouseButton } from "@native-agent/protocol";
 import { browserApi } from "./browserApi";
 
 const MOUSE_MOVE_THROTTLE_MS = 16;
