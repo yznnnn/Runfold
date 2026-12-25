@@ -10,7 +10,7 @@
 - **Pi 风格文件/命令工具**：`read_file`、`write_file`、`edit_file`、`run_command`，外加只读代码检索 `search_files`（文件名 glob + 内容正则）
 - **联网搜索**：`web_search`、`web_fetch` 两个只读工具，基于 DeepSeek Search / Fetch API，回答附带来源链接
 - **审批机制**：写文件与执行命令前弹出审批卡片，由用户允许或拒绝
-- **模型可选**：内置 Mock 模型可离线演示完整链路；也支持 OpenAI 兼容接口（如 DeepSeek）
+- **模型可选**：内置 Mock 模型可离线演示完整链路；支持 OpenAI 兼容接口（如 DeepSeek）与 Anthropic Claude Messages API
 - **Webview 聊天 UI**：流式回复、工具卡片、审批卡片、模型设置面板
 - **独立实验环境**：`dev-env/` 下的 code-server 运行时、数据与示例工作区，不影响项目源码
 
@@ -26,9 +26,10 @@ packages/              # pnpm workspace，各包依赖与公共导出见各自 p
     src/system-prompt.ts  # 系统提示词骨架与能力提示词片段拼装
     src/capability.ts  # 能力描述符：工具与提示词片段的绑定
     src/llm/           # ModelClient 端口契约：循环核心只依赖该接口，不感知厂商协议
-  llm/                 # @native-agent/llm：模型接入适配器与工厂，协议层基于官方 openai SDK
+  llm/                 # @native-agent/llm：模型接入适配器与工厂，协议层基于官方 openai 与 @anthropic-ai/sdk
     src/index.ts       # createModelClient 工厂与适配器导出
     src/providers/openai.ts # OpenAI 兼容 Chat Completions 适配器：请求映射、流式增量与用量归一化
+    src/providers/anthropic.ts # Anthropic Messages 适配器：content block 映射、thinking 签名回传与用量归一化
     src/providers/mock.ts   # 离线演示适配器
   protocol/            # @native-agent/protocol：扩展宿主与 Webview 的共享契约：ui.ts（会话/视图消息与快照）、browser.ts（浏览器面板协议）
   extension/           # native-agent-poc：VS Code 扩展 + 组合根（AgentHost 适配、面板宿主、能力装配）
@@ -114,9 +115,9 @@ pwsh scripts/code-server.ps1
 
 - **Mock 模式（默认）**：无需 API Key。发送任意消息会离线演示
   `read_file -> write_file -> edit_file -> run_command`，其中后三步需要点击“允许”审批。
-- **真实模型**：在左侧 Native Agent 面板的“模型设置”视图选择 `OpenAI 兼容接口`，填写：
-  - Base URL：如 `https://api.deepseek.com/v1`
-  - 模型：如 `deepseek-flash`
+- **真实模型**：在左侧 Native Agent 面板的“模型设置”视图选择 `OpenAI 兼容接口` 或 `Anthropic（Claude）`，填写：
+  - Base URL：OpenAI 兼容如 `https://api.deepseek.com/v1`；Anthropic 填 `https://api.anthropic.com`（带 `/v1` 后缀也会自动处理）
+  - 模型：如 `deepseek-chat` 或 `claude-sonnet-4-5`
   - API Key：与其他配置、会话历史一起保存在扩展专属数据目录（`globalStorageUri` 下），不写入源码；凭据为明文存储，注意保护该目录
 - **联网搜索**：设置中默认开启 `DeepSeek Search API`，搜索 API Key 留空时复用上方模型 API Key；可单独填写或选择关闭
 - 设置、凭据与会话历史持久化在扩展数据目录，刷新页面或重启扩展宿主后可继续历史对话
@@ -190,5 +191,5 @@ code-server 4.151 的 Windows 版会把命令行传入的文件夹路径（`C:\.
 - diff 预览、checkpoint 回滚
 - 细粒度审批策略（命令白名单、只读自动放行等）
 - 多工作区、多会话并发
-- Anthropic 等非 OpenAI 兼容模型协议
+- OpenAI Responses API、Gemini 原生协议等其他模型协议
 - MCP / 自定义工具扩展机制

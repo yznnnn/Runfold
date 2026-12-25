@@ -91,11 +91,10 @@ assistant_start(step)           # 开启一个 step（同一 turn 内可多次�
 | 上下文管理 | `ContextManager`（[context/manager.ts](../packages/agent-core/src/context/manager.ts)） | 每步由 `AgentSession` 调用，按预算与模型能力生成请求快照：图片治理、工具结果截断/清理、按回合省略历史、usage 校准；不修改会话历史 |
 | 事件流 | `AgentEvent`（[types.ts](../packages/agent-core/src/types.ts)） | `assistant_start` / `reasoning_delta` / `text_delta` / `step_usage` / `tool_start` / `tool_result` / `done` / `aborted` / `error` |
 
-模型协议转换（[openai.ts](../packages/llm/src/providers/openai.ts)，协议层基于官方 `openai` SDK，重试、超时与 SSE 解析由 SDK 负责）：
+模型协议转换（协议层基于官方 SDK，重试、超时与 SSE 解析由 SDK 负责）：
 
-- 流式响应分别解析 `delta.reasoning_content`、`delta.content`、`delta.tool_calls`；
-- 历史中的 assistant 消息带有 `reasoning` 时，以 `reasoning_content` 字段回传给接口；
-- 非流式响应同样读取 `message.reasoning_content` 并通过 `onReasoningDelta` 上报。
+- OpenAI 兼容（[openai.ts](../packages/llm/src/providers/openai.ts)）：流式响应分别解析 `delta.reasoning_content`、`delta.content`、`delta.tool_calls`；历史中的 assistant 消息带有 `reasoning` 时，以 `reasoning_content` 字段回传给接口；非流式响应同样读取 `message.reasoning_content` 并通过 `onReasoningDelta` 上报。
+- Anthropic（[anthropic.ts](../packages/llm/src/providers/anthropic.ts)）：system 作为顶层字段，消息映射为 content block（含 `tool_use` / `tool_result` / `image`），流式 `thinking_delta` 与 `text_delta` 分别通过 `onReasoningDelta` / `onTextDelta` 上报；带 thinking 的 assistant 内容块在当前轮多步工具循环中按 tool_use id 缓存并原样回传以通过签名校验；用量将 `input_tokens` 与缓存读写 token 累加后对齐 OpenAI 的 `prompt_tokens` 口径。
 
 ### Webview
 
