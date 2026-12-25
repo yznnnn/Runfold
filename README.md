@@ -51,6 +51,8 @@ packages/              # pnpm workspace，各包依赖与公共导出见各自 p
     src/webview-view-host.ts # 侧边栏 Webview 宿主：HTML 渲染、消息路由与广播
     src/tools/         # 能力组：core / web / browser / skills / mcp，各自包含工具、提示词与启用条件；registry.ts 提供 CapabilityToolkit 与装配器
   webview/             # @native-agent/webview：React Webview UI（对话、历史、设置、能力管理、浏览器投影）
+    src/MarkdownView.tsx # Markdown 渲染入口：插件装配与 a/table/div 组件映射
+    src/markdown/        # Markdown 渲染子模块：hast 工具、文件引用链接插件、高亮语言配置、代码块后处理与 CodeBlock 组件
 scripts/
   build.mjs            # esbuild 构建扩展与 Webview
   package.mjs          # vsce 打包 VSIX
