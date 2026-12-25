@@ -1,5 +1,11 @@
-import type { ChatMessage, ToolCall, ToolSpec } from "../../types.ts";
-import type { ModelClient, ModelRequestOptions, ModelResponse } from "../types.ts";
+import type {
+  ChatMessage,
+  ModelClient,
+  ModelRequestOptions,
+  ModelResponse,
+  ToolCall,
+  ToolSpec,
+} from "@native-agent/agent-core";
 
 function abortError(): Error {
   const error = new Error("Aborted");

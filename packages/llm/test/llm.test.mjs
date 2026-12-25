@@ -1,7 +1,7 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { OpenAICompatibleModelClient } from "../src/llm/providers/openai.ts";
-import { MockModelClient } from "../src/llm/providers/mock.ts";
+import { OpenAICompatibleModelClient } from "../src/providers/openai.ts";
+import { MockModelClient } from "../src/providers/mock.ts";
 
 const originalFetch = globalThis.fetch;
 
@@ -41,11 +41,13 @@ test("请求映射：消息、工具与多模态图片转换为 Chat Completions
   let captured;
   const abortController = new AbortController();
   globalThis.fetch = async (url, init) => {
-    captured = { url, init, body: JSON.parse(init.body) };
-    return sseResponse([
-      { choices: [{ delta: { content: "好" } }] },
-      "[DONE]",
-    ]);
+    captured = {
+      url: String(url),
+      headers: new Headers(init.headers),
+      body: JSON.parse(init.body),
+      signal: init.signal,
+    };
+    return sseResponse([{ choices: [{ delta: { content: "好" } }] }, "[DONE]"]);
   };
   const client = new OpenAICompatibleModelClient({
     baseUrl: "https://example.test/v1/",
@@ -78,12 +80,13 @@ test("请求映射：消息、工具与多模态图片转换为 Chat Completions
   await client.complete(messages, tools, { signal: abortController.signal });
 
   assert.equal(captured.url, "https://example.test/v1/chat/completions");
-  assert.equal(captured.init.headers.Authorization, "Bearer sk-test");
-  assert.equal(captured.init.signal, abortController.signal);
+  assert.equal(captured.headers.get("authorization"), "Bearer sk-test");
   assert.equal(captured.body.model, "test-model");
   assert.equal(captured.body.stream, true);
+  assert.deepEqual(captured.body.stream_options, { include_usage: true });
   assert.equal(captured.body.tools[0].function.name, "read_file");
   assert.equal(captured.body.tools[0].function.parameters.type, "object");
+  assert.equal(captured.body.tool_choice, "auto");
 
   assert.deepEqual(captured.body.messages[1].content, [
     { type: "text", text: "[图片 1]" },
@@ -151,6 +154,7 @@ test("SSE 流式响应：增量回调、跨 chunk 工具调用拼装与用量归
   const client = new OpenAICompatibleModelClient({
     baseUrl: "https://example.test/v1",
     model: "test-model",
+    apiKey: "sk-test",
   });
   const textDeltas = [];
   const reasoningDeltas = [];
@@ -175,30 +179,55 @@ test("SSE 流式响应：增量回调、跨 chunk 工具调用拼装与用量归
   });
 });
 
-test("非流式响应降级：缺省 id 与非法参数有兜底", async () => {
+test("流式兼容 DeepSeek 缓存命中字段 prompt_cache_hit_tokens", async () => {
   globalThis.fetch = async () =>
-    jsonResponse({
-      choices: [
-        {
-          message: {
-            content: "直接回答",
-            reasoning_content: "推理",
-            tool_calls: [
-              {
-                id: "c9",
-                function: { name: "run_command", arguments: '{"command":"echo ok"}' },
-              },
-              { function: { name: "noop", arguments: "not-json" } },
-            ],
-          },
+    sseResponse([
+      { choices: [{ delta: { content: "ok" } }] },
+      {
+        choices: [],
+        usage: { prompt_tokens: 7, completion_tokens: 1, prompt_cache_hit_tokens: 3 },
+      },
+      "[DONE]",
+    ]);
+
+  const client = new OpenAICompatibleModelClient({
+    baseUrl: "https://example.test/v1",
+    model: "deepseek-chat",
+    apiKey: "sk-test",
+  });
+  const response = await client.complete([{ role: "user", content: "hi" }], [], {});
+  assert.equal(response.usage.cachedTokens, 3);
+});
+
+test("非流式响应降级：网关忽略 stream 时改发非流式请求并兜底缺省 id 与非法参数", async () => {
+  const requests = [];
+  const payload = {
+    choices: [
+      {
+        message: {
+          content: "直接回答",
+          reasoning_content: "推理",
+          tool_calls: [
+            {
+              id: "c9",
+              function: { name: "run_command", arguments: '{"command":"echo ok"}' },
+            },
+            { function: { name: "noop", arguments: "not-json" } },
+          ],
         },
-      ],
-      usage: { prompt_tokens: 3, completion_tokens: 2 },
-    });
+      },
+    ],
+    usage: { prompt_tokens: 3, completion_tokens: 2 },
+  };
+  globalThis.fetch = async (_url, init) => {
+    requests.push(JSON.parse(init.body));
+    return jsonResponse(payload);
+  };
 
   const client = new OpenAICompatibleModelClient({
     baseUrl: "https://example.test/v1",
     model: "test-model",
+    apiKey: "sk-test",
   });
   const deltas = [];
   const response = await client.complete([{ role: "user", content: "hi" }], [], {
@@ -206,6 +235,10 @@ test("非流式响应降级：缺省 id 与非法参数有兜底", async () => {
     onReasoningDelta: (delta) => deltas.push(delta),
   });
 
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].stream, true);
+  assert.equal(requests[1].stream, false);
+  assert.equal(requests[1].stream_options, undefined);
   assert.deepEqual(deltas, ["推理", "直接回答"]);
   assert.equal(response.text, "直接回答");
   assert.equal(response.reasoning, "推理");
@@ -217,17 +250,64 @@ test("非流式响应降级：缺省 id 与非法参数有兜底", async () => {
 });
 
 test("HTTP 错误转换为带状态码的异常", async () => {
-  globalThis.fetch = async () =>
-    new Response("invalid api key", { status: 401, statusText: "Unauthorized" });
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return new Response("invalid api key", { status: 401, statusText: "Unauthorized" });
+  };
   const client = new OpenAICompatibleModelClient({
     baseUrl: "https://example.test/v1",
     model: "test-model",
+    apiKey: "sk-test",
   });
 
   await assert.rejects(
     () => client.complete([{ role: "user", content: "hi" }], [], {}),
     /模型请求失败（HTTP 401）：invalid api key/,
   );
+  assert.equal(calls, 1);
+});
+
+test("未配置 API Key 时不发送 Authorization 头", async () => {
+  let captured;
+  globalThis.fetch = async (_url, init) => {
+    captured = { headers: new Headers(init.headers) };
+    return sseResponse([{ choices: [{ delta: { content: "ok" } }] }, "[DONE]"]);
+  };
+  const client = new OpenAICompatibleModelClient({
+    baseUrl: "https://example.test/v1",
+    model: "local-model",
+  });
+
+  const response = await client.complete([{ role: "user", content: "hi" }], [], {});
+  assert.equal(response.text, "ok");
+  assert.equal(captured.headers.get("authorization"), null);
+});
+
+test("取消请求转换为 AbortError", async () => {
+  const controller = new AbortController();
+  globalThis.fetch = async (_url, init) => {
+    const stream = new ReadableStream({
+      start(streamController) {
+        init.signal.addEventListener("abort", () => {
+          streamController.error(new DOMException("Aborted", "AbortError"));
+        });
+      },
+    });
+    return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } });
+  };
+  const client = new OpenAICompatibleModelClient({
+    baseUrl: "https://example.test/v1",
+    model: "test-model",
+    apiKey: "sk-test",
+  });
+
+  const promise = client.complete([{ role: "user", content: "hi" }], [], {
+    signal: controller.signal,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  controller.abort();
+  await assert.rejects(promise, (error) => error.name === "AbortError");
 });
 
 test("Mock 适配器按剧本返回首个工具调用并流式输出文本", async () => {

@@ -1,13 +1,13 @@
 import type * as vscode from "vscode";
 import {
   buildUserPromptWithContext,
-  createModelClient,
   type AgentConfig,
   type AgentEvent,
   type Capability,
   type ChatContextItem,
   type ImageAttachment,
 } from "@native-agent/agent-core";
+import { createModelClient } from "@native-agent/llm";
 import type { ConfigStore } from "../../config-store";
 import { VsCodeAgentHost } from "../../host";
 import type { SkillManager } from "../../skills/manager";

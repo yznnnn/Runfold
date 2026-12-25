@@ -209,12 +209,25 @@ importers:
       '@native-agent/agent-core':
         specifier: workspace:*
         version: link:../agent-core
+      '@native-agent/llm':
+        specifier: workspace:*
+        version: link:../llm
       '@native-agent/protocol':
         specifier: workspace:*
         version: link:../protocol
       '@types/vscode':
         specifier: ^1.150.0
         version: 1.150.0
+
+  packages/llm:
+    dependencies:
+      openai:
+        specifier: 7.82.1
+        version: 7.82.1
+    devDependencies:
+      '@native-agent/agent-core':
+        specifier: workspace:*
+        version: link:../agent-core
 
   packages/protocol:
     devDependencies:
@@ -1321,6 +1334,33 @@ packages:
   open@11.0.4:
     resolution: {integrity: sha512-++Zlftm0kVLPmzC06t6epuWmcRMDbI4z5P3NNX979WA/k23+NtSOynEGzsVfZwguKw2mi5umVgnBlJQMwRz4Pg==}
     engines: {node: '>=20'}
+
+  openai@7.82.1:
+    resolution: {integrity: sha512-wp8iUrN4FgrT591fiB1LRBJ8DA30R3cO2CfCpBoARePYtbtVz4u3jTTqY7q5FRdC2w/ZK8fpRPDBn2ZhjfOEtA==}
+    engines: {node: '>=22.0.0'}
+    peerDependencies:
+      '@aws-sdk/credential-provider-node': '>=3.972.0 <4'
+      '@smithy/hash-node': '>=4.3.0 <5'
+      '@smithy/signature-v4': '>=5.4.0 <6'
+      google-auth-library: '>=9.15.1 <12'
+      undici: '>=5 <9'
+      ws: ^8.21.0
+      zod: ^3.25 || ^4.0
+    peerDependenciesMeta:
+      '@aws-sdk/credential-provider-node':
+        optional: true
+      '@smithy/hash-node':
+        optional: true
+      '@smithy/signature-v4':
+        optional: true
+      google-auth-library:
+        optional: true
+      undici:
+        optional: true
+      ws:
+        optional: true
+      zod:
+        optional: true
 
   parse-entities@4.0.2:
     resolution: {integrity: sha512-GG2AQYWoLgL877gQIKeRPGO1xF9+eG1ujIb5soS5gPvLQ1y2o8FL90w2QWNdf9I361Mpp7726c+lj3U0qK1uGw==}
@@ -2746,6 +2786,8 @@ snapshots:
       is-inside-container: 1.0.0
       powershell-utils: 0.2.1
       wsl-utils: 1.0.1
+
+  openai@7.82.1: {}
 
   parse-entities@4.0.2:
     dependencies:

@@ -1,5 +1,23 @@
-import type { ChatMessage, TokenUsage, ToolCall, ToolSpec } from "../../types.ts";
-import type { ModelClient, ModelRequestOptions, ModelResponse } from "../types.ts";
+import OpenAI, { APIError, APIUserAbortError } from "openai";
+import type {
+  ChatCompletionCreateParamsNonStreaming,
+  ChatCompletionCreateParamsStreaming,
+} from "openai/resources/chat/completions/completions";
+import type {
+  ChatMessage,
+  ModelClient,
+  ModelRequestOptions,
+  ModelResponse,
+  TokenUsage,
+  ToolCall,
+  ToolSpec,
+} from "@native-agent/agent-core";
+
+function abortError(): Error {
+  const error = new Error("Aborted");
+  error.name = "AbortError";
+  return error;
+}
 
 function parseUsage(raw: unknown): TokenUsage | undefined {
   if (!raw || typeof raw !== "object") {
@@ -114,6 +132,43 @@ function parseArgs(raw: string | undefined): Record<string, unknown> {
   }
 }
 
+function errorDetail(error: APIError): string {
+  const body = error.error;
+  if (typeof body === "string") {
+    return body;
+  }
+  if (body && typeof body === "object") {
+    try {
+      return JSON.stringify(body);
+    } catch {
+      // 序列化失败时退回 SDK 拼装的 message
+    }
+  }
+  const message = error.message;
+  const prefix = `${error.status} `;
+  return message.startsWith(prefix) ? message.slice(prefix.length) : message;
+}
+
+function normalizeError(error: unknown, signal?: AbortSignal): Error {
+  if (signal?.aborted || error instanceof APIUserAbortError) {
+    return abortError();
+  }
+  if (error instanceof APIError) {
+    if (typeof error.status === "number") {
+      const detail = errorDetail(error).slice(0, 500) || "未知错误";
+      return new Error(`模型请求失败（HTTP ${error.status}）：${detail}`);
+    }
+    return new Error(`模型请求失败：${error.message}`);
+  }
+  return error instanceof Error ? error : new Error(String(error));
+}
+
+interface StreamingDelta {
+  content?: unknown;
+  reasoning_content?: unknown;
+  tool_calls?: unknown;
+}
+
 export interface OpenAICompatibleOptions {
   baseUrl: string;
   apiKey?: string;
@@ -123,24 +178,49 @@ export interface OpenAICompatibleOptions {
 }
 
 /**
- * 最小可用的 OpenAI 兼容 Chat Completions 客户端。
- * 支持流式文本、工具调用，以及部分服务忽略 stream 时返回的非流式 JSON。
+ * OpenAI 兼容 Chat Completions 客户端。
+ * 协议传输（SSE 解析、重试、超时、错误类型）交由官方 openai SDK，
+ * 本适配器负责请求映射、推理/缓存字段归一化与流式增量回调。
  */
 export class OpenAICompatibleModelClient implements ModelClient {
-  constructor(private readonly options: OpenAICompatibleOptions) {}
+  private readonly client: OpenAI;
+
+  constructor(private readonly options: OpenAICompatibleOptions) {
+    const apiKey = options.apiKey;
+    this.client = new OpenAI({
+      apiKey: apiKey || "unused",
+      baseURL: options.baseUrl.replace(/\/+$/, ""),
+      // 本地模型网关通常无需鉴权，显式置空 Authorization 避免发送占位密钥
+      ...(apiKey ? {} : { defaultHeaders: { Authorization: null } }),
+    });
+  }
 
   async complete(
     messages: ChatMessage[],
     tools: ToolSpec[],
     requestOptions: ModelRequestOptions,
   ): Promise<ModelResponse> {
-    const url = `${this.options.baseUrl.replace(/\/+$/, "")}/chat/completions`;
+    this.logDebug(messages, tools);
+    try {
+      return await this.streamCompletion(messages, tools, requestOptions);
+    } catch (error) {
+      throw normalizeError(error, requestOptions.signal);
+    }
+  }
+
+  private buildBody(
+    messages: ChatMessage[],
+    tools: ToolSpec[],
+    stream: boolean,
+  ): ChatCompletionCreateParamsStreaming | ChatCompletionCreateParamsNonStreaming {
     const body: Record<string, unknown> = {
       model: this.options.model,
       messages: toOpenAIMessages(messages),
-      stream: true,
-      stream_options: { include_usage: true },
+      stream,
     };
+    if (stream) {
+      body.stream_options = { include_usage: true };
+    }
     if (tools.length > 0) {
       body.tools = tools.map((tool) => ({
         type: "function",
@@ -152,85 +232,54 @@ export class OpenAICompatibleModelClient implements ModelClient {
       }));
       body.tool_choice = "auto";
     }
+    return body as unknown as
+      | ChatCompletionCreateParamsStreaming
+      | ChatCompletionCreateParamsNonStreaming;
+  }
 
-    if (this.options.debug) {
-      const system = messages.find((message) => message.role === "system");
-      const systemText = typeof system?.content === "string" ? system.content : "";
-      this.options.debug(
-        `[model request] model=${this.options.model} messages=${messages.length} tools=${tools.length} roles=${messages
-          .map((message) => message.role)
-          .join(",")} systemChars=${systemText.length}\n----- system prompt -----\n${systemText}\n----- end system prompt -----`,
-      );
+  private logDebug(messages: ChatMessage[], tools: ToolSpec[]): void {
+    if (!this.options.debug) {
+      return;
     }
+    const system = messages.find((message) => message.role === "system");
+    const systemText = typeof system?.content === "string" ? system.content : "";
+    this.options.debug(
+      `[model request] model=${this.options.model} messages=${messages.length} tools=${tools.length} roles=${messages
+        .map((message) => message.role)
+        .join(",")} systemChars=${systemText.length}\n----- system prompt -----\n${systemText}\n----- end system prompt -----`,
+    );
+  }
 
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-      Accept: "text/event-stream",
-    };
-    if (this.options.apiKey) {
-      headers.Authorization = `Bearer ${this.options.apiKey}`;
-    }
+  private async streamCompletion(
+    messages: ChatMessage[],
+    tools: ToolSpec[],
+    requestOptions: ModelRequestOptions,
+  ): Promise<ModelResponse> {
+    const stream = await this.client.chat.completions.create(
+      this.buildBody(messages, tools, true) as ChatCompletionCreateParamsStreaming,
+      { signal: requestOptions.signal },
+    );
 
-    const response = await fetch(url, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(body),
-      signal: requestOptions.signal,
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text().catch(() => "");
-      throw new Error(
-        `模型请求失败（HTTP ${response.status}）：${errorText.slice(0, 500) || response.statusText}`,
-      );
-    }
-
-    const contentType = response.headers.get("content-type") ?? "";
-    if (!contentType.includes("text/event-stream")) {
-      return this.readNonStreamResponse(response, requestOptions);
-    }
-
-    if (!response.body) {
-      throw new Error("模型响应没有 body，无法读取流式内容");
-    }
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
     let text = "";
     let reasoning = "";
     let usage: TokenUsage | undefined;
-    let finished = false;
+    let receivedChunk = false;
     const partials = new Map<number, PartialToolCall>();
 
-    const handleData = (data: string) => {
-      if (!data || data === "[DONE]") {
-        return;
-      }
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(data);
-      } catch {
-        return;
-      }
-      const payload = parsed as { usage?: unknown; choices?: unknown };
+    for await (const chunk of stream) {
+      receivedChunk = true;
+      const payload = chunk as unknown as { usage?: unknown; choices?: unknown };
       const parsedUsage = parseUsage(payload.usage);
       if (parsedUsage) {
         usage = parsedUsage;
       }
       const choices = payload.choices;
       if (!Array.isArray(choices) || choices.length === 0) {
-        return;
+        continue;
       }
-      const delta = (choices[0] as { delta?: unknown }).delta as
-        | {
-            content?: unknown;
-            reasoning_content?: unknown;
-            tool_calls?: unknown;
-          }
-        | undefined;
+      const delta = (choices[0] as { delta?: StreamingDelta }).delta;
       if (!delta) {
-        return;
+        continue;
       }
 
       if (typeof delta.reasoning_content === "string" && delta.reasoning_content.length > 0) {
@@ -269,40 +318,11 @@ export class OpenAICompatibleModelClient implements ModelClient {
           }
         }
       }
-    };
-
-    const handleLine = (rawLine: string) => {
-      const line = rawLine.replace(/\r$/, "");
-      if (!line.startsWith("data:")) {
-        return;
-      }
-      const data = line.slice(5).trim();
-      if (data === "[DONE]") {
-        finished = true;
-        return;
-      }
-      handleData(data);
-    };
-
-    while (!finished) {
-      const { value, done } = await reader.read();
-      if (done) {
-        break;
-      }
-      buffer += decoder.decode(value, { stream: true });
-      let newlineIndex = buffer.indexOf("\n");
-      while (!finished && newlineIndex >= 0) {
-        handleLine(buffer.slice(0, newlineIndex));
-        buffer = buffer.slice(newlineIndex + 1);
-        newlineIndex = buffer.indexOf("\n");
-      }
     }
 
-    if (!finished) {
-      buffer += decoder.decode();
-      if (buffer.trim()) {
-        handleLine(buffer);
-      }
+    // 部分网关忽略 stream 参数直接返回普通 JSON：SDK 的 SSE 迭代器不会产出任何 chunk，此时退回非流式请求
+    if (!receivedChunk) {
+      return this.nonStreamCompletion(messages, tools, requestOptions);
     }
 
     const toolCalls: ToolCall[] = [...partials.entries()]
@@ -322,11 +342,16 @@ export class OpenAICompatibleModelClient implements ModelClient {
     };
   }
 
-  private async readNonStreamResponse(
-    response: Response,
+  private async nonStreamCompletion(
+    messages: ChatMessage[],
+    tools: ToolSpec[],
     requestOptions: ModelRequestOptions,
   ): Promise<ModelResponse> {
-    const payload = (await response.json()) as {
+    const completion = await this.client.chat.completions.create(
+      this.buildBody(messages, tools, false) as ChatCompletionCreateParamsNonStreaming,
+      { signal: requestOptions.signal },
+    );
+    const payload = completion as unknown as {
       usage?: unknown;
       choices?: Array<{
         message?: {
