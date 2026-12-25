@@ -1,0 +1,163 @@
+# 模型接入层设计（协议适配器与厂商预设）
+
+本文记录模型接入层的分层设计约定，适用于后续持续接入各家主流模型厂商。
+
+> 状态：已实现。端口契约见 `packages/agent-core/src/llm/types.ts`，实现位于 `packages/llm/`。
+
+## 目标与原则
+
+1. **协议是代码，厂商是数据**：按 API 形态维护少量协议适配器；厂商差异用声明式预设描述，不为每个厂商写空壳类。
+2. **内核不感知厂商**：`AgentSession` 只依赖 `ModelClient` 端口，`agent-core` 不维护厂商枚举与默认值。
+3. **协议层用好官方 SDK**：SSE 解析、重试、超时、错误类型由官方 SDK 承担，适配器只做请求/响应映射与归一化。
+4. **宽容归一化优先**：同一协议下的字段别名（如推理字段、缓存命中字段）优先在适配器内兼容，避免预设里堆大量开关。
+5. **不提前抽象**：只有出现结构性差异（新的 API 形态）才新增协议适配器。
+
+## 分层结构
+
+```text
+packages/agent-core/src/llm/types.ts   # ModelClient 端口契约（循环核心只依赖它）
+
+packages/llm/src/
+├── adapters/            # 协议适配器：按 API 形态实现，数量少
+│   ├── openai.ts        # OpenAI Chat Completions 及兼容厂商
+│   ├── anthropic.ts     # Anthropic Messages 及兼容厂商
+│   └── mock.ts          # 离线演示
+├── shared/              # 与协议无关的公共能力（错误归一化、调试日志、中止等）
+├── catalog/             # 厂商预设与模型能力元数据（纯数据）
+│   ├── types.ts         # ProviderPreset / ModelMetadata / 兼容参数类型
+│   ├── models.ts        # 各预设的模型能力元数据
+│   ├── providers.ts     # 厂商预设表
+│   └── index.ts         # 查询与兜底解析
+├── provider-api/        # 上游目录与额度接口（与对话协议无关）
+│   ├── models.ts        # fetchProviderModels：DeepSeek / MiniMax 模型列表归一化
+│   ├── quota.ts         # fetchProviderQuota：MiniMax M Plan 额度快照
+│   ├── http.ts          # Bearer JSON 请求、超时与错误包装
+│   └── types.ts         # ProviderApiError / QuotaSnapshot 等类型
+└── index.ts             # createModelClient 工厂：预设 → 协议适配器
+```
+
+`AgentConfig.provider` 保存的是**预设 id**（字符串）。`createModelClient` 通过 `resolveProviderPreset` 查到预设，再按 `preset.protocol` 创建对应适配器；未知 id 回退到 `mock`（与配置读取时的兜底一致）。
+
+## 核心概念
+
+### 协议（`ProtocolId`）
+
+决定消息结构、流式事件和工具调用协议，由协议适配器实现：
+
+| ProtocolId | 适配器 | 覆盖范围 |
+| --- | --- | --- |
+| `openai-chat` | `OpenAICompatibleModelClient` | OpenAI、DeepSeek、MiniMax（OpenAI 兼容端点）、Kimi、Qwen、GLM、OpenRouter、Ollama、vLLM 等 |
+| `anthropic` | `AnthropicModelClient` | Anthropic Claude，以及提供 Anthropic 兼容端点的厂商 |
+| `mock` | `MockModelClient` | 离线演示 |
+
+后续按需新增：`openai-responses`（Responses API）、`gemini`（原生 generateContent）、`bedrock`（Converse）等。
+
+### 厂商预设（`ProviderPreset`）
+
+一条预设就是所选协议 + 该协议的参数取值：
+
+```ts
+interface ProviderPreset {
+  id: string;                     // 存入 AgentConfig.provider
+  label: string;                  // 设置界面展示名
+  protocol: ProtocolId;           // 选择哪个协议适配器
+  defaultBaseUrl: string;         // 默认端点
+  defaultModel: string;           // 默认模型
+  defaultSupportsVision: boolean; // 切换预设时的默认能力
+  defaultContextWindow: number;
+  models: readonly ModelMetadata[];
+  balance?: BalanceProviderId;    // 可选：余额探测实现（扩展侧）
+  modelsApi?: ModelsApiId;        // 可选：动态模型列表接口实现
+  quota?: QuotaProviderId;        // 可选：额度查询接口实现
+  compat?: OpenAICompatOptions;   // 可选：仅 openai-chat 使用的兼容参数
+}
+```
+
+### 模型能力元数据（`ModelMetadata`）
+
+用于设置界面展示与自动带出模型能力，用户仍可手动覆盖：
+
+```ts
+interface ModelMetadata {
+  id: string;
+  contextWindow: number;
+  maxOutputTokens?: number;
+  supportsVision: boolean;
+  supportsTools?: boolean;
+  reasoning?: boolean;
+}
+```
+
+### OpenAI 协议兼容参数（`OpenAICompatOptions`）
+
+只声明已验证的差异，能由适配器宽容处理的别名不放进预设：
+
+- `reasoningFields`：流式 delta / 非流式 message 中的推理文本字段优先级，默认 `["reasoning_content", "reasoning"]`。
+- `cacheHitFields`：缓存命中 token 的字段路径优先级（支持点路径），默认 `["prompt_cache_hit_tokens", "prompt_tokens_details.cached_tokens"]`。
+- `streamUsage`：是否发送 `stream_options.include_usage`，默认 `true`；部分网关不接受时在预设里关闭。
+
+### 公共能力（`shared/`）
+
+- `errors.ts`：将 SDK 错误与中止信号归一化为统一异常（HTTP 状态码 + 消息摘要 / Abort）。
+- `debug.ts`：统一的 `[model request]` 调试日志格式（含系统提示词输出开关）。
+- 适配器自行实现用量归一化与消息/工具映射。
+
+## 当前预设
+
+| id | 协议 | 默认 Base URL | 默认模型 | 视觉 | 上下文窗口 | 余额 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `mock` | `mock` | - | - | 是 | 128,000 | 无 |
+| `openai` | `openai-chat` | `https://api.openai.com/v1` | `gpt-4o-mini` | 是 | 128,000 | 按域名兜底 |
+| `anthropic` | `anthropic` | `https://api.anthropic.com` | `claude-sonnet-4-5` | 是 | 200,000 | 无 |
+| `deepseek` | `openai-chat` | `https://api.deepseek.com` | `deepseek-flash` | 是 | 1,048,576 | DeepSeek |
+| `deepseek-anthropic` | `anthropic` | `https://api.deepseek.com/anthropic` | `deepseek-flash` | 是 | 1,048,576 | DeepSeek |
+| `minimax` | `openai-chat` | `https://api.minimax.cn/v1` | `MiniMax-M4` | 是 | 1,000,000 | M Plan 额度接口 |
+| `minimax-anthropic` | `anthropic` | `https://api.minimax.cn/anthropic` | `MiniMax-M4` | 是 | 1,000,000 | M Plan 额度接口 |
+
+说明：
+
+- 模型名、上下文窗口与能力以各家官方文档为准（快照：2026-12-21），可在 `catalog/models.ts` 中持续补充；用户配置中的 `baseUrl`、`model`、`supportsVision`、`contextWindow` 始终可以覆盖预设默认值。
+- DeepSeek 官方提供 OpenAI Chat Completions 兼容接口、Responses API 与 Anthropic Messages 端点；当前提供 OpenAI 兼容与 Anthropic 兼容两个预设。其推理字段与缓存命中字段通过 `compat` 声明；当前模型为 `deepseek-flash`（支持图片）与 `deepseek-v4-pro`（纯文本），均 1M 上下文 / 384K 最大输出。
+- MiniMax 官方 CN 域名同时提供 OpenAI 兼容端点（`https://api.minimax.cn/v1`）与 Anthropic 兼容端点（`https://api.minimax.cn/anthropic`，官方推荐）；当前同时提供两个预设。当前预置模型为 `MiniMax-M4`、`MiniMax-M3.1-Flash`、`MiniMax-M3`。
+
+## 目录与余额接口现状
+
+| 上游接口 | DeepSeek | MiniMax |
+| --- | --- | --- |
+| 模型列表 | `GET https://api.deepseek.com/models`，返回 id、展示名、上下文窗口、输出上限、输入模态、推理 effort 档位等元数据 | `GET https://api.minimax.cn/v1/models`，仅返回 id / created / owned_by，能力元数据与本地目录合并 |
+| 余额 / 额度 | `GET /user/balance`，扩展侧余额探测已接入并按预设触发自动刷新 | M Plan 订阅额度 `GET /backend/account/token_plan/remains_percent` 返回 5h / 周窗口百分比（非货币余额）；按量付费 Admin 余额需独立 Admin Key，未接入 |
+
+后端接口已实现并从 `@native-agent/llm` 导出：
+
+- `fetchProviderModels(config, apiKey, options?)`：按预设 `modelsApi` 分发。DeepSeek 映射完整元数据（`context_window`、`max_output_tokens`、`input_modalities`、`effort.supported_levels` 等）；MiniMax 仅返回 id，与本地模型目录合并，未知模型能力保守降级。调用时兼容 OpenAI 兼容基址与 Anthropic 端点基址，无 Key 或接口错误抛出 `ProviderApiError`。
+- `fetchProviderQuota(config, apiKey, options?)`：按预设 `quota` 分发，当前支持 MiniMax M Plan 额度，输出 `QuotaSnapshot`（含 5h / weekly 窗口的 `usedPercent`、`totalPercent`、`remainingPercent`、`status`、`resetAt`）。
+- `catalog/models.ts` 仍是静态兜底目录；设置界面/扩展侧暂未接入上述动态查询（界面接入留待后续迭代）。
+
+## 新增厂商流程
+
+1. **确认协议形态**：能落入 `openai-chat` 或 `anthropic` 时，不写新代码。
+2. **补充模型元数据**：在 `catalog/models.ts` 添加模型能力项。
+3. **添加预设**：在 `catalog/providers.ts` 添加一条 `ProviderPreset`，填写端点、默认模型、能力、兼容参数与可选余额探测。
+4. **验证字段差异**：若官方接口存在结构差异，优先在协议适配器做宽容归一化；只有出现全新协议形态时才新增协议适配器。
+5. **补测试**：工厂解析、预设数据与必要时的字段兼容用例。
+
+## 配置与界面联动
+
+- 配置存储（`config-store.ts`）读取/保存时通过预设解析默认 `baseUrl`、`model` 与能力值，未知 provider 回退到 `mock`。
+- 扩展在 Webview `init` 消息中下发 `providers` 预设快照（仅展示所需字段），Webview 设置面板据此渲染下拉选项与模型建议；切换预设时自动带出默认端点、模型与能力，允许用户继续手动修改。
+- Webview 不直接依赖 `@native-agent/llm`，避免把模型 SDK 打包进浏览器侧产物。
+
+## 余额探测
+
+余额查询不属于协议适配器职责：
+
+- 预设通过 `balance` 字段声明探测实现（如 DeepSeek → `/user/balance`）。
+- 扩展侧 `balance.ts` 按预设 id 分发探测逻辑；对通用 `openai` 预设保留按域名兜底，兼容用户手填的其他兼容厂商地址。
+- 没有公开余额接口的厂商直接不配置 `balance`，界面自动隐藏余额。
+
+## 边界与反模式
+
+- 不为每个厂商创建派生类或独立适配器；厂商差异用预设与兼容参数表达。
+- 不在端口/内核中写厂商分支；协议与厂商知识都留在 `packages/llm`。
+- 不把结构性协议差异硬塞成参数字段；出现新 API 形态时新增协议适配器。
+- 不提前引入插件注册表或声明式 DSL；当前"预设表 + 少量协议适配器"已足够覆盖主流厂商。

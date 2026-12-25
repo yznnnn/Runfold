@@ -10,7 +10,7 @@
 - **Pi 风格文件/命令工具**：`read_file`、`write_file`、`edit_file`、`run_command`，外加只读代码检索 `search_files`（文件名 glob + 内容正则）
 - **联网搜索**：`web_search`、`web_fetch` 两个只读工具，基于 DeepSeek Search / Fetch API，回答附带来源链接
 - **审批机制**：写文件与执行命令前弹出审批卡片，由用户允许或拒绝
-- **模型可选**：内置 Mock 模型可离线演示完整链路；支持 OpenAI 兼容接口（如 DeepSeek）与 Anthropic Claude Messages API
+- **模型可选**：内置 Mock 模型可离线演示完整链路；采用"协议适配器 + 厂商预设"架构，支持 OpenAI 兼容接口与 Anthropic Messages 协议，预置 DeepSeek、MiniMax、Anthropic 等厂商预设
 - **Webview 聊天 UI**：流式回复、工具卡片、审批卡片、模型设置面板
 - **独立实验环境**：`dev-env/` 下的 code-server 运行时、数据与示例工作区，不影响项目源码
 
@@ -26,11 +26,12 @@ packages/              # pnpm workspace，各包依赖与公共导出见各自 p
     src/system-prompt.ts  # 系统提示词骨架与能力提示词片段拼装
     src/capability.ts  # 能力描述符：工具与提示词片段的绑定
     src/llm/           # ModelClient 端口契约：循环核心只依赖该接口，不感知厂商协议
-  llm/                 # @native-agent/llm：模型接入适配器与工厂，协议层基于官方 openai 与 @anthropic-ai/sdk
-    src/index.ts       # createModelClient 工厂与适配器导出
-    src/providers/openai.ts # OpenAI 兼容 Chat Completions 适配器：请求映射、流式增量与用量归一化
-    src/providers/anthropic.ts # Anthropic Messages 适配器：content block 映射、thinking 签名回传与用量归一化
-    src/providers/mock.ts   # 离线演示适配器
+  llm/                 # @native-agent/llm：模型接入适配器、厂商预设与工厂，协议层基于官方 openai 与 @anthropic-ai/sdk
+    src/index.ts       # createModelClient 工厂（预设 → 协议适配器）与导出
+    src/adapters/      # 协议适配器：openai.ts（Chat Completions 兼容）、anthropic.ts（Messages）、mock.ts（离线演示）
+    src/catalog/       # 厂商预设与模型能力元数据（纯数据）：DeepSeek、MiniMax、Anthropic、OpenAI 兼容等，详见 docs/llm-providers.md
+    src/provider-api/  # 上游目录与额度接口：DeepSeek/MiniMax 模型列表、MiniMax M Plan 额度
+    src/shared/        # 跨协议公共能力：错误归一化与调试日志
   protocol/            # @native-agent/protocol：扩展宿主与 Webview 的共享契约：ui.ts（会话/视图消息与快照）、browser.ts（浏览器面板协议）
   extension/           # native-agent-poc：VS Code 扩展 + 组合根（AgentHost 适配、面板宿主、能力装配）
     src/extension.ts   # 扩展激活入口：注册侧边栏视图、会话/浏览器面板序列化器与命令
@@ -115,10 +116,11 @@ pwsh scripts/code-server.ps1
 
 - **Mock 模式（默认）**：无需 API Key。发送任意消息会离线演示
   `read_file -> write_file -> edit_file -> run_command`，其中后三步需要点击“允许”审批。
-- **真实模型**：在左侧 Native Agent 面板的“模型设置”视图选择 `OpenAI 兼容接口` 或 `Anthropic（Claude）`，填写：
-  - Base URL：OpenAI 兼容如 `https://api.deepseek.com/v1`；Anthropic 填 `https://api.anthropic.com`（带 `/v1` 后缀也会自动处理）
-  - 模型：如 `deepseek-chat` 或 `claude-sonnet-4-5`
+- **真实模型**：在左侧 Native Agent 面板的“模型设置”视图选择厂商预设（`DeepSeek`、`MiniMax`、`Anthropic（Claude）`、`OpenAI 兼容接口`）：
+  - 预设已内置默认 Base URL、模型、上下文窗口与视觉能力（如 DeepSeek 默认 `deepseek-flash`、MiniMax 默认 `MiniMax-M4`），切换后自动带出，仍可手动修改
+  - 自定义网关可选择 `OpenAI 兼容接口` 并填写 Base URL / 模型，任何提供 `/chat/completions` 的服务都可用
   - API Key：与其他配置、会话历史一起保存在扩展专属数据目录（`globalStorageUri` 下），不写入源码；凭据为明文存储，注意保护该目录
+  - 模型接入层的分层设计（协议适配器 + 厂商预设）见 [docs/llm-providers.md](./docs/llm-providers.md)
 - **联网搜索**：设置中默认开启 `DeepSeek Search API`，搜索 API Key 留空时复用上方模型 API Key；可单独填写或选择关闭
 - 设置、凭据与会话历史持久化在扩展数据目录，刷新页面或重启扩展宿主后可继续历史对话
 - 左侧 Native Agent 面板包含“会话历史”和“模型设置”两个视图；点击历史会话会在中间编辑器区打开普通会话标签页，可并排/拆分多个会话，标签标题与会话标题同步
