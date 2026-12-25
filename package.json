@@ -13,7 +13,7 @@
     "package": "node scripts/build.mjs && node scripts/package.mjs",
     "install:ext": "node scripts/install-extension.mjs",
     "test": "pnpm run test:core && pnpm run test:websearch && pnpm run test:browser",
-    "test:core": "node --experimental-transform-types --test packages/agent-core/test/llm.test.mjs",
+    "test:core": "node --experimental-transform-types --test packages/agent-core/test/llm.test.mjs packages/agent-core/test/loop.test.mjs packages/agent-core/test/system-prompt.test.mjs",
     "test:websearch": "node --test packages/extension/test/websearch-fixtures.test.mjs",
     "test:browser": "node --test packages/extension/test/browser-security.test.mjs",
     "eval:windows-skill": "node scripts/eval-windows-skill.mjs --mode both --markdown docs/windows-skill-eval.md"

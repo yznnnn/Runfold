@@ -1,0 +1,471 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { AgentSession } from "../src/agent.ts";
+import { coreTools, webTools } from "../src/tools.ts";
+
+/** 按脚本依次返回响应的假模型，记录每次请求的 messages 与 tools 快照 */
+function scriptedModel(responses) {
+  const model = {
+    requests: [],
+    index: 0,
+    async complete(messages, tools, options) {
+      model.requests.push({
+        messages: structuredClone(messages),
+        tools: structuredClone(tools),
+      });
+      const next = responses[model.index];
+      model.index += 1;
+      if (!next) {
+        throw new Error("测试脚本已耗尽");
+      }
+      if (typeof next === "function") {
+        return next(messages, tools, options);
+      }
+      const text = next.text ?? "";
+      if (text && options.onTextDelta) {
+        options.onTextDelta(text);
+      }
+      if (next.reasoning && options.onReasoningDelta) {
+        options.onReasoningDelta(next.reasoning);
+      }
+      return {
+        text,
+        ...(next.reasoning ? { reasoning: next.reasoning } : {}),
+        ...(next.usage ? { usage: next.usage } : {}),
+        toolCalls: next.toolCalls ?? [],
+      };
+    },
+  };
+  return model;
+}
+
+function createHost(overrides = {}) {
+  const approvals = [];
+  const calls = { writeFile: [], runCommand: [], webFetch: [] };
+  const host = {
+    workspaceRoot: "/workspace",
+    async readFile() {
+      return { content: "", totalLines: 0, truncated: false };
+    },
+    async writeFile(path, content) {
+      calls.writeFile.push({ path, content });
+      return { path, bytes: content.length, created: true };
+    },
+    async editFile(path) {
+      return { path, replaced: 1 };
+    },
+    async runCommand(command) {
+      calls.runCommand.push(command);
+      return { exitCode: 0, stdout: "ok", stderr: "", timedOut: false };
+    },
+    async searchFiles() {
+      return { files: [], matches: [], truncated: false };
+    },
+    async webSearch() {
+      return [];
+    },
+    async webFetch(url) {
+      calls.webFetch.push(url);
+      return { url, title: "T", content: "正文", truncated: false };
+    },
+    async approve(request) {
+      approvals.push(request);
+      return true;
+    },
+    async askUser() {
+      return { status: "declined" };
+    },
+    ...overrides,
+  };
+  return { host, approvals, calls };
+}
+
+function customTool(name, { requiresApproval = false, execute } = {}) {
+  return {
+    spec: {
+      name,
+      description: name,
+      parameters: { type: "object", properties: {} },
+      ...(requiresApproval ? { requiresApproval: true } : {}),
+    },
+    execute: execute ?? (async () => ({ ok: true, content: `ran ${name}` })),
+  };
+}
+
+test("纯文本回复：事件顺序与消息写入", async () => {
+  const model = scriptedModel([{ text: "完成了" }]);
+  const { host } = createHost();
+  const session = new AgentSession({ tools: [], systemPrompt: "SYS" });
+  const events = [];
+  await session.send("你好", { host, model, onEvent: (event) => events.push(event) });
+
+  assert.deepEqual(
+    events.map((event) => event.type),
+    ["assistant_start", "text_delta", "done"],
+  );
+  assert.equal(events[0].step, 0);
+  assert.equal(events[1].delta, "完成了");
+  assert.deepEqual(events[2], { type: "done", finishReason: "completed" });
+  assert.deepEqual(
+    session.messages.map((message) => message.role),
+    ["system", "user", "assistant"],
+  );
+  assert.equal(session.messages[2].content, "完成了");
+});
+
+test("工具调用：审批通过后执行工具并在下一步结束", async () => {
+  const writeTool = coreTools.find((tool) => tool.spec.name === "write_file");
+  const model = scriptedModel([
+    {
+      text: "先写文件",
+      toolCalls: [
+        { id: "c1", name: "write_file", arguments: { path: "a.txt", content: "hello" } },
+      ],
+    },
+    { text: "写好了" },
+  ]);
+  const { host, approvals, calls } = createHost();
+  const session = new AgentSession({ tools: [writeTool], systemPrompt: "SYS" });
+  const events = [];
+  await session.send("写个文件", { host, model, onEvent: (event) => events.push(event) });
+
+  assert.deepEqual(
+    events.map((event) => event.type),
+    [
+      "assistant_start",
+      "text_delta",
+      "tool_start",
+      "tool_result",
+      "assistant_start",
+      "text_delta",
+      "done",
+    ],
+  );
+  assert.equal(events[4].step, 1);
+  const toolResult = events[3];
+  assert.equal(toolResult.ok, true);
+  assert.equal(toolResult.name, "write_file");
+  assert.deepEqual(toolResult.arguments, { path: "a.txt", content: "hello" });
+
+  assert.equal(approvals.length, 1);
+  assert.equal(approvals[0].toolName, "write_file");
+  assert.equal(approvals[0].summary, "写入文件：a.txt（5 字符）");
+  assert.equal(approvals[0].preview, "hello");
+  assert.deepEqual(calls.writeFile, [{ path: "a.txt", content: "hello" }]);
+
+  assert.deepEqual(
+    session.messages.map((message) => message.role),
+    ["system", "user", "assistant", "tool", "assistant"],
+  );
+  assert.equal(session.messages[3].toolCallId, "c1");
+  assert.equal(session.messages[3].content, toolResult.content);
+  assert.deepEqual(
+    model.requests[1].messages.map((message) => message.role),
+    ["system", "user", "assistant", "tool"],
+  );
+});
+
+test("审批拒绝：记录失败结果并继续循环", async () => {
+  const writeTool = coreTools.find((tool) => tool.spec.name === "write_file");
+  const model = scriptedModel([
+    {
+      text: "写入",
+      toolCalls: [
+        { id: "c1", name: "write_file", arguments: { path: "a.txt", content: "hello" } },
+      ],
+    },
+    { text: "好的，不写" },
+  ]);
+  const { host, approvals, calls } = createHost();
+  host.approve = async (request) => {
+    approvals.push(request);
+    return false;
+  };
+  const session = new AgentSession({ tools: [writeTool], systemPrompt: "SYS" });
+  const events = [];
+  await session.send("写个文件", { host, model, onEvent: (event) => events.push(event) });
+
+  assert.deepEqual(
+    events.map((event) => event.type),
+    ["assistant_start", "text_delta", "tool_result", "assistant_start", "text_delta", "done"],
+  );
+  const toolResult = events[2];
+  assert.equal(toolResult.ok, false);
+  assert.equal(toolResult.content, '{"error":"用户拒绝了此操作。"}');
+  assert.deepEqual(toolResult.arguments, { path: "a.txt", content: "hello" });
+  assert.equal(approvals.length, 1);
+  assert.equal(calls.writeFile.length, 0);
+  assert.equal(session.messages[3].role, "tool");
+  assert.equal(session.messages[3].content, '{"error":"用户拒绝了此操作。"}');
+  assert.deepEqual(events.at(-1), { type: "done", finishReason: "completed" });
+});
+
+test("未知工具与工具抛错：以失败结果回传并继续循环", async () => {
+  const explode = customTool("explode", {
+    execute: async () => {
+      throw new Error("炸了");
+    },
+  });
+  const model = scriptedModel([
+    {
+      toolCalls: [
+        { id: "c1", name: "missing", arguments: { a: 1 } },
+        { id: "c2", name: "explode", arguments: {} },
+      ],
+    },
+    { text: "结束" },
+  ]);
+  const { host, approvals } = createHost();
+  const session = new AgentSession({ tools: [explode], systemPrompt: "SYS" });
+  const events = [];
+  await session.send("试试", { host, model, onEvent: (event) => events.push(event) });
+
+  assert.equal(approvals.length, 0);
+  const toolResults = events.filter((event) => event.type === "tool_result");
+  assert.equal(toolResults.length, 2);
+  assert.equal(toolResults[0].ok, false);
+  assert.equal(toolResults[0].content, '{"error":"未知工具：missing"}');
+  assert.deepEqual(toolResults[0].arguments, { a: 1 });
+  assert.equal(toolResults[1].ok, false);
+  assert.equal(JSON.parse(toolResults[1].content).error, "炸了");
+  assert.deepEqual(events.at(-1), { type: "done", finishReason: "completed" });
+});
+
+test("abort：预取消不调用模型；流式中取消以 aborted 结束", async () => {
+  const preAborted = new AbortController();
+  preAborted.abort();
+  const model = scriptedModel([{ text: "不会调用" }]);
+  const { host } = createHost();
+  const session = new AgentSession({ tools: [], systemPrompt: "SYS" });
+  const preEvents = [];
+  await session.send("你好", {
+    host,
+    model,
+    signal: preAborted.signal,
+    onEvent: (event) => preEvents.push(event),
+  });
+  assert.deepEqual(preEvents, [{ type: "aborted" }]);
+  assert.equal(model.index, 0);
+
+  const controller = new AbortController();
+  const midway = scriptedModel([
+    (messages, tools, options) => {
+      options.onTextDelta("半截");
+      controller.abort();
+      return { text: "半截", toolCalls: [] };
+    },
+  ]);
+  const events = [];
+  const midwaySession = new AgentSession({ tools: [], systemPrompt: "SYS" });
+  await midwaySession.send("你好", {
+    host,
+    model: midway,
+    signal: controller.signal,
+    onEvent: (event) => events.push(event),
+  });
+  assert.deepEqual(
+    events.map((event) => event.type),
+    ["assistant_start", "text_delta", "aborted"],
+  );
+  assert.deepEqual(
+    midwaySession.messages.map((message) => message.role),
+    ["system", "user"],
+  );
+});
+
+test("maxSteps：达到步数上限以 max_steps 结束", async () => {
+  const ping = customTool("ping");
+  const step = (id) => ({
+    toolCalls: [{ id, name: "ping", arguments: {} }],
+  });
+  const model = scriptedModel([step("c1"), step("c2"), step("c3")]);
+  const { host } = createHost();
+  const session = new AgentSession({ tools: [ping], systemPrompt: "SYS", maxSteps: 2 });
+  const events = [];
+  await session.send("一直调用", { host, model, onEvent: (event) => events.push(event) });
+
+  assert.equal(model.index, 2);
+  assert.deepEqual(events.at(-1), { type: "done", finishReason: "max_steps" });
+  assert.deepEqual(
+    events.map((event) => event.type),
+    [
+      "assistant_start",
+      "tool_start",
+      "tool_result",
+      "assistant_start",
+      "tool_start",
+      "tool_result",
+      "done",
+    ],
+  );
+  assert.equal(
+    session.messages.filter((message) => message.role === "tool").length,
+    2,
+  );
+});
+
+test("图片上下文治理：只保留最近 N 张原图，关闭视觉时全部替换为占位", async () => {
+  const imageA = { name: "a.png", dataUrl: "data:image/png;base64,AAA", width: 10, height: 10 };
+  const imageB = { name: "b.png", dataUrl: "data:image/png;base64,BBB", width: 20, height: 20 };
+  const model = scriptedModel([{ text: "一" }, { text: "二" }, { text: "三" }]);
+  const { host } = createHost();
+  const session = new AgentSession({
+    tools: [],
+    systemPrompt: "SYS",
+    maxContextImages: 1,
+  });
+  const onEvent = () => {};
+
+  await session.send("第一张", { host, model, onEvent }, [imageA]);
+  assert.equal(model.requests[0].messages[1].images.length, 1);
+  assert.equal(model.requests[0].messages[1].content, "第一张");
+
+  await session.send("第二张", { host, model, onEvent }, [imageB]);
+  const secondRequest = model.requests[1].messages;
+  assert.equal(secondRequest[1].images, undefined);
+  assert.equal(
+    secondRequest[1].content,
+    "第一张\n\n[图片已省略：共 1 张（a.png 10×10）；仅保留最近 1 张原图]",
+  );
+  assert.equal(secondRequest[3].images.length, 1);
+  assert.deepEqual(secondRequest[3].images[0], imageB);
+
+  session.setSupportsVision(false);
+  await session.send("第三张", { host, model, onEvent });
+  const thirdRequest = model.requests[2].messages;
+  assert.equal(thirdRequest[1].images, undefined);
+  assert.equal(thirdRequest[3].images, undefined);
+  assert.equal(
+    thirdRequest[1].content,
+    "第一张\n\n[图片已省略：当前模型未启用视觉输入，本消息共 1 张（a.png 10×10）]",
+  );
+  assert.equal(
+    thirdRequest[3].content,
+    "第二张\n\n[图片已省略：当前模型未启用视觉输入，本消息共 1 张（b.png 20×20）]",
+  );
+  // 裁剪只作用于发给模型的快照，不破坏会话内保存的历史
+  assert.equal(session.messages[1].images.length, 1);
+});
+
+test("工具返回图片时追加带图片说明的 user 消息", async () => {
+  const image = { name: "shot.png", dataUrl: "data:image/png;base64,AAA", width: 1, height: 1 };
+  const shot = customTool("shot", {
+    execute: async () => ({ ok: true, content: "已截图", images: [image] }),
+  });
+  const model = scriptedModel([
+    { toolCalls: [{ id: "c1", name: "shot", arguments: {} }] },
+    { text: "看到了" },
+  ]);
+  const { host } = createHost();
+  const session = new AgentSession({ tools: [shot], systemPrompt: "SYS" });
+  await session.send("截个图", { host, model, onEvent: () => {} });
+
+  const imageMessage = model.requests[1].messages.at(-1);
+  assert.equal(imageMessage.role, "user");
+  assert.equal(imageMessage.content, "以下是工具返回的图片内容：\n- shot：1 张");
+  assert.equal(imageMessage.images.length, 1);
+  assert.deepEqual(imageMessage.images[0], image);
+});
+
+test("审批摘要：工具自带描述优先，未提供描述时回退通用文案", async () => {
+  const runTool = coreTools.find((tool) => tool.spec.name === "run_command");
+  const custom = customTool("custom_approval_tool", { requiresApproval: true });
+  const model = scriptedModel([
+    { toolCalls: [{ id: "c1", name: "run_command", arguments: { command: "echo ok" } }] },
+    {
+      toolCalls: [
+        { id: "c2", name: "custom_approval_tool", arguments: { foo: "bar" } },
+      ],
+    },
+    { text: "结束" },
+  ]);
+  const { host, approvals } = createHost();
+  const session = new AgentSession({ tools: [runTool, custom], systemPrompt: "SYS" });
+  await session.send("跑一下", { host, model, onEvent: () => {} });
+
+  assert.equal(approvals.length, 2);
+  assert.equal(approvals[0].summary, "执行命令：echo ok");
+  assert.equal(approvals[0].preview, undefined);
+  assert.equal(approvals[1].summary, "调用工具 custom_approval_tool");
+});
+
+test("web_fetch 只允许抓取对话中出现过的 URL", async () => {
+  const webFetch = webTools.find((tool) => tool.spec.name === "web_fetch");
+  const model = scriptedModel([
+    {
+      toolCalls: [
+        { id: "c1", name: "web_fetch", arguments: { url: "https://example.com/known" } },
+      ],
+    },
+    {
+      toolCalls: [
+        { id: "c2", name: "web_fetch", arguments: { url: "https://evil.example/unknown" } },
+      ],
+    },
+    { text: "结束" },
+  ]);
+  const { host, calls } = createHost();
+  const session = new AgentSession({ tools: [webFetch], systemPrompt: "SYS" });
+  const events = [];
+  await session.send("看看 https://example.com/known 这个页面", {
+    host,
+    model,
+    onEvent: (event) => events.push(event),
+  });
+
+  const results = events.filter((event) => event.type === "tool_result");
+  assert.equal(results[0].ok, true);
+  assert.deepEqual(calls.webFetch, ["https://example.com/known"]);
+  assert.equal(results[1].ok, false);
+  assert.equal(
+    JSON.parse(results[1].content).error,
+    "出于安全考虑，只能抓取用户消息或搜索结果中出现过的 URL",
+  );
+  assert.deepEqual(events.at(-1), { type: "done", finishReason: "completed" });
+});
+
+test("hydrate / setSystemPrompt / setTools 与会话状态同步", async () => {
+  const session = new AgentSession({
+    tools: [customTool("old")],
+    systemPrompt: "SYS_A",
+  });
+  assert.equal(session.messages[0].content, "SYS_A");
+
+  session.setSystemPrompt("SYS_B");
+  assert.equal(session.messages[0].content, "SYS_B");
+
+  session.hydrate([
+    { role: "user", content: "历史问题" },
+    { role: "assistant", content: "历史回答" },
+    { role: "system", content: "旧系统提示词" },
+  ]);
+  assert.deepEqual(
+    session.messages.map((message) => message.role),
+    ["system", "user", "assistant"],
+  );
+  assert.equal(session.messages[0].content, "SYS_B");
+  assert.equal(session.messages[1].content, "历史问题");
+
+  const ping = customTool("ping", {
+    execute: async () => ({ ok: true, content: "pong" }),
+  });
+  session.setTools([ping]);
+  const model = scriptedModel([
+    { toolCalls: [{ id: "x1", name: "ping", arguments: {} }] },
+    { text: "完成" },
+  ]);
+  const { host } = createHost();
+  const events = [];
+  await session.send("再来", { host, model, onEvent: (event) => events.push(event) });
+
+  assert.deepEqual(
+    model.requests[0].tools.map((tool) => tool.name),
+    ["ping"],
+  );
+  assert.equal(
+    events.some(
+      (event) => event.type === "tool_result" && event.ok && event.content === "pong",
+    ),
+    true,
+  );
+});
