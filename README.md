@@ -26,6 +26,7 @@ packages/              # pnpm workspace，各包依赖与公共导出见各自 p
     src/system-prompt.ts  # 系统提示词骨架与能力提示词片段拼装
     src/capability.ts  # 能力描述符：工具与提示词片段的绑定
     src/llm/           # LLM 接入模块：ModelClient 端口、providers/ 适配器与工厂
+  protocol/            # @native-agent/protocol：扩展宿主与 Webview 的共享契约：ui.ts（会话/视图消息与快照）、browser.ts（浏览器面板协议）
   extension/           # native-agent-poc：VS Code 扩展 + 组合根（AgentHost 适配、面板宿主、能力装配）
     src/extension.ts   # 扩展激活入口：注册侧边栏视图、会话/浏览器面板序列化器与命令
     src/extension-coordinator.ts # 组合根：装配管理器与 store，负责初始化、能力装配与广播、配置保存、余额刷新
@@ -167,6 +168,7 @@ pwsh scripts/code-server.ps1 --install-extension .\dist\native-agent-poc.vsix --
 2. **单循环**：`AgentSession` 负责模型调用、工具调用、结果回写与终止条件，没有额外编排层。
 3. **工具是契约**：工具不仅提供能力，也承载权限、审批、路径安全和给模型的错误反馈。
 4. **小步演进**：一次只增加一个能运行、能验证的能力，并保持核心代码可读。
+5. **单向依赖与共享契约**：依赖方向为 `agent-core ← protocol ← extension / webview`；UI 消息、能力快照与浏览器面板协议统一放在 `@native-agent/protocol`，内核不承载界面协议，Webview 不直接引用扩展源码；跨包统一从包根导入（`@native-agent/agent-core`、`@native-agent/protocol`）。
 
 ## Windows 注意事项
 

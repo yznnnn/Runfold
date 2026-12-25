@@ -313,7 +313,7 @@ type BrowserPanelCommand =
 - `packages/extension/src/browser/snapshot.ts`：基于可见 DOM 遍历的页面结构序列化、查找过滤与 ref 注册。
 - `packages/extension/src/tools/browser/`：`tools.ts` 为工具集门面，`specs.ts` 声明 `browser_*` 工具规格，`runtime.ts` 提供会话获取、投影面板准备与信任审批共享运行时，`interaction-tools.ts` 注册页面交互工具（navigate / snapshot / click / type / select_option / press_key / wait_for / screenshot / back），`inspection-tools.ts` 注册查找、标签页、控制台/网络与对话框工具，`format.ts` 提供纯参数校验与结果格式化。
 - `packages/extension/src/browser/panel.ts`：编辑器 WebviewPanel 管理与消息桥接、事件缓存、标题同步、可见性驱动的连续画面启停与面板恢复。
-- `packages/extension/src/browser/protocol.ts`：扩展与浏览器 Webview 的消息类型。
+- `packages/protocol/src/browser.ts`：扩展与浏览器 Webview 的消息类型（原 `packages/extension/src/browser/protocol.ts`，已移入共享协议包 `@native-agent/protocol`）。
 - `packages/extension/src/browser/security.ts`：URL 协议校验与云元数据/链路本地地址拦截。
 - `packages/extension/src/browser/settings.ts`：`browser.json` 开关读写。
 - `packages/webview/src/browser/main.tsx`、`BrowserView.tsx`、`BrowserToolbar.tsx`、`useFrameRenderer.ts`、`useInputBridge.ts`、`frame.ts`、`browserApi.ts`、`browser.css`：独立浏览器投影前端入口；`main.tsx` 持久化 `sessionId` 供面板恢复；`useFrameRenderer` 负责帧解码/绘制/尺寸监听，`useInputBridge` 负责人工接管输入桥，`BrowserToolbar` 负责地址栏与导航按钮。
@@ -327,7 +327,7 @@ type BrowserPanelCommand =
 - `scripts/build.mjs`：新增浏览器 Webview 构建入口（产物 `dist/browser.js`、`dist/browser.css`）；复制 `playwright-core` 到 `dist/node_modules`。
 - `packages/extension/src/browser/bridge.ts`：`BrowserBridge` 内部初始化 `BrowserManager` / `BrowserPanelManager` / 开关设置，处理能力管理开关与状态、打开浏览器面板、投影命令路由、会话删除/关闭与扩展停用时清理；`extension-coordinator.ts` 仅负责装配，并通过回调在开关变化后刷新会话能力与广播；`extension.ts` 仅负责激活入口与注册。
 - `packages/agent-core/src/capability.ts`、`system-prompt.ts`：系统提示词由内核骨架与能力片段（`toolLines` / `rules` / `sections`）拼装，不再为单个能力开布尔选项；浏览器片段位于 `packages/extension/src/tools/browser/prompt.ts`。
-- `packages/agent-core/src/types.ts`：新增 `BrowserCapabilityInfo`、`CapabilitiesSnapshot.browser` 与 `set_browser_enabled` 消息类型。
+- `packages/protocol/src/ui.ts`：新增 `BrowserCapabilityInfo`、`CapabilitiesSnapshot.browser` 与 `set_browser_enabled` 消息类型（原先暂存于 `packages/agent-core/src/types.ts`，已移入共享协议包）。
 - `packages/webview/src/App.tsx`：能力管理视图增加“浏览器控制”卡片、开关与检测结果展示。
 
 ## 十一、分阶段实施
