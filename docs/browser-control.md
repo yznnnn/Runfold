@@ -313,7 +313,7 @@ type BrowserPanelCommand =
 - `packages/extension/src/browser/protocol.ts`：扩展与浏览器 Webview 的消息类型。
 - `packages/extension/src/browser/security.ts`：URL 协议校验与云元数据/链路本地地址拦截。
 - `packages/extension/src/browser/settings.ts`：`browser.json` 开关读写。
-- `packages/webview/src/browser/main.tsx`、`BrowserView.tsx`、`browserApi.ts`、`browser.css`：独立浏览器投影前端入口；`main.tsx` 持久化 `sessionId` 供面板恢复。
+- `packages/webview/src/browser/main.tsx`、`BrowserView.tsx`、`BrowserToolbar.tsx`、`useFrameRenderer.ts`、`useInputBridge.ts`、`frame.ts`、`browserApi.ts`、`browser.css`：独立浏览器投影前端入口；`main.tsx` 持久化 `sessionId` 供面板恢复；`useFrameRenderer` 负责帧解码/绘制/尺寸监听，`useInputBridge` 负责人工接管输入桥，`BrowserToolbar` 负责地址栏与导航按钮。
 - `packages/extension/test/browser-security.test.mjs`：URL 校验与请求拦截单元测试。
 
 ### 修改文件（已实现）
