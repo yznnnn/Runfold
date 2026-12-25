@@ -35,7 +35,10 @@ packages/              # pnpm workspace，各包依赖与公共导出见各自 p
     src/host/          # AgentHost 的 VS Code 实现：index.ts 门面 + environment / files / search / command / images
     src/session/       # 会话管理模块：runtime/ 运行时与交互、run/ 单轮运行与记录、store/ 持久化与回放
       index.ts         # 模块对外门面（SessionManager / SessionStore / PromptRunner 等）
-      runtime/session-manager.ts # 会话运行时注册表、标签页生命周期、消息路由与会话列表广播
+      runtime/session-manager.ts # 会话运行时注册表、打开/恢复/删除生命周期与会话列表广播（组装宿主、路由与交互）
+      runtime/session-runtime.ts # SessionRuntime 结构与创建（能力装配、历史恢复、轮次计数）
+      runtime/panel-host.ts      # 会话标签页宿主：WebviewPanel 创建、恢复挂载与标题同步
+      runtime/message-router.ts  # Webview 消息分发：init / send_prompt / 审批 / 导出等
       runtime/interactions.ts    # 工具审批、用户提问、图片归一化请求与缓存
       run/prompt-runner.ts       # 单轮运行编排与生命周期管理
       run/turn-recorder.ts       # step / turn_end 落盘与 UI 事件转发
