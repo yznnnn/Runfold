@@ -287,6 +287,74 @@ test("abort：预取消不调用模型；流式中取消以 aborted 结束", asy
   );
 });
 
+test("审批中取消：回滚当前步骤，内存上下文不残留未配对工具调用", async () => {
+  const readTool = customTool("read_file");
+  const writeTool = customTool("write_file", { requiresApproval: true });
+  const controller = new AbortController();
+  const model = scriptedModel([
+    { toolCalls: [{ id: "c1", name: "read_file", arguments: {} }] },
+    {
+      text: "继续",
+      toolCalls: [
+        { id: "c2", name: "read_file", arguments: {} },
+        { id: "c3", name: "write_file", arguments: { path: "a.txt", content: "x" } },
+      ],
+    },
+  ]);
+  const { host } = createHost();
+  host.approve = async () => {
+    controller.abort();
+    return true;
+  };
+  const session = createSession({ tools: [readTool, writeTool], systemPrompt: "SYS" });
+  const events = [];
+  await session.send("开始", {
+    host,
+    model,
+    signal: controller.signal,
+    onEvent: (event) => events.push(event),
+  });
+
+  assert.equal(events.at(-1).type, "aborted");
+  // 第一个 Step 已完整结束并被记录器正常关闭，保留；第二个 Step 被中断整体回滚
+  assert.deepEqual(
+    session.messages.map((message) => message.role),
+    ["system", "user", "assistant", "tool"],
+  );
+  assert.equal(session.messages[2].toolCalls[0].id, "c1");
+  assert.equal(session.messages[3].toolCallId, "c1");
+});
+
+test("工具执行后中止：整步回滚与记录器标记的中断步骤保持一致", async () => {
+  const controller = new AbortController();
+  const ping = customTool("ping", {
+    execute: async () => {
+      controller.abort();
+      return { ok: true, content: "pong" };
+    },
+  });
+  const model = scriptedModel([
+    { toolCalls: [{ id: "c1", name: "ping", arguments: {} }] },
+    { text: "不会调用" },
+  ]);
+  const { host } = createHost();
+  const session = createSession({ tools: [ping], systemPrompt: "SYS" });
+  const events = [];
+  await session.send("跑", {
+    host,
+    model,
+    signal: controller.signal,
+    onEvent: (event) => events.push(event),
+  });
+
+  assert.equal(events.at(-1).type, "aborted");
+  // 该 Step 未进入下一轮 assistant_start 即被中断，记录器会跳过它，内存上下文同样回滚
+  assert.deepEqual(
+    session.messages.map((message) => message.role),
+    ["system", "user"],
+  );
+});
+
 test("步骤不设上限：持续执行直到模型返回无工具调用的最终回复", async () => {
   const ping = customTool("ping");
   const steps = Array.from({ length: 15 }, (_, index) => ({
@@ -321,7 +389,10 @@ test("重复调用保护：连续相同工具调用且结果相同则停止本�
   const last = events.at(-1);
   assert.equal(last.type, "error");
   assert.match(last.message, /避免死循环/);
-  assert.equal(session.messages.filter((message) => message.role === "tool").length, 3);
+  // 被中断的最后一个 Step 会被记录器标记为 interrupted 并在重放时跳过，内存上下文同步回滚
+  assert.equal(session.messages.filter((message) => message.role === "tool").length, 2);
+  assert.equal(session.messages.filter((message) => message.role === "assistant").length, 2);
+  assert.equal(session.messages.at(-1).role, "tool");
 });
 
 test("图片上下文治理：只保留最近 N 张原图，关闭视觉时全部替换为占位", async () => {

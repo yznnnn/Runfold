@@ -133,14 +133,26 @@ export class AgentSession {
       repeatedToolCalls = 1;
     };
 
+    // 当前步骤在 this.messages 中的起始位置；中止或异常时回滚整步，
+    // 因为记录器会把未完成的步骤标记为 interrupted 并在重放时跳过，内存上下文需保持一致
+    let stepStart = -1;
+    const rollbackStep = (): void => {
+      if (stepStart >= 0) {
+        this.messages.length = stepStart;
+        stepStart = -1;
+      }
+    };
+
     try {
       for (let step = 0; ; step++) {
         if (signal?.aborted) {
+          rollbackStep();
           onEvent({ type: "aborted" });
           return;
         }
 
         onEvent({ type: "assistant_start", step });
+        stepStart = this.messages.length;
 
         const specs = this.toolRegistry.list().map((tool) => tool.spec);
         let streamedText = "";
@@ -181,6 +193,7 @@ export class AgentSession {
         }
 
         if (signal?.aborted) {
+          rollbackStep();
           onEvent({ type: "aborted" });
           return;
         }
@@ -207,6 +220,7 @@ export class AgentSession {
 
         for (const call of response.toolCalls) {
           if (signal?.aborted) {
+            rollbackStep();
             onEvent({ type: "aborted" });
             return;
           }
@@ -230,6 +244,7 @@ export class AgentSession {
                 ...(described?.preview !== undefined ? { preview: described.preview } : {}),
               });
               if (signal?.aborted) {
+                rollbackStep();
                 onEvent({ type: "aborted" });
                 return;
               }
@@ -316,6 +331,7 @@ export class AgentSession {
         }
 
         if (repeatedToolCalls >= MAX_REPEATED_TOOL_CALLS) {
+          rollbackStep();
           onEvent({
             type: "error",
             message:
@@ -327,9 +343,11 @@ export class AgentSession {
       }
     } catch (error) {
       if (isAbortError(error) || signal?.aborted) {
+        rollbackStep();
         onEvent({ type: "aborted" });
         return;
       }
+      rollbackStep();
       onEvent({ type: "error", message: errorMessage(error) });
     }
   }
