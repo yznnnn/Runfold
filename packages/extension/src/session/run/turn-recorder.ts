@@ -262,7 +262,7 @@ export class TurnRecorder {
 
   private persistTurnEnd(
     ts: number,
-    finishReason: "completed" | "max_steps" | "aborted" | "error",
+    finishReason: "completed" | "aborted" | "error",
     error: string | undefined,
     meta: TurnMeta | undefined,
   ): void {

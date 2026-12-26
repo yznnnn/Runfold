@@ -224,7 +224,6 @@ function normalizeEventRecord(raw: Record<string, unknown>): SessionEventRecord 
     }
     case "turn_end": {
       const finishReason: TurnFinishReason =
-        raw.finishReason === "max_steps" ||
         raw.finishReason === "aborted" ||
         raw.finishReason === "error"
           ? raw.finishReason

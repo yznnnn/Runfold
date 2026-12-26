@@ -287,35 +287,25 @@ test("abort：预取消不调用模型；流式中取消以 aborted 结束", asy
   );
 });
 
-test("maxSteps：达到步数上限以 max_steps 结束", async () => {
+test("步骤不设上限：持续执行直到模型返回无工具调用的最终回复", async () => {
   const ping = customTool("ping");
-  const step = (id) => ({
-    toolCalls: [{ id, name: "ping", arguments: {} }],
-  });
-  const model = scriptedModel([step("c1"), step("c2"), step("c3")]);
+  const steps = Array.from({ length: 15 }, (_, index) => ({
+    toolCalls: [{ id: `c${index}`, name: "ping", arguments: {} }],
+  }));
+  const model = scriptedModel([...steps, { text: "完成" }]);
   const { host } = createHost();
-  const session = createSession({ tools: [ping], systemPrompt: "SYS", maxSteps: 2 });
+  const session = createSession({ tools: [ping], systemPrompt: "SYS" });
   const events = [];
-  await session.send("一直调用", { host, model, onEvent: (event) => events.push(event) });
+  await session.send("一直调用直到完成", {
+    host,
+    model,
+    onEvent: (event) => events.push(event),
+  });
 
-  assert.equal(model.index, 2);
-  assert.deepEqual(events.at(-1), { type: "done", finishReason: "max_steps" });
-  assert.deepEqual(
-    events.map((event) => event.type),
-    [
-      "assistant_start",
-      "tool_start",
-      "tool_result",
-      "assistant_start",
-      "tool_start",
-      "tool_result",
-      "done",
-    ],
-  );
-  assert.equal(
-    session.messages.filter((message) => message.role === "tool").length,
-    2,
-  );
+  assert.equal(model.index, 16);
+  assert.equal(events.filter((event) => event.type === "assistant_start").length, 16);
+  assert.deepEqual(events.at(-1), { type: "done", finishReason: "completed" });
+  assert.equal(session.messages.filter((message) => message.role === "tool").length, 15);
 });
 
 test("图片上下文治理：只保留最近 N 张原图，关闭视觉时全部替换为占位", async () => {

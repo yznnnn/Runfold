@@ -8,7 +8,6 @@ import type { AgentEvent, AgentHost, ChatMessage, ImageAttachment } from "./type
 export interface AgentSessionOptions {
   toolRegistry: ToolRegistry;
   systemPrompt?: string;
-  maxSteps?: number;
   /** 当前模型是否支持图片输入，默认 true；关闭时请求中图片会被替换为文本占位 */
   supportsVision?: boolean;
   /** 回传给模型的历史图片上限，默认 4 张 */
@@ -38,14 +37,12 @@ export class AgentSession {
   readonly messages: ChatMessage[];
   private systemPrompt: string;
   private readonly toolRegistry: ToolRegistry;
-  private readonly maxSteps: number;
   private readonly contextManager: ContextManager;
 
   constructor(options: AgentSessionOptions) {
     this.systemPrompt = options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
     this.messages = [{ role: "system", content: this.systemPrompt }];
     this.toolRegistry = options.toolRegistry;
-    this.maxSteps = options.maxSteps ?? 12;
     this.contextManager = new ContextManager({
       ...(options.contextWindow !== undefined ? { contextWindow: options.contextWindow } : {}),
       ...(options.maxOutputTokens !== undefined
@@ -115,7 +112,7 @@ export class AgentSession {
     });
 
     try {
-      for (let step = 0; step < this.maxSteps; step++) {
+      for (let step = 0; ; step++) {
         if (signal?.aborted) {
           onEvent({ type: "aborted" });
           return;
@@ -294,8 +291,6 @@ export class AgentSession {
           });
         }
       }
-
-      onEvent({ type: "done", finishReason: "max_steps" });
     } catch (error) {
       if (isAbortError(error) || signal?.aborted) {
         onEvent({ type: "aborted" });

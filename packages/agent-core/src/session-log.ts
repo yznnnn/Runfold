@@ -74,7 +74,7 @@ export interface SessionToolCallLogRecord {
   endedAt?: number;
 }
 
-export type TurnFinishReason = "completed" | "max_steps" | "aborted" | "error";
+export type TurnFinishReason = "completed" | "aborted" | "error";
 
 export interface SessionTurnEndRecord {
   type: "turn_end";

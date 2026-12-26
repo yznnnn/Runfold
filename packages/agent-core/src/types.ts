@@ -234,7 +234,7 @@ export type AgentEvent =
       /** 本次工具调用的参数；用于持久化未产生 tool_start 的调用（审批被拒绝、未知工具） */
       arguments?: Record<string, unknown>;
     }
-  | { type: "done"; finishReason: "completed" | "max_steps"; meta?: TurnMeta }
+  | { type: "done"; finishReason: "completed"; meta?: TurnMeta }
   | { type: "aborted"; meta?: TurnMeta }
   | { type: "error"; message: string; meta?: TurnMeta };
 

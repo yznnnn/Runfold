@@ -35,7 +35,6 @@ Session（会话）
 | 终点 | 触发条件 | 事件 | 说明 |
 |---|---|---|---|
 | 正常完成 | 某个 step 的模型响应没有 `tool_calls` | `done`（`finishReason: "completed"`） | 该 step 的 content 即最终回复 |
-| 步数上限 | 达到 `maxSteps`（默认 12） | `done`（`finishReason: "max_steps"`） | 强制结束当前 turn |
 | 用户中止 | 停止按钮 / `abort` / 会话重置 | `aborted` | 若没有任何正文与工具调用，补一条「（已停止）」 |
 | 运行错误 | 模型请求失败或循环抛出未处理错误 | `error` | 错误展示在助手消息内，turn 结束 |
 
@@ -81,9 +80,9 @@ assistant_start(step)           # 开启一个 step（同一 turn 内可多次�
 
 | 概念 | 实现位置 | 说明 |
 |---|---|---|
-| Session | `AgentSession`（[agent.ts](../packages/agent-core/src/agent.ts)） | 持有 `messages`、`systemPrompt`、`tools`、`maxSteps` |
+| Session | `AgentSession`（[agent.ts](../packages/agent-core/src/agent.ts)） | 持有 `messages`、`systemPrompt`、`tools` |
 | Turn | `AgentSession.send()` 调用周期 | 从 push user 消息到发出 `done` / `aborted` / `error` |
-| Step | `send()` 中的 `for (let step = 0; step < maxSteps; step++)` 循环 | 每次迭代对应一个 step，并发出 `assistant_start` |
+| Step | `send()` 中的 `for (let step = 0; ; step++)` 循环 | 每次迭代对应一个 step，并发出 `assistant_start`；步数只计数不设上限，终止权交给模型（无 `tool_calls` 即结束） |
 | 思考块 | `ChatMessage.reasoning`、`ModelResponse.reasoning` | 来源为 DeepSeek 流式 `delta.reasoning_content`，通过 `onReasoningDelta` 上报 |
 | 正文块 | `ChatMessage.content`、`ModelResponse.text` | 流式 `delta.content`，通过 `onTextDelta` 上报 |
 | 工具调用块 | `ChatMessage.toolCalls` | 流式 `delta.tool_calls` 聚合为完整调用 |

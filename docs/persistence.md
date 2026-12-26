@@ -243,7 +243,7 @@ ChatGPT 订阅（SIWC）的 OAuth 凭据独立存放在 `siwc.json`，与 `crede
 写入规则：
 
 - 流式期间只在内存累积，**Step 结束时**才追加一条 `step` 记录；`v2` 不再把 `toolCalls` 内联写入 `step`，而是在同一批追加中为每个工具调用各写一条 `tool_call` 记录。不保存 `reasoning_delta` / `text_delta`。
-- 正常完成的 Step 不写 `interrupted`。落盘时机为：下一个 `assistant_start` 到达时落盘上一个 Step；`done`（`completed` / `max_steps`）到达时落盘最后一个 Step。
+- 正常完成的 Step 不写 `interrupted`。落盘时机为：下一个 `assistant_start` 到达时落盘上一个 Step；`done`（`completed`）到达时落盘最后一个 Step。
 - `aborted` / `error` 时，若当前 Step 已有累积内容或工具记录，追加一条 `interrupted: true` 的 Step 仅用于界面还原，不参与模型上下文重建（原因见「恢复与回放」）。
 - 没有任何内容、正文与工具调用的空 Step 不落盘。
 - 工具结果保存模型可见的完整内容；界面 12000 字符截断（`MAX_UI_TOOL_RESULT`）只发生在展示层，不写回日志。
@@ -258,7 +258,7 @@ ChatGPT 订阅（SIWC）的 OAuth 凭据独立存放在 `siwc.json`，与 `crede
 | 字段 | 说明 |
 |---|---|
 | `turnId` / `ts` | 所属 Turn 与结束时间 |
-| `finishReason` | `"completed"` \| `"max_steps"` \| `"aborted"` \| `"error"`，与 `session-model.md` 的 Turn 终点一致 |
+| `finishReason` | `"completed"` \| `"aborted"` \| `"error"`，与 `session-model.md` 的 Turn 终点一致 |
 | `error` | 可选；`finishReason: "error"` 时的错误信息，用于恢复助手消息内的错误展示 |
 | `meta` | 可选；`TurnMeta`（模型名、本轮耗时、结束时间戳） |
 
