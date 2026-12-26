@@ -154,8 +154,8 @@ export class BrowserPanelManager {
       suppressClose: false,
     };
     panel.iconPath = {
-      light: vscode.Uri.joinPath(this.options.extensionUri, "assets", "agent-light.svg"),
-      dark: vscode.Uri.joinPath(this.options.extensionUri, "assets", "agent-dark.svg"),
+      light: vscode.Uri.joinPath(this.options.extensionUri, "assets", "runfold-light.svg"),
+      dark: vscode.Uri.joinPath(this.options.extensionUri, "assets", "runfold-dark.svg"),
     };
     panel.webview.options = {
       enableScripts: true,

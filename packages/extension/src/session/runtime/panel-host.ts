@@ -51,8 +51,8 @@ export class SessionPanelHost {
     };
     // 标签页图标按 `<img>` 方式渲染，currentColor 会退化为黑色，需按深浅主题分别提供显式颜色
     panel.iconPath = {
-      light: vscode.Uri.joinPath(this.options.extensionUri, "assets", "agent-light.svg"),
-      dark: vscode.Uri.joinPath(this.options.extensionUri, "assets", "agent-dark.svg"),
+      light: vscode.Uri.joinPath(this.options.extensionUri, "assets", "runfold-light.svg"),
+      dark: vscode.Uri.joinPath(this.options.extensionUri, "assets", "runfold-dark.svg"),
     };
     panel.webview.html = this.options.viewHost.renderHtml(
       panel.webview,

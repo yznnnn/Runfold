@@ -5,6 +5,7 @@
   "publisher": "poc",
   "version": "0.1.0",
   "license": "MIT",
+  "icon": "assets/icon.png",
   "dependencies": {
     "playwright-core": "1.66.1"
   },
@@ -31,7 +32,7 @@
         {
           "id": "nativeAgent",
           "title": "Native Agent",
-          "icon": "assets/agent.svg"
+          "icon": "assets/runfold.svg"
         }
       ]
     },
