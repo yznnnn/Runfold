@@ -1,42 +1,18 @@
 import { useState } from "react";
 import { Copy, Pencil, Plus, Trash2 } from "lucide-react";
-import type { ModelParams, SearchProviderId } from "@native-agent/agent-core";
+import type { SearchProviderId } from "@native-agent/agent-core";
 import type {
   ModelSourceInfo,
   ProviderPresetInfo,
   PublicConfig,
   SiwcStatusInfo,
 } from "@native-agent/protocol";
+import { formatParamSummary } from "../format";
 import { ProviderIcon } from "./ProviderIcon";
 
 export interface SearchDraft {
   searchProvider: SearchProviderId;
   searchApiKey: string;
-}
-
-const PARAM_SUMMARY_LABELS: Record<string, string> = {
-  reasoningEffort: "推理",
-  temperature: "温度",
-  topP: "Top P",
-  maxOutputTokens: "输出",
-  verbosity: "详略",
-  serviceTier: "服务等级",
-  thinkingBudgetTokens: "思考预算",
-};
-
-function formatParamSummary(params: ModelParams | undefined): string {
-  if (!params) {
-    return "";
-  }
-  return Object.entries(params)
-    .filter(([key, value]) => {
-      if (value === "" || value === undefined || value === null) {
-        return false;
-      }
-      return !(key === "thinkingBudgetTokens" && Number(value) === 0);
-    })
-    .map(([key, value]) => `${PARAM_SUMMARY_LABELS[key] ?? key} ${value}`)
-    .join(" · ");
 }
 
 export function SettingsPanel({

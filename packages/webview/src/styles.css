@@ -1809,6 +1809,7 @@ button.ask-user-option:hover {
 
 .composer-model,
 .composer-quota,
+.composer-params,
 .composer-status-sep {
   font-size: 11px;
   opacity: 0.65;
@@ -1904,8 +1905,9 @@ button.ask-user-option:hover {
 
 .model-picker-item {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
   padding: 5px 6px;
   border: none;
   border-radius: 4px;
@@ -1915,6 +1917,13 @@ button.ask-user-option:hover {
   font-size: 12px;
   text-align: left;
   cursor: pointer;
+}
+
+.model-picker-item-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
 .model-picker-item:hover {
@@ -1957,6 +1966,16 @@ button.ask-user-option:hover {
   white-space: nowrap;
 }
 
+.model-picker-item-params {
+  padding-left: 22px;
+  font-size: 10px;
+  opacity: 0.62;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 .model-picker-empty {
   padding: 8px;
   font-size: 12px;
@@ -1966,6 +1985,14 @@ button.ask-user-option:hover {
 
 .composer-quota {
   flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.composer-params {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
 }
 

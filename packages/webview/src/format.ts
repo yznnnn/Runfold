@@ -1,5 +1,35 @@
-import { estimateImageTokens, type ImageAttachment } from "@native-agent/agent-core";
+import {
+  estimateImageTokens,
+  type ImageAttachment,
+  type ModelParams,
+} from "@native-agent/agent-core";
 import type { PublicConfig } from "@native-agent/protocol";
+
+const PARAM_SUMMARY_LABELS: Record<string, string> = {
+  reasoningEffort: "推理",
+  temperature: "温度",
+  topP: "Top P",
+  maxOutputTokens: "输出",
+  verbosity: "详略",
+  serviceTier: "服务等级",
+  thinkingBudgetTokens: "思考预算",
+};
+
+/** 模型配置参数摘要，例如「推理 high · 温度 1 · Top P 0.95 · 输出 131072」 */
+export function formatParamSummary(params: ModelParams | undefined): string {
+  if (!params) {
+    return "";
+  }
+  return Object.entries(params)
+    .filter(([key, value]) => {
+      if (value === "" || value === undefined || value === null) {
+        return false;
+      }
+      return !(key === "thinkingBudgetTokens" && Number(value) === 0);
+    })
+    .map(([key, value]) => `${PARAM_SUMMARY_LABELS[key] ?? key} ${value}`)
+    .join(" · ");
+}
 
 export function imageMetaTitle(image: ImageAttachment, index: number): string {
   const label = image.name ?? `图片 ${index + 1}`;

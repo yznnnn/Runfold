@@ -7,7 +7,7 @@ import type {
 } from "@native-agent/protocol";
 import { Check, Info, ZoomIn } from "lucide-react";
 import { MAX_ATTACHMENTS } from "../image";
-import { configModelLabel, imageMetaTitle } from "../format";
+import { configModelLabel, formatParamSummary, imageMetaTitle } from "../format";
 import { formatTokenSpeed, type SessionUsageSummary, type UsageBreakdownLines } from "../usage";
 import type { ComposerController } from "../session/useComposer";
 import { vscode } from "../vscodeApi";
@@ -86,6 +86,7 @@ export function SessionComposer({
 
   const activeSource = sources.find((source) => source.active);
   const activeQuota = activeSource?.quota;
+  const activeParams = formatParamSummary(activeSource?.params);
 
   return (
     <>
@@ -324,6 +325,17 @@ export function SessionComposer({
             </button>
           </div>
           <div className="composer-right">
+            {activeParams && (
+              <>
+                <span
+                  className="composer-params"
+                  title={`当前模型参数：${activeParams}`}
+                >
+                  {activeParams}
+                </span>
+                {config && <span className="composer-status-sep">·</span>}
+              </>
+            )}
             {activeQuota && (
               <>
                 <span
@@ -365,27 +377,35 @@ export function SessionComposer({
                     {sources.length === 0 ? (
                       <div className="model-picker-empty">暂无已保存的模型来源</div>
                     ) : (
-                      sources.map((source) => (
-                        <button
-                          key={source.id}
-                          type="button"
-                          role="option"
-                          aria-selected={source.active}
-                          className={`model-picker-item${source.active ? " selected" : ""}`}
-                          title={`${source.name} · ${source.baseUrl}`}
-                          onClick={() => selectSource(source.id)}
-                        >
-                          <ProviderIcon providerId={source.provider} size={14} />
-                          <span className="model-picker-item-body">
-                            <span className="model-picker-item-name">{source.name}</span>
-                            <span className="model-picker-item-model">{source.model}</span>
-                          </span>
-                          {source.quota && (
-                            <span className="model-picker-item-quota">{source.quota}</span>
-                          )}
-                          {source.active && <Check size={13} aria-hidden="true" />}
-                        </button>
-                      ))
+                      sources.map((source) => {
+                        const paramsSummary = formatParamSummary(source.params);
+                        return (
+                          <button
+                            key={source.id}
+                            type="button"
+                            role="option"
+                            aria-selected={source.active}
+                            className={`model-picker-item${source.active ? " selected" : ""}`}
+                            title={`${source.name} · ${source.model}${paramsSummary ? ` · ${paramsSummary}` : ""} · ${source.baseUrl}`}
+                            onClick={() => selectSource(source.id)}
+                          >
+                            <span className="model-picker-item-row">
+                              <ProviderIcon providerId={source.provider} size={14} />
+                              <span className="model-picker-item-body">
+                                <span className="model-picker-item-name">{source.name}</span>
+                                <span className="model-picker-item-model">{source.model}</span>
+                              </span>
+                              {source.quota && (
+                                <span className="model-picker-item-quota">{source.quota}</span>
+                              )}
+                              {source.active && <Check size={13} aria-hidden="true" />}
+                            </span>
+                            {paramsSummary && (
+                              <span className="model-picker-item-params">{paramsSummary}</span>
+                            )}
+                          </button>
+                        );
+                      })
                     )}
                   </div>
                 )}
