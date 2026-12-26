@@ -24,6 +24,25 @@ function firstExisting(candidates: Array<{ name: string; paths: string[] }>): De
   return undefined;
 }
 
+/** 根据浏览器名称、版本与运行平台拼出普通桌面 UA，避免无头模式暴露 HeadlessChrome 标记 */
+export function buildDesktopUserAgent(browserName: string, version: string): string {
+  const safeVersion = /^\d+(\.\d+)*$/.test(version) ? version : "130.0.0.0";
+  const platform =
+    process.platform === "win32"
+      ? "Windows NT 10.0; Win64; x64"
+      : process.platform === "darwin"
+        ? "Macintosh; Intel Mac OS X 10_15_7"
+        : "X11; Linux x86_64";
+  const tokens = [
+    `Chrome/${safeVersion}`,
+    "Safari/537.36",
+    browserName.includes("Edge") ? `Edg/${safeVersion}` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return `Mozilla/5.0 (${platform}) AppleWebKit/537.36 (KHTML, like Gecko) ${tokens}`;
+}
+
 /** 按平台探测系统已安装的 Edge / Chrome / Chromium，不下载任何浏览器 */
 export function detectBrowser(): DetectedBrowser | undefined {
   if (process.platform === "win32") {

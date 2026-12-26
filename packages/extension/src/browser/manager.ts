@@ -1,5 +1,5 @@
 import { chromium, type Browser, type BrowserContext } from "playwright-core";
-import { browserMissingMessage, detectBrowser } from "./launcher";
+import { browserMissingMessage, buildDesktopUserAgent, detectBrowser } from "./launcher";
 import type { BrowserPanelEvent } from "@native-agent/protocol";
 import { isBlockedRequestUrl } from "./security";
 import { BrowserSession } from "./session";
@@ -39,6 +39,14 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function resolveHostTimezone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * 管理共享的浏览器进程与按会话隔离的 BrowserContext。
  * 不感知 Agent 会话，只通过 sessionId 关联 BrowserSession 并转发投影事件。
@@ -50,6 +58,7 @@ export class BrowserManager {
   private readonly desiredStreaming = new Set<string>();
   private readonly desiredViewports = new Map<string, ViewportPreference>();
   private browser?: Browser;
+  private browserName = "";
   private launchPromise?: Promise<Browser>;
   private disposed = false;
 
@@ -107,10 +116,13 @@ export class BrowserManager {
     let context: BrowserContext | undefined;
     let record: SessionRecord | undefined;
     try {
+      const timezoneId = resolveHostTimezone();
       context = await browser.newContext({
         viewport,
         acceptDownloads: false,
         locale: "zh-CN",
+        userAgent: buildDesktopUserAgent(this.browserName || "Chromium", browser.version()),
+        ...(timezoneId ? { timezoneId } : {}),
       });
       await context.route("**/*", async (route) => {
         try {
@@ -278,19 +290,22 @@ export class BrowserManager {
       throw new Error(browserMissingMessage());
     }
     this.options.log(`[browser] 启动 ${detected.name}：${detected.executablePath}`);
-    const args: string[] =
+    const args = ["--disable-blink-features=AutomationControlled"];
+    if (
       process.platform === "linux" &&
       typeof process.getuid === "function" &&
       process.getuid() === 0
-        ? ["--no-sandbox"]
-        : [];
+    ) {
+      args.push("--no-sandbox");
+    }
     try {
       const browser = await chromium.launch({
         executablePath: detected.executablePath,
         headless: true,
         timeout: 30000,
-        ...(args.length > 0 ? { args } : {}),
+        args,
       });
+      this.browserName = detected.name;
       browser.on("disconnected", () => {
         this.handleDisconnected(browser);
       });
