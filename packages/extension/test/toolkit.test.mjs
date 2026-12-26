@@ -295,7 +295,7 @@ test("buildToolInventory 汇总全部工具并标注未启用原因", () => {
   };
   const enabled = buildToolInventory({
     config: { ...createContext().config, searchProvider: "deepseek" },
-    hasSearchApiKey: true,
+    searchApiKey: "sk-search",
     browserEnabled: true,
     browserAvailable: true,
     mcpManager: { hasTool: () => false, getCapability: () => mcpCapability },
@@ -319,7 +319,7 @@ test("buildToolInventory 汇总全部工具并标注未启用原因", () => {
 
   const disabled = buildToolInventory({
     config: { ...createContext().config, searchProvider: "off" },
-    hasSearchApiKey: true,
+    searchApiKey: "sk-search",
     browserEnabled: false,
     browserAvailable: false,
     mcpManager: { hasTool: () => true, getCapability: () => null },
@@ -343,7 +343,6 @@ test("buildToolInventory 汇总全部工具并标注未启用原因", () => {
   // 未配置独立搜索 Key 时，搜索与抓取均禁用并说明原因
   const noSearchKey = buildToolInventory({
     config: { ...createContext().config, searchProvider: "deepseek" },
-    hasSearchApiKey: false,
     browserEnabled: false,
     browserAvailable: false,
     mcpManager: { hasTool: () => false, getCapability: () => null },
@@ -358,7 +357,7 @@ test("buildToolInventory 汇总全部工具并标注未启用原因", () => {
   // 有搜索 Key 且 MCP 提供搜索时，仅 web_fetch 启用，web_search 说明由 MCP 提供
   const mcpReplaced = buildToolInventory({
     config: { ...createContext().config, searchProvider: "deepseek" },
-    hasSearchApiKey: true,
+    searchApiKey: "sk-search",
     browserEnabled: false,
     browserAvailable: false,
     mcpManager: { hasTool: () => true, getCapability: () => null },
@@ -368,6 +367,45 @@ test("buildToolInventory 汇总全部工具并标注未启用原因", () => {
   const replacedSearch = mcpReplaced.find((item) => item.name === "web_search");
   assert.equal(replacedSearch.enabled, false);
   assert.ok(replacedSearch.statusText.includes("MCP websearch"));
+});
+
+test("工具清单与运行时能力装配共用同一份解析结果", () => {
+  const scenarios = [
+    { name: "搜索关闭", overrides: { config: { searchProvider: "off" } } },
+    { name: "未配置搜索 Key", overrides: { searchApiKey: undefined } },
+    {
+      name: "搜索 Key 且 MCP 替代搜索",
+      overrides: { mcpManager: { hasTool: () => true, getCapability: () => null } },
+    },
+    { name: "搜索 Key 且无 MCP 搜索", overrides: {} },
+  ];
+  for (const scenario of scenarios) {
+    const context = createContext(scenario.overrides);
+    const assembled = assembleCapabilities(context);
+    const inventory = buildToolInventory(context);
+    const enabledNames = new Set(
+      inventory.filter((tool) => tool.enabled).map((tool) => tool.name),
+    );
+    for (const capability of assembled) {
+      for (const tool of capability.tools) {
+        assert.ok(
+          enabledNames.has(tool.spec.name),
+          `${scenario.name}：已装配工具 ${tool.spec.name} 应在清单中启用`,
+        );
+      }
+    }
+    const assembledWeb = assembled.find((capability) => capability.id === "web");
+    const inventoryWebEnabled = inventory
+      .filter((tool) => tool.group === "web" && tool.enabled)
+      .map((tool) => tool.name)
+      .sort();
+    const assembledWebNames = (assembledWeb?.tools ?? []).map((tool) => tool.spec.name).sort();
+    assert.deepEqual(
+      inventoryWebEnabled,
+      assembledWebNames,
+      `${scenario.name}：web 工具清单应与运行时装配一致`,
+    );
+  }
 });
 
 test("CapabilityToolkit 聚合能力工具并支持动态更新", () => {

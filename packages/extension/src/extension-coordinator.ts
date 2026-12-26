@@ -37,7 +37,7 @@ import { PromptRunner, SessionManager, SessionStore } from "./session";
 import { SiwcAuthService } from "./siwc-auth-service";
 import { formatQuotaSnapshot, formatSourceBalance } from "./source-quota";
 import { SkillManager } from "./skills/manager";
-import { assembleCapabilities } from "./tools/index";
+import { assembleCapabilities, type CapabilityResolutionContext } from "./tools/index";
 import { buildToolInventory } from "./tools/inventory";
 import { HISTORY_VIEW_TYPE, WebviewViewHost } from "./webview-view-host";
 import { WorkspaceActions } from "./workspace-actions";
@@ -219,14 +219,13 @@ export class ExtensionCoordinator {
     });
   }
 
-  /** 装配当前配置下启用的能力：按能力组顺序收集工具与提示词片段 */
-  private buildCapabilities(
+  /** 构建能力解析上下文：运行时装配与工具清单共用，保证判断规则只有一份 */
+  private createCapabilityContext(
     config: AgentConfig,
-    apiKey: string | undefined,
     searchApiKey: string | undefined,
     sessionId?: string,
-  ): Capability[] {
-    return assembleCapabilities({
+  ): CapabilityResolutionContext {
+    return {
       config,
       searchApiKey,
       sessionId,
@@ -238,7 +237,17 @@ export class ExtensionCoordinator {
       log: (line) => {
         this.output.appendLine(line);
       },
-    });
+    };
+  }
+
+  /** 装配当前配置下启用的能力：按能力组顺序收集工具与提示词片段 */
+  private buildCapabilities(
+    config: AgentConfig,
+    _apiKey: string | undefined,
+    searchApiKey: string | undefined,
+    sessionId?: string,
+  ): Capability[] {
+    return assembleCapabilities(this.createCapabilityContext(config, searchApiKey, sessionId));
   }
 
   private buildSystemPrompt(
@@ -295,13 +304,9 @@ export class ExtensionCoordinator {
           ...(browserRuntime.error ? { error: browserRuntime.error } : {}),
         },
         tools: buildToolInventory({
-          config,
-          hasSearchApiKey: Boolean(searchApiKey?.trim()),
-          browserEnabled,
+          ...this.createCapabilityContext(config, searchApiKey),
           browserAvailable: browserRuntime.available,
           ...(browserRuntime.error ? { browserError: browserRuntime.error } : {}),
-          mcpManager: this.mcpManager,
-          skillManager: this.skillManager,
         }),
       },
     });

@@ -1,4 +1,5 @@
 import type { Capability } from "@native-agent/agent-core";
+import type { ResolvedCapability } from "../resolve.ts";
 import { CORE_RULES, CORE_TOOL_LINES } from "./prompt.ts";
 import { coreTools } from "./tools.ts";
 
@@ -8,5 +9,15 @@ export function createCoreCapability(): Capability {
     id: "core",
     tools: coreTools,
     prompt: { toolLines: [...CORE_TOOL_LINES], rules: [...CORE_RULES] },
+  };
+}
+
+export function resolveCoreCapability(): ResolvedCapability {
+  const capability = createCoreCapability();
+  return {
+    id: "core",
+    enabled: true,
+    capability,
+    tools: capability.tools.map((tool) => ({ spec: tool.spec, enabled: true })),
   };
 }
