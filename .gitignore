@@ -6,3 +6,16 @@ node_modules/
 dist/
 out/
 *.vsix
+
+# 调试与浏览器自动化产物
+.screenshots/
+.playwright-mcp/
+
+# 本地环境变量与系统文件
+.env
+.env.*
+.DS_Store
+Thumbs.db
+
+# 评测结果产物
+evals/windows-skill/results/

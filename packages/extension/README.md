@@ -20,15 +20,17 @@
 
 ## 安装
 
-本地发布以 `.vsix` 文件分发，直接安装扩展包即可：
+以 `.vsix` 文件分发，从 [Releases](https://github.com/OWNER/runfold/releases) 下载后安装：
 
 ```powershell
-# code-server
-code-server --install-extension runfold-0.1.0.vsix
+# VS Code
+code --install-extension runfold-<version>.vsix
 
-# 或通过仓库脚本安装到本地实验环境
-pnpm run install:ext
+# code-server
+code-server --install-extension runfold-<version>.vsix
 ```
+
+也可以在仓库根目录执行 `pnpm run package` 自行构建，或 `pnpm run install:ext` 安装到本地实验环境。
 
 安装后在 Activity Bar 点击 **Runfold** 图标打开面板，标题栏齿轮打开设置抽屉。
 

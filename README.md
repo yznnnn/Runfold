@@ -45,7 +45,8 @@ Runfold 由标准 VS Code 扩展、React Webview 和自研的 TypeScript Agent C
 - **Webview 聊天 UI**：流式回复、工具卡片、审批卡片、设置抽屉（模型与能力管理）
 - **会话管理**：每个会话是独立编辑器标签页，支持并排/拆分、历史列表、重命名、删除、自动标题与 JSONL 持久化
 - **多模态与导出**：单条消息最多附 4 张图片；对话可导出为可离线打开的独立 HTML
-- **独立实验环境**：`dev-env/` 下的 code-server 运行时、数据与示例工作区，不影响项目源码
+- **语音输入**：输入框麦克风录音，经本地离线语音识别（sherpa-onnx WASM，模型按需下载）转写后插入光标处，全程不经过厂商接口
+- **本地实验环境（可选）**：`dev-env/` 下的 code-server 运行时、数据与示例工作区，不影响项目源码；已加入 `.gitignore`，不随仓库分发
 
 ## 目录结构
 
@@ -113,40 +114,53 @@ dev-env/
 
 ### 环境要求
 
-- Node.js 24
-- pnpm 12（版本已固定在根 `package.json` 的 `packageManager` 字段）
-- PowerShell 7（Windows）
-- code-server 4.151.0 独立包（Windows amd64）
+- VS Code 1.150.0 及以上，或 code-server 4.151.0 及以上
+- 浏览器控制功能需要系统已安装 Edge 或 Chrome
+- 本地开发需要 Node.js 24、pnpm 12（版本已固定在根 `package.json` 的 `packageManager` 字段）
 
-如果 `dev-env/code-server/` 为空，需要先下载 code-server 4.151.0 的 `windows-amd64.tar.gz`，解压到 `dev-env/code-server/`，确保存在：
+### 安装扩展
 
-```text
-dev-env/code-server/code-server-4.151.0-windows-amd64/lib/node.exe
-dev-env/code-server/code-server-4.151.0-windows-amd64/out/node/entry.js
+从 [Releases](https://github.com/OWNER/runfold/releases) 下载 `runfold-<version>.vsix` 后安装：
+
+```powershell
+# VS Code：命令面板执行 Extensions: Install from VSIX，或命令行
+code --install-extension runfold-<version>.vsix
+
+# code-server
+code-server --install-extension runfold-<version>.vsix
 ```
 
-### 安装依赖与构建
+也可以从源码自行构建打包：
 
 ```powershell
 pnpm install
 pnpm run build
-pnpm run package
-pnpm run install:ext
+pnpm run package   # 生成 dist/runfold-<version>.vsix
 ```
 
-`pnpm run install:ext` 会把 `dist/runfold-<version>.vsix` 安装到本地 code-server 的扩展目录。
+### 本地实验环境（可选）
 
-### 启动实验环境
+`dev-env/` 下的本地实验环境（code-server 4.151.0 独立包、数据目录与示例工作区）已加入 `.gitignore`，不随仓库分发。如需在 Windows 本地启动预置环境：
 
-```powershell
-pwsh scripts/code-server.ps1
-```
+1. 下载 code-server 4.151.0 的 `windows-amd64.tar.gz`，解压到 `dev-env/code-server/`，确保存在：
 
-然后打开 http://127.0.0.1:8080/ ，在 Activity Bar 中点击 **Runfold** 图标打开 Agent 面板。
+   ```text
+   dev-env/code-server/code-server-4.151.0-windows-amd64/lib/node.exe
+   dev-env/code-server/code-server-4.151.0-windows-amd64/out/node/entry.js
+   ```
+
+2. 安装扩展并启动（需要 PowerShell 7）：
+
+   ```powershell
+   pnpm run install:ext   # 把 dist/runfold-<version>.vsix 安装到本地 code-server
+   pwsh scripts/code-server.ps1
+   ```
+
+3. 打开 http://127.0.0.1:8080/ ，在 Activity Bar 中点击 **Runfold** 图标打开 Agent 面板。
 
 - 默认端口 `8080`，可用 `$env:CODE_SERVER_PORT = 9080` 覆盖
-- code-server 打开的工作区是 `dev-env/workspace/`
-- 服务默认监听 `127.0.0.1`，且关闭了认证，仅用于本地实验
+- 启动脚本默认启用密码认证与局域网 HTTPS，仅需本机访问时设置 `$env:CODE_SERVER_HOST = "127.0.0.1"`
+- 完整初始化步骤、HTTPS/证书说明与问题排查见 [docs/dev-env.md](docs/dev-env.md)
 
 ### 使用 Agent
 
@@ -158,7 +172,7 @@ pwsh scripts/code-server.ps1
   - `ChatGPT 订阅（SIWC）` 无需 API Key：点击「Continue with ChatGPT」在系统浏览器完成 OAuth 授权后，使用 ChatGPT 订阅额度调用 Responses API；模型列表随账号动态拉取，凭据保存在 `globalStorageUri/siwc.json`，token 自动刷新
   - API Key：与其他配置、会话历史一起保存在扩展专属数据目录（`globalStorageUri` 下），不写入源码；凭据为明文存储，注意保护该目录
   - 模型接入层的分层设计（协议适配器 + 厂商预设）见 [docs/llm-providers.md](./docs/llm-providers.md)
-- **联网搜索**：设置中默认开启 `DeepSeek Search API`，搜索 API Key 留空时复用上方模型 API Key；可单独填写或选择关闭
+- **联网搜索**：设置中默认开启 `DeepSeek Search API`，使用独立的搜索 API Key（不回退复用模型 API Key）；未配置搜索 Key 时搜索工具自动禁用，并在设置页与工具清单说明原因
 - 设置、凭据与会话历史持久化在扩展数据目录，刷新页面或重启扩展宿主后可继续历史对话
 - 左侧 Runfold 面板只保留「会话历史」视图；标题栏除 `+` 新建会话、地球打开浏览器外，齿轮图标打开全高设置抽屉，抽屉内分「模型」「能力」两个 Tab，其中「能力」再按「工具」（浏览器控制开关 + 全部工具清单：核心、联网、浏览器、技能、MCP，标注启用状态与原因）「技能」（Skills）「MCP」（服务器与自定义 JSON 配置）三个子 Tab 管理；支持 ESC 或点击遮罩关闭
 - 点击历史会话会在中间编辑器区打开普通会话标签页，可并排/拆分多个会话，标签标题与会话标题同步
