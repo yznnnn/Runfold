@@ -768,6 +768,7 @@ body {
   flex-direction: column;
   gap: 6px;
   margin-top: 6px;
+  padding-left: 14px;
 }
 
 .assistant-bubble {
