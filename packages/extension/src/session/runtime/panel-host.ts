@@ -1,12 +1,11 @@
 import * as vscode from "vscode";
 import type { SessionSummary } from "@native-agent/agent-core";
-import type { WebviewToExtensionMessage } from "@native-agent/protocol";
 import type { WebviewViewHost } from "../../webview-view-host";
 import { SESSION_VIEW_TYPE, type SessionRuntime } from "./session-runtime";
 
 export interface SessionPanelHostCallbacks {
-  /** Webview 消息到达（已完成错误兜底的转发） */
-  onMessage(runtime: SessionRuntime, message: WebviewToExtensionMessage): void;
+  /** Webview 原始消息到达（已完成错误兜底的转发；消息内容由路由器运行时校验） */
+  onMessage(runtime: SessionRuntime, message: unknown): void;
   /** 标签页被用户关闭 */
   onDispose(runtime: SessionRuntime, panel: vscode.WebviewPanel): void;
   /** 标签页被激活 */
@@ -61,7 +60,7 @@ export class SessionPanelHost {
       runtime.sessionId,
     );
     runtime.panelDisposables = [
-      panel.webview.onDidReceiveMessage((message: WebviewToExtensionMessage) => {
+      panel.webview.onDidReceiveMessage((message: unknown) => {
         this.options.callbacks.onMessage(runtime, message);
       }),
       panel.onDidDispose(() => {

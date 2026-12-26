@@ -5,13 +5,10 @@ import {
   type ImageAttachment,
 } from "@native-agent/agent-core";
 import { listProviderPresets } from "@native-agent/llm";
-import type {
-  ModelSourceInfo,
-  WebviewToExtensionMessage,
-} from "@native-agent/protocol";
-import { toPublicConfig, type ConfigStore } from "../../config-store";
+import type { ModelSourceInfo } from "@native-agent/protocol";
+import { toPublicConfig, type ConfigStore } from "../../config-store.ts";
 import type { SkillManager } from "../../skills/manager";
-import { normalizeImages, normalizeQuestionResponse } from "../../webview-input";
+import { normalizeImages, normalizeQuestionResponse } from "../../webview-input.ts";
 import type { WebviewViewHost } from "../../webview-view-host";
 import type { SessionStore } from "../store/session-store";
 import type { SessionInteractions } from "./interactions";
@@ -36,16 +33,32 @@ export interface SessionMessageRouterOptions {
   exportHtml(runtime: SessionRuntime, bodyHtml: string): Promise<void>;
   getSources(): Promise<ModelSourceInfo[]>;
   activateSource(id: string): Promise<void>;
+  /** 记录被拒绝的无效 Webview 消息 */
+  log(line: string): void;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
 /**
  * 会话 Webview 消息路由器：按消息类型分发给交互、单轮运行与编辑器动作，
- * 只做协议解析与参数归一化，不持有会话注册表。
+ * 对来自 Webview 的原始消息做运行时校验与参数归一化（不信任静态类型），
+ * 关键消息字段无效时直接忽略并记录日志，避免无效授权或错误调度。
  */
 export class SessionMessageRouter {
   constructor(private readonly options: SessionMessageRouterOptions) {}
 
-  async handle(runtime: SessionRuntime, message: WebviewToExtensionMessage): Promise<void> {
+  async handle(runtime: SessionRuntime, raw: unknown): Promise<void> {
+    if (!isRecord(raw) || typeof raw.type !== "string") {
+      this.warn(runtime, "忽略无效消息：缺少消息类型");
+      return;
+    }
+    const message = raw;
     const { viewHost, configStore, sessionStore, skillManager } = this.options;
     switch (message.type) {
       case "init": {
@@ -74,10 +87,19 @@ export class SessionMessageRouter {
         break;
       }
       case "activate_source": {
-        await this.options.activateSource(message.id);
+        const id = nonEmptyString(message.id);
+        if (!id) {
+          this.warn(runtime, "忽略无效的 activate_source：缺少来源 id");
+          break;
+        }
+        await this.options.activateSource(id);
         break;
       }
       case "send_prompt": {
+        if (typeof message.text !== "string") {
+          this.warn(runtime, "忽略无效的 send_prompt：text 不是字符串");
+          break;
+        }
         await this.options.runPrompt(
           runtime,
           message.text,
@@ -87,23 +109,44 @@ export class SessionMessageRouter {
         break;
       }
       case "approval_response": {
-        this.options.interactions.resolveApproval(
-          runtime,
-          message.requestId,
-          Boolean(message.approved),
-        );
+        const requestId = nonEmptyString(message.requestId);
+        if (!requestId || typeof message.approved !== "boolean") {
+          this.warn(
+            runtime,
+            `忽略无效的审批响应：requestId=${JSON.stringify(message.requestId)} approved=${typeof message.approved}`,
+          );
+          break;
+        }
+        this.options.interactions.resolveApproval(runtime, requestId, message.approved);
         break;
       }
       case "answer_question": {
+        const requestId = nonEmptyString(message.requestId);
+        if (!requestId) {
+          this.warn(runtime, "忽略无效的 answer_question：缺少 requestId");
+          break;
+        }
         this.options.interactions.resolveQuestion(
           runtime,
-          message.requestId,
+          requestId,
           normalizeQuestionResponse(message.response),
         );
         break;
       }
       case "normalize_image_response": {
-        this.options.interactions.resolveImageNormalization(runtime, message);
+        const requestId = nonEmptyString(message.requestId);
+        if (!requestId) {
+          this.warn(runtime, "忽略无效的 normalize_image_response：缺少 requestId");
+          break;
+        }
+        const image = message.image;
+        const error = typeof message.error === "string" ? message.error : undefined;
+        this.options.interactions.resolveImageNormalization(runtime, {
+          type: "normalize_image_response",
+          requestId,
+          ...(image !== undefined ? { image: image as ImageAttachment } : {}),
+          ...(error !== undefined ? { error } : {}),
+        });
         break;
       }
       case "abort": {
@@ -127,22 +170,37 @@ export class SessionMessageRouter {
         break;
       }
       case "export_html": {
-        await this.options.exportHtml(runtime, String(message.bodyHtml ?? ""));
+        if (typeof message.bodyHtml !== "string") {
+          this.warn(runtime, "忽略无效的 export_html：bodyHtml 不是字符串");
+          break;
+        }
+        await this.options.exportHtml(runtime, message.bodyHtml);
         break;
       }
       case "open_context": {
-        await this.options.openContext(runtime, message.context);
+        const context = normalizeContexts([message.context])[0];
+        if (!context) {
+          this.warn(runtime, "忽略无效的 open_context：上下文格式不正确");
+          break;
+        }
+        await this.options.openContext(runtime, context);
         break;
       }
       case "open_url": {
-        const url = String(message.url ?? "").trim();
+        const url = typeof message.url === "string" ? message.url.trim() : "";
         if (/^https?:\/\//i.test(url)) {
           await this.options.openUrl(runtime, url);
+        } else {
+          this.warn(runtime, "忽略无效的 open_url：仅允许 http/https 地址");
         }
         break;
       }
       default:
         break;
     }
+  }
+
+  private warn(runtime: SessionRuntime, message: string): void {
+    this.options.log(`[session:${runtime.sessionId}] ${message}`);
   }
 }

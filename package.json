@@ -22,7 +22,7 @@
     "test:webview": "node --experimental-transform-types --test packages/webview/test/session-state.test.mjs packages/webview/test/composer-segments.test.mjs",
     "test:markdown": "node --experimental-transform-types --test packages/webview/test/markdown-file-links.test.mjs",
     "test:toolkit": "node --experimental-transform-types --test packages/extension/test/toolkit.test.mjs",
-    "test:reliability": "node --experimental-transform-types --test packages/extension/test/host-command.test.mjs packages/extension/test/context-budget.test.mjs packages/extension/test/turn-recorder.test.mjs",
+    "test:reliability": "node --experimental-transform-types --test packages/extension/test/host-command.test.mjs packages/extension/test/context-budget.test.mjs packages/extension/test/turn-recorder.test.mjs packages/extension/test/message-router.test.mjs",
     "test:mcp": "node --experimental-transform-types --test packages/extension/test/mcp-tool-adapter.test.mjs",
     "test:websearch": "node --test packages/extension/test/websearch-fixtures.test.mjs",
     "test:browser": "node --test packages/extension/test/browser-security.test.mjs",

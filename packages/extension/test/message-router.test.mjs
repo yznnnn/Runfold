@@ -1,0 +1,103 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { SessionMessageRouter } from "../src/session/runtime/message-router.ts";
+
+function createRouter() {
+  const calls = {
+    runs: [],
+    approvals: [],
+    questions: [],
+    images: [],
+    urls: [],
+    logs: [],
+  };
+  const router = new SessionMessageRouter({
+    viewHost: { postToRuntime() {} },
+    configStore: { load: async () => ({ config: {} }) },
+    sessionStore: { loadSession: async () => null, getSessionDetails: async () => ({}) },
+    skillManager: { getPromptSkills: () => [] },
+    interactions: {
+      resolveApproval(_runtime, requestId, approved) {
+        calls.approvals.push({ requestId, approved });
+      },
+      resolveQuestion(_runtime, requestId, response) {
+        calls.questions.push({ requestId, response });
+      },
+      resolveImageNormalization(_runtime, message) {
+        calls.images.push(message);
+      },
+      rejectAllApprovals() {},
+      rejectAllQuestions() {},
+      rejectAllImageRequests() {},
+    },
+    ensureInitialized: async () => {},
+    buildSystemPrompt: () => "",
+    runPrompt: async (_runtime, text, images, contexts) => {
+      calls.runs.push({ text, images, contexts });
+    },
+    openContext: async () => {},
+    openUrl: async (_runtime, url) => {
+      calls.urls.push(url);
+    },
+    exportHtml: async () => {},
+    getSources: async () => [],
+    activateSource: async () => {},
+    log: (line) => calls.logs.push(line),
+  });
+  return { router, calls, runtime: { sessionId: "s1", busy: false } };
+}
+
+test("消息路由严格校验审批与提问响应，无效输入不会生效", async () => {
+  const { router, calls, runtime } = createRouter();
+
+  await router.handle(runtime, "not-an-object");
+  await router.handle(runtime, { type: 1 });
+  await router.handle(runtime, { type: "send_prompt", text: 123 });
+  assert.equal(calls.runs.length, 0);
+
+  await router.handle(runtime, { type: "approval_response", requestId: "r1", approved: true });
+  await router.handle(runtime, { type: "approval_response", requestId: "r1", approved: false });
+  assert.deepEqual(calls.approvals, [
+    { requestId: "r1", approved: true },
+    { requestId: "r1", approved: false },
+  ]);
+
+  // 非布尔 approved、缺少 requestId 一律忽略，不能借此授权
+  await router.handle(runtime, { type: "approval_response", requestId: "r2", approved: "true" });
+  await router.handle(runtime, { type: "approval_response", requestId: "r2", approved: 1 });
+  await router.handle(runtime, { type: "approval_response", approved: true });
+  await router.handle(runtime, { type: "approval_response", requestId: "  ", approved: true });
+  assert.equal(calls.approvals.length, 2);
+
+  await router.handle(runtime, {
+    type: "answer_question",
+    requestId: "",
+    response: { status: "declined" },
+  });
+  await router.handle(runtime, {
+    type: "answer_question",
+    requestId: "q1",
+    response: { status: "answered", answers: [{ id: "q1", selected: ["A"] }] },
+  });
+  assert.equal(calls.questions.length, 1);
+  assert.equal(calls.questions[0].response.status, "answered");
+
+  await router.handle(runtime, { type: "normalize_image_response", requestId: 42 });
+  await router.handle(runtime, { type: "normalize_image_response", requestId: "img1" });
+  assert.equal(calls.images.length, 1);
+  assert.equal(calls.images[0].requestId, "img1");
+
+  await router.handle(runtime, { type: "open_url", url: "javascript:alert(1)" });
+  await router.handle(runtime, {
+    type: "send_prompt",
+    text: "你好",
+    images: "bad",
+    contexts: [null],
+  });
+  assert.equal(calls.urls.length, 0);
+  assert.equal(calls.runs.length, 1);
+  assert.equal(calls.runs[0].text, "你好");
+  assert.deepEqual(calls.runs[0].images, []);
+  assert.deepEqual(calls.runs[0].contexts, []);
+  assert.ok(calls.logs.length >= 6);
+});

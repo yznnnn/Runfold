@@ -8,10 +8,7 @@ import {
   type UserQuestionRequest,
   type UserQuestionResponse,
 } from "@native-agent/agent-core";
-import type {
-  ModelSourceInfo,
-  WebviewToExtensionMessage,
-} from "@native-agent/protocol";
+import type { ModelSourceInfo } from "@native-agent/protocol";
 import type { ConfigStore } from "../../config-store";
 import type { SkillManager } from "../../skills/manager";
 import { isSafeFileId } from "../../storage";
@@ -101,6 +98,7 @@ export class SessionManager {
       exportHtml: (runtime, bodyHtml) => options.exportHtml(runtime, bodyHtml),
       getSources: () => options.getSources(),
       activateSource: (id) => options.activateSource(id),
+      log: (line) => options.output.appendLine(line),
     });
   }
 
@@ -356,7 +354,7 @@ export class SessionManager {
     }
   }
 
-  private handleSessionMessage(runtime: SessionRuntime, message: WebviewToExtensionMessage): void {
+  private handleSessionMessage(runtime: SessionRuntime, message: unknown): void {
     void this.messageRouter.handle(runtime, message).catch((error) => {
       this.options.output.appendLine(
         `[session:${runtime.sessionId}] 处理消息失败：${error instanceof Error ? error.message : String(error)}`,
