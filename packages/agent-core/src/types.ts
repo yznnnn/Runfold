@@ -142,6 +142,8 @@ export interface CommandResult {
   stdout: string;
   stderr: string;
   timedOut: boolean;
+  /** 是否因用户中止而被主动终止 */
+  cancelled?: boolean;
 }
 
 export interface ReadImageResult {
@@ -191,7 +193,10 @@ export interface AgentHost {
   readImage?(path: string): Promise<ReadImageResult>;
   writeFile(path: string, content: string): Promise<{ path: string; bytes: number; created: boolean }>;
   editFile(path: string, oldText: string, newText: string): Promise<{ path: string; replaced: number }>;
-  runCommand(command: string, options?: { timeoutMs?: number }): Promise<CommandResult>;
+  runCommand(
+    command: string,
+    options?: { timeoutMs?: number; signal?: AbortSignal },
+  ): Promise<CommandResult>;
   searchFiles(options: SearchFilesOptions): Promise<SearchFilesResult>;
   approve(request: ApprovalRequest): Promise<boolean>;
   askUser(request: UserQuestionRequest): Promise<UserQuestionResponse>;

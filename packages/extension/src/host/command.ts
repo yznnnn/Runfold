@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import type { CommandResult } from "@native-agent/agent-core";
-import { requireWorkspaceRoot } from "./files";
+import { requireWorkspaceRoot } from "./workspace-root.ts";
 
 const MAX_OUTPUT_CHARS = 128 * 1024;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
@@ -58,10 +58,20 @@ function toLimitedOutput(bytes: Buffer, byteLimitReached: boolean): string {
 export function runWorkspaceCommand(
   workspaceRoot: string,
   command: string,
-  options?: { timeoutMs?: number },
+  options?: { timeoutMs?: number; signal?: AbortSignal },
 ): Promise<CommandResult> {
   const root = requireWorkspaceRoot(workspaceRoot);
   const timeoutMs = Math.min(Math.max(1000, Math.floor(options?.timeoutMs ?? 60000)), 300000);
+  const signal = options?.signal;
+  if (signal?.aborted) {
+    return Promise.resolve({
+      exitCode: null,
+      stdout: "",
+      stderr: "",
+      timedOut: false,
+      cancelled: true,
+    });
+  }
 
   return new Promise<CommandResult>((resolve) => {
     const isWindows = process.platform === "win32";
@@ -81,6 +91,7 @@ export function runWorkspaceCommand(
     let stdoutTruncated = false;
     let stderrTruncated = false;
     let timedOut = false;
+    let cancelled = false;
     let settled = false;
     let exitCode: number | null = null;
     let timer: NodeJS.Timeout | undefined;
@@ -114,7 +125,7 @@ export function runWorkspaceCommand(
       }
     };
 
-    const finish = (exitCode: number | null) => {
+    function finish(code: number | null) {
       if (settled) {
         return;
       }
@@ -125,13 +136,51 @@ export function runWorkspaceCommand(
       if (graceTimer) {
         clearTimeout(graceTimer);
       }
+      signal?.removeEventListener("abort", onAbort);
       resolve({
-        exitCode,
+        exitCode: code,
         stdout: toLimitedOutput(Buffer.concat(stdoutChunks), stdoutTruncated),
         stderr: toLimitedOutput(Buffer.concat(stderrChunks), stderrTruncated),
         timedOut,
+        ...(cancelled ? { cancelled: true } : {}),
       });
-    };
+    }
+
+    function terminateChild() {
+      if (isWindows && child.pid) {
+        try {
+          const killer = spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], {
+            windowsHide: true,
+          });
+          killer.on("error", () => child.kill());
+        } catch {
+          child.kill();
+        }
+      } else {
+        child.kill("SIGKILL");
+      }
+    }
+
+    // 兜底：即使进程树未清理成功或管道未关闭，终止后也保证返回
+    function settleAfterKill() {
+      setTimeout(() => {
+        child.stdout.destroy();
+        child.stderr.destroy();
+        finish(exitCode);
+      }, 1500);
+    }
+
+    function onAbort() {
+      if (settled) {
+        return;
+      }
+      cancelled = true;
+      if (timer) {
+        clearTimeout(timer);
+      }
+      terminateChild();
+      settleAfterKill();
+    }
 
     child.stdout.on("data", (chunk: Buffer) => {
       append("stdout", chunk);
@@ -160,26 +209,12 @@ export function runWorkspaceCommand(
       }, 300);
     });
 
+    signal?.addEventListener("abort", onAbort, { once: true });
+
     timer = setTimeout(() => {
       timedOut = true;
-      if (isWindows && child.pid) {
-        try {
-          const killer = spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], {
-            windowsHide: true,
-          });
-          killer.on("error", () => child.kill());
-        } catch {
-          child.kill();
-        }
-      } else {
-        child.kill("SIGKILL");
-      }
-      // 兜底：即使进程树未清理成功或管道未关闭，超时后也保证返回
-      setTimeout(() => {
-        child.stdout.destroy();
-        child.stderr.destroy();
-        finish(exitCode);
-      }, 1500);
+      terminateChild();
+      settleAfterKill();
     }, timeoutMs);
   });
 }

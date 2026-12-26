@@ -165,12 +165,16 @@ export const coreTools: ToolDefinition[] = [
       const command = typeof args.command === "string" ? args.command : JSON.stringify(args);
       return { summary: `执行命令：${command}` };
     },
-    async execute(args, { host }) {
+    async execute(args, { host, signal }) {
       const command = asString(args.command, "command");
       const result = await host.runCommand(command, {
         timeoutMs: asOptionalNumber(args.timeoutMs),
+        ...(signal ? { signal } : {}),
       });
-      return { ok: result.exitCode === 0 && !result.timedOut, content: json(result) };
+      return {
+        ok: result.exitCode === 0 && !result.timedOut && !result.cancelled,
+        content: json(result),
+      };
     },
   },
   {

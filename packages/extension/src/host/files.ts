@@ -1,17 +1,12 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { requireWorkspaceRoot } from "./workspace-root";
+
+export { requireWorkspaceRoot } from "./workspace-root";
 
 const MAX_FILE_BYTES = 512 * 1024;
 const MAX_READ_LINES = 500;
-
-/** 读取当前工作区根目录；未打开工作区时抛出统一错误 */
-export function requireWorkspaceRoot(workspaceRoot: string): string {
-  if (!workspaceRoot) {
-    throw new Error("当前没有打开工作区文件夹，无法执行文件或命令工具。");
-  }
-  return path.resolve(workspaceRoot);
-}
 
 /** 把工作区相对路径解析为绝对路径，并确保不越出工作区边界 */
 export function resolveWorkspacePath(workspaceRoot: string, relativePath: string): string {

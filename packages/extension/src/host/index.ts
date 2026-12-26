@@ -69,7 +69,10 @@ export class VsCodeAgentHost implements AgentHost {
     return editWorkspaceFile(this.workspaceRoot, filePath, oldText, newText);
   }
 
-  runCommand(command: string, options?: { timeoutMs?: number }): Promise<CommandResult> {
+  runCommand(
+    command: string,
+    options?: { timeoutMs?: number; signal?: AbortSignal },
+  ): Promise<CommandResult> {
     return runWorkspaceCommand(this.workspaceRoot, command, options);
   }
 
