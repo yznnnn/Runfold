@@ -51,7 +51,7 @@ Runfold 由标准 VS Code 扩展、React Webview 和自研的 TypeScript Agent C
 
 ```text
 packages/              # pnpm workspace，各包依赖与公共导出见各自 package.json
-  agent-core/          # @native-agent/agent-core：纯 TypeScript Agent Core，零第三方依赖、不依赖 vscode
+  agent-core/          # @runfold/agent-core：纯 TypeScript Agent Core，零第三方依赖、不依赖 vscode
     src/agent.ts       # AgentSession：内核循环（消息循环、工具调度、审批、取消）
     src/tool-registry.ts  # ToolRegistry 端口：内核只读列举与解析工具
     src/context/       # 上下文管理：token 估算、图片/工具结果治理、预算裁剪
@@ -59,15 +59,15 @@ packages/              # pnpm workspace，各包依赖与公共导出见各自 p
     src/system-prompt.ts  # 系统提示词骨架与能力提示词片段拼装
     src/capability.ts  # 能力描述符：工具与提示词片段的绑定
     src/llm/           # ModelClient 端口契约：循环核心只依赖该接口，不感知厂商协议
-  llm/                 # @native-agent/llm：模型接入适配器、厂商预设与工厂，协议层基于官方 openai 与 @anthropic-ai/sdk
+  llm/                 # @runfold/llm：模型接入适配器、厂商预设与工厂，协议层基于官方 openai 与 @anthropic-ai/sdk
     src/index.ts       # createModelClient 工厂（预设 → 协议适配器）与导出
     src/adapters/      # 协议适配器：openai.ts（Chat Completions 兼容）、responses.ts（Responses API）、anthropic.ts（Messages）、mock.ts（离线演示）
     src/auth/siwc/     # ChatGPT 订阅（SIWC）OAuth：PKCE、loopback 回调、ID token 校验、令牌刷新与 siwc.json 凭据存储
     src/catalog/       # 厂商预设与模型能力元数据（纯数据）：DeepSeek、MiniMax、Anthropic、OpenAI 兼容、ChatGPT 订阅（SIWC）等，详见 docs/llm-providers.md
     src/provider-api/  # 上游目录与额度接口：DeepSeek/MiniMax/SIWC 模型列表、MiniMax M Plan 额度
     src/shared/        # 跨协议公共能力：错误归一化与调试日志
-  protocol/            # @native-agent/protocol：扩展宿主与 Webview 的共享契约：ui.ts（会话/视图消息与快照）、browser.ts（浏览器面板协议）
-  extension/           # native-agent-poc：VS Code 扩展 + 组合根（AgentHost 适配、面板宿主、能力装配）
+  protocol/            # @runfold/protocol：扩展宿主与 Webview 的共享契约：ui.ts（会话/视图消息与快照）、browser.ts（浏览器面板协议）
+  extension/           # runfold：VS Code 扩展 + 组合根（AgentHost 适配、面板宿主、能力装配）
     src/extension.ts   # 扩展激活入口：注册侧边栏视图、会话/浏览器面板序列化器与命令
     src/extension-coordinator.ts # 组合根：装配管理器与 store，负责初始化、能力装配与广播、配置保存、余额刷新
     src/browser/bridge.ts # 浏览器子系统门面：BrowserManager / BrowserPanelManager / 开关与投影命令路由
@@ -94,7 +94,7 @@ packages/              # pnpm workspace，各包依赖与公共导出见各自 p
       store/session-index.ts     # index.json 加载/重建、排序与摘要更新
     src/webview-view-host.ts # 侧边栏 Webview 宿主：HTML 渲染、消息路由与广播
     src/tools/         # 能力组：core / web / browser / skills / mcp，各自包含工具、提示词与启用条件；registry.ts 提供 CapabilityToolkit 与装配器
-  webview/             # @native-agent/webview：React Webview UI（对话、历史、设置、能力管理、浏览器投影）
+  webview/             # @runfold/webview：React Webview UI（对话、历史、设置、能力管理、浏览器投影）
     src/MarkdownView.tsx # Markdown 渲染入口：插件装配与 a/table/div 组件映射
     src/markdown/        # Markdown 渲染子模块：hast 工具、文件引用链接插件、高亮语言配置、代码块后处理与 CodeBlock 组件
 design/
@@ -110,8 +110,6 @@ dev-env/
 ```
 
 ## 快速开始
-
-> 注：项目已定名 Runfold，当前源码里的扩展 ID（`poc.native-agent-poc`）、包 scope（`@native-agent/*`）与界面显示名仍沿用旧称 Native Agent，会在首次公开发布前统一更名。以下命令与界面位置以当前代码为准。
 
 ### 环境要求
 
@@ -136,7 +134,7 @@ pnpm run package
 pnpm run install:ext
 ```
 
-`pnpm run install:ext` 会把 `dist/native-agent-poc-<version>.vsix` 安装到本地 code-server 的扩展目录。
+`pnpm run install:ext` 会把 `dist/runfold-<version>.vsix` 安装到本地 code-server 的扩展目录。
 
 ### 启动实验环境
 
@@ -144,7 +142,7 @@ pnpm run install:ext
 pwsh scripts/code-server.ps1
 ```
 
-然后打开 http://127.0.0.1:8080/ ，在 Activity Bar 中点击 **Native Agent** 图标打开 Agent 面板。
+然后打开 http://127.0.0.1:8080/ ，在 Activity Bar 中点击 **Runfold** 图标打开 Agent 面板。
 
 - 默认端口 `8080`，可用 `$env:CODE_SERVER_PORT = 9080` 覆盖
 - code-server 打开的工作区是 `dev-env/workspace/`
@@ -154,7 +152,7 @@ pwsh scripts/code-server.ps1
 
 - **Mock 模式（默认）**：无需 API Key。发送任意消息会离线演示
   `read_file -> write_file -> edit_file -> run_command`，其中后三步需要点击“允许”审批。
-- **真实模型**：点击左侧 Native Agent 会话视图标题栏的齿轮图标打开「设置」抽屉，在「模型」页选择厂商预设（`DeepSeek`、`MiniMax`、`Anthropic（Claude）`、`OpenAI 兼容接口`、`ChatGPT 订阅（SIWC）`）：
+- **真实模型**：点击左侧 Runfold 会话视图标题栏的齿轮图标打开「设置」抽屉，在「模型」页选择厂商预设（`DeepSeek`、`MiniMax`、`Anthropic（Claude）`、`OpenAI 兼容接口`、`ChatGPT 订阅（SIWC）`）：
   - 预设已内置默认 Base URL、模型、上下文窗口与视觉能力（如 DeepSeek 默认 `deepseek-flash`、MiniMax 默认 `MiniMax-M4`），切换后自动带出，仍可手动修改
   - 自定义网关可选择 `OpenAI 兼容接口` 并填写 Base URL / 模型，任何提供 `/chat/completions` 的服务都可用
   - `ChatGPT 订阅（SIWC）` 无需 API Key：点击「Continue with ChatGPT」在系统浏览器完成 OAuth 授权后，使用 ChatGPT 订阅额度调用 Responses API；模型列表随账号动态拉取，凭据保存在 `globalStorageUri/siwc.json`，token 自动刷新
@@ -162,7 +160,7 @@ pwsh scripts/code-server.ps1
   - 模型接入层的分层设计（协议适配器 + 厂商预设）见 [docs/llm-providers.md](./docs/llm-providers.md)
 - **联网搜索**：设置中默认开启 `DeepSeek Search API`，搜索 API Key 留空时复用上方模型 API Key；可单独填写或选择关闭
 - 设置、凭据与会话历史持久化在扩展数据目录，刷新页面或重启扩展宿主后可继续历史对话
-- 左侧 Native Agent 面板只保留「会话历史」视图；标题栏除 `+` 新建会话、地球打开浏览器外，齿轮图标打开全高设置抽屉，抽屉内分「模型」「能力」两个 Tab，其中「能力」再按「工具」（浏览器控制开关 + 全部工具清单：核心、联网、浏览器、技能、MCP，标注启用状态与原因）「技能」（Skills）「MCP」（服务器与自定义 JSON 配置）三个子 Tab 管理；支持 ESC 或点击遮罩关闭
+- 左侧 Runfold 面板只保留「会话历史」视图；标题栏除 `+` 新建会话、地球打开浏览器外，齿轮图标打开全高设置抽屉，抽屉内分「模型」「能力」两个 Tab，其中「能力」再按「工具」（浏览器控制开关 + 全部工具清单：核心、联网、浏览器、技能、MCP，标注启用状态与原因）「技能」（Skills）「MCP」（服务器与自定义 JSON 配置）三个子 Tab 管理；支持 ESC 或点击遮罩关闭
 - 点击历史会话会在中间编辑器区打开普通会话标签页，可并排/拆分多个会话，标签标题与会话标题同步
 - 会话标题由当前配置的模型根据首条用户消息自动生成（Mock 模式或生成失败时回退为首条消息摘要），也可在历史列表中手动重命名
 - 会话历史视图标题栏的 `+` 新建会话标签；历史项支持重命名、删除，删除会同步关闭对应标签
@@ -195,7 +193,7 @@ pwsh scripts/code-server.ps1
 pnpm run typecheck     # TypeScript 类型检查
 pnpm run build         # 构建扩展与 Webview 到 packages/extension/dist
 pnpm run watch         # 监听构建
-pnpm run package       # 构建并打包 dist/native-agent-poc-<version>.vsix
+pnpm run package       # 构建并打包 dist/runfold-<version>.vsix
 pnpm run install:ext   # 安装当前版本 VSIX 到本地 code-server
 pnpm run version:patch # 提升扩展版本号（patch / minor / major），同步 CHANGELOG
 pnpm run release:local # 本地发布前校验：check + test + package
@@ -208,7 +206,7 @@ code-server CLI 也可以直接通过脚本调用：
 ```powershell
 pwsh scripts/code-server.ps1 --version
 pwsh scripts/code-server.ps1 --list-extensions --show-versions
-pwsh scripts/code-server.ps1 --install-extension .\dist\native-agent-poc-<version>.vsix --force
+pwsh scripts/code-server.ps1 --install-extension .\dist\runfold-<version>.vsix --force
 ```
 
 ## 设计思路
@@ -220,7 +218,7 @@ pwsh scripts/code-server.ps1 --install-extension .\dist\native-agent-poc-<versio
 3. **单循环**：`AgentSession` 负责模型调用、工具调用、结果回写与终止条件，没有额外编排层。
 4. **工具是契约**：工具不仅提供能力，也承载权限、审批、路径安全和给模型的错误反馈。
 5. **小步演进**：一次只增加一个能运行、能验证的能力，并保持核心代码可读。
-6. **单向依赖与共享契约**：依赖方向为 `agent-core ← protocol ← extension / webview`；UI 消息、能力快照与浏览器面板协议统一放在 `@native-agent/protocol`，内核不承载界面协议，Webview 不直接引用扩展源码；跨包统一从包根导入（`@native-agent/agent-core`、`@native-agent/protocol`）。
+6. **单向依赖与共享契约**：依赖方向为 `agent-core ← protocol ← extension / webview`；UI 消息、能力快照与浏览器面板协议统一放在 `@runfold/protocol`，内核不承载界面协议，Webview 不直接引用扩展源码；跨包统一从包根导入（`@runfold/agent-core`、`@runfold/protocol`）。
 
 ## Windows 注意事项
 

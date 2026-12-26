@@ -48,7 +48,7 @@ pnpm run install:ext
 pwsh scripts/code-server.ps1
 ```
 
-然后打开 http://127.0.0.1:8080/ ，在左侧 Activity Bar 点击 **Native Agent** 图标打开 Agent 面板。
+然后打开 http://127.0.0.1:8080/ ，在左侧 Activity Bar 点击 **Runfold** 图标打开 Agent 面板。
 
 如果运行时、依赖和扩展已经就绪，之后只需要：
 
@@ -75,14 +75,14 @@ pwsh scripts/code-server.ps1
 # 构建与打包
 pnpm run typecheck     # TypeScript 类型检查
 pnpm run build         # 构建扩展与 Webview
-pnpm run package       # 构建并生成 dist/native-agent-poc-<version>.vsix
+pnpm run package       # 构建并生成 dist/runfold-<version>.vsix
 pnpm run install:ext   # 安装 VSIX 到 dev-env/code-server/data/extensions
 pnpm run version:patch # 提升扩展版本号（patch / minor / major），同步 CHANGELOG
 
 # 通过包装脚本调用 code-server CLI
 pwsh scripts/code-server.ps1 --version
 pwsh scripts/code-server.ps1 --list-extensions --show-versions
-pwsh scripts/code-server.ps1 --install-extension .\dist\native-agent-poc-<version>.vsix --force
+pwsh scripts/code-server.ps1 --install-extension .\dist\runfold-<version>.vsix --force
 ```
 
 ### 开发扩展后的更新流程
@@ -90,16 +90,16 @@ pwsh scripts/code-server.ps1 --install-extension .\dist\native-agent-poc-<versio
 1. 修改 `packages/` 下代码
 2. 执行 `pnpm run package && pnpm run install:ext`
 3. 重启 `pwsh scripts/code-server.ps1`，或在浏览器里刷新窗口
-4. 验证 `pwsh scripts/code-server.ps1 --list-extensions --show-versions` 里有 `poc.native-agent-poc`
+4. 验证 `pwsh scripts/code-server.ps1 --list-extensions --show-versions` 里有 `runfold.runfold`
 
 ## 模型配置
 
 - 默认是 **Mock 模型**：无需 API Key，发送任意消息会离线演示
   `read_file -> write_file -> edit_file -> run_command`，其中后三步需要点击“允许”审批。
-- 使用真实模型：点击左侧 Native Agent 会话视图标题栏的齿轮图标打开设置抽屉，在「模型」页选择来源预设并填写 Base URL、模型名与 API Key。
+- 使用真实模型：点击左侧 Runfold 会话视图标题栏的齿轮图标打开设置抽屉，在「模型」页选择来源预设并填写 Base URL、模型名与 API Key。
   - DeepSeek 示例：Base URL `https://api.deepseek.com/v1`，模型 `deepseek-flash`
   - 模型配置、API Key 与会话历史统一保存在扩展数据目录
-    `dev-env/code-server/data/user-data/User/globalStorage/poc.native-agent-poc/`
+    `dev-env/code-server/data/user-data/User/globalStorage/runfold.runfold/`
     下的 `settings.json`、`credentials.json`、`mcp.json`、`skills.json` 与 `sessions/`，不写入源码或项目配置；其中 `credentials.json` 为明文，备份或共享数据目录时注意保护
 - 联网搜索：设置抽屉「能力」页 → 「MCP」子 Tab 中的内置 `websearch` MCP 服务默认启用，无需 API Key，按中文 360 → Bing HTML → Bing RSS、非中文 Bing HTML → Bing RSS 回退；
   启用时模型直接使用 `mcp__websearch__search`，内置 `web_search` 自动隐藏，`web_fetch` 保留用于抓取搜索结果中的链接。设置抽屉「模型」页的 DeepSeek Search API 仅在禁用内置 `websearch` 时作为内置搜索工具使用；搜索 API Key 留空时复用模型 API Key。
@@ -193,6 +193,6 @@ Get-Content dev-env\code-server\data\user-data\coder.json
   - 只清理实验文件：删除 `dev-env/workspace/` 下自己创建的文件，保留 `hello.txt`。
   - 重置整个 code-server 状态：停止服务后删除 `dev-env/code-server/data/`，重新启动并重新执行 `pnpm run install:ext` 和模型设置（API Key 也会被清除）。
 - **端口冲突**：8080 被占用时用 `$env:CODE_SERVER_PORT` 换端口。
-- **扩展未出现**：确认 `--list-extensions` 中包含 `poc.native-agent-poc`，必要时重新 `pnpm run install:ext` 并重启服务。
+- **扩展未出现**：确认 `--list-extensions` 中包含 `runfold.runfold`，必要时重新 `pnpm run install:ext` 并重启服务。
 - **日志噪声**：日志中可能看到 `File not found: ...\vsda\rust\web\vsda_bg.wasm`、`vsda.js` 等信息，当前 Windows 独立包中会出现，但不影响服务和 Agent 使用。
 - **不要提交运行时**：`dev-env/code-server/` 已被 `.gitignore` 忽略，不要把其中的数据、API Key 或扩展目录提交到版本库。

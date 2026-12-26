@@ -176,7 +176,7 @@
 
 ### 快照与 ref 规则
 
-- 每次 `browser_snapshot` 重建 ref 注册表：遍历可见 DOM 并生成无障碍风格的页面结构文本，给可交互节点标记 `[ref=eN]`，同时在页面中通过 `data-native-agent-ref` 属性把 ref 关联到可定位元素。
+- 每次 `browser_snapshot` 重建 ref 注册表：遍历可见 DOM 并生成无障碍风格的页面结构文本，给可交互节点标记 `[ref=eN]`，同时在页面中通过 `data-runfold-ref` 属性把 ref 关联到可定位元素。
 - ref **仅在当次快照内有效**；导航、刷新、DOM 大幅变化、切换标签页或下一次快照（含 `browser_find`）都会使旧 ref 失效。
 - 点击/输入等工具收到已失效的 ref 时返回明确错误，提示模型重新调用 `browser_snapshot`，而不是抛出未处理异常。
 - 快照输出上限为 16000 字符、240 个节点、100 条文本行；查找模式最多返回 50 条匹配（默认 20 条，上限 12000 字符），超限截断并提示换更精确的关键词。
@@ -193,7 +193,7 @@
 
 ### 页面定位
 
-- 新增编辑器 WebviewPanel，类型 `nativeAgent.browser`，与对话标签页一起位于编辑器区域；首次出现时复用现有“在会话之外的分组打开”逻辑，优先放在会话标签旁边。
+- 新增编辑器 WebviewPanel，类型 `runfold.browser`，与对话标签页一起位于编辑器区域；首次出现时复用现有“在会话之外的分组打开”逻辑，优先放在会话标签旁边。
 - 每个会话对应一个浏览器面板；再次调用浏览器工具时复用已存在的面板并显示。
 - 设置 `retainContextWhenHidden: true`，切换标签页后恢复显示时无需重建前端；已注册 WebviewPanelSerializer，页面刷新/扩展重载后通过 `setState({ sessionId })` 恢复面板外壳，展示“浏览器已休眠，下次操作会自动重启”，下次工具调用时按需重建浏览器上下文。
 
@@ -316,7 +316,7 @@ type BrowserPanelCommand =
 - `packages/extension/src/browser/snapshot.ts`：基于可见 DOM 遍历的页面结构序列化、查找过滤与 ref 注册。
 - `packages/extension/src/tools/browser/`：`tools.ts` 为工具集门面，`specs.ts` 声明 `browser_*` 工具规格，`runtime.ts` 提供会话获取、投影面板准备与信任审批共享运行时，`interaction-tools.ts` 注册页面交互工具（navigate / snapshot / click / type / select_option / press_key / wait_for / screenshot / back），`inspection-tools.ts` 注册查找、标签页、控制台/网络与对话框工具，`format.ts` 提供纯参数校验与结果格式化。
 - `packages/extension/src/browser/panel.ts`：编辑器 WebviewPanel 管理与消息桥接、事件缓存、标题同步、可见性驱动的连续画面启停与面板恢复。
-- `packages/protocol/src/browser.ts`：扩展与浏览器 Webview 的消息类型（原 `packages/extension/src/browser/protocol.ts`，已移入共享协议包 `@native-agent/protocol`）。
+- `packages/protocol/src/browser.ts`：扩展与浏览器 Webview 的消息类型（原 `packages/extension/src/browser/protocol.ts`，已移入共享协议包 `@runfold/protocol`）。
 - `packages/extension/src/browser/security.ts`：URL 协议校验与云元数据/链路本地地址拦截。
 - `packages/extension/src/browser/settings.ts`：`browser.json` 开关读写。
 - `packages/webview/src/browser/main.tsx`、`BrowserView.tsx`、`BrowserToolbar.tsx`、`useFrameRenderer.ts`、`useInputBridge.ts`、`frame.ts`、`browserApi.ts`、`browser.css`：独立浏览器投影前端入口；`main.tsx` 持久化 `sessionId` 供面板恢复；`useFrameRenderer` 负责帧解码/绘制/尺寸监听，`useInputBridge` 负责人工接管输入桥，`BrowserToolbar` 负责地址栏与导航按钮。
@@ -452,7 +452,7 @@ type BrowserPanelCommand =
 
 ### 独立手动浏览器
 
-- 新增命令 `nativeAgent.openBrowser`（「打开浏览器」）：可从命令面板执行，也作为「会话历史」视图标题栏的地球图标按钮出现（标题栏同时提供齿轮图标打开的设置抽屉，内含「模型」「能力」两个 Tab）。
+- 新增命令 `runfold.openBrowser`（「打开浏览器」）：可从命令面板执行，也作为「会话历史」视图标题栏的地球图标按钮出现（标题栏同时提供齿轮图标打开的设置抽屉，内含「模型」「能力」两个 Tab）。
 - 每次打开生成独立浏览器会话标识 `manual-<随机hex>`，对应一个投影标签页；**不依赖 Agent 会话**，不创建会话日志文件。
 - 浏览器能力未启用时给出提示，不打开面板。
 - 手动浏览器面板与 Agent 投影面板共用同一套 `BrowserSession` / `BrowserPanelManager` / Webview 前端：地址栏、导航按钮、自适应视口、连续画面与投影恢复均复用。

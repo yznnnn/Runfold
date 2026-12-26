@@ -152,7 +152,7 @@ interface ModelMetadata {
 | 模型列表 | `GET https://api.deepseek.com/models`，返回 id、展示名、上下文窗口、输出上限、输入模态、推理 effort 档位等元数据 | `GET https://api.minimax.cn/v1/models`，仅返回 id / created / owned_by，能力元数据与本地目录合并 |
 | 余额 / 额度 | `GET /user/balance`，扩展侧余额探测已接入并按预设触发自动刷新 | M Plan 订阅额度 `GET /backend/account/token_plan/remains_percent` 返回 5h / 周窗口百分比（非货币余额）；按量付费 Admin 余额需独立 Admin Key，未接入 |
 
-后端接口已实现并从 `@native-agent/llm` 导出：
+后端接口已实现并从 `@runfold/llm` 导出：
 
 - `fetchProviderModels(config, apiKey, options?)`：按预设 `modelsApi` 分发。DeepSeek 映射完整元数据（`context_window`、`max_output_tokens`、`input_modalities`、`effort.supported_levels` 等）；MiniMax 仅返回 id，与本地模型目录合并，未知模型能力保守降级；SIWC 以当前 OAuth access token 作为 Bearer 调用 `/v1/models`，解析 `models[].slug` / `display_name` 并过滤 `visibility=list`。调用时兼容 OpenAI 兼容基址与 Anthropic 端点基址，无 Key 或接口错误抛出 `ProviderApiError`。
 - `fetchProviderQuota(config, apiKey, options?)`：按预设 `quota` 分发，当前支持 MiniMax M Plan 额度，输出 `QuotaSnapshot`（含 5h / weekly 窗口的 `usedPercent`、`totalPercent`、`remainingPercent`、`status`、`resetAt`）。
@@ -173,7 +173,7 @@ interface ModelMetadata {
 - 预设 `auth === "siwc"` 时，设置面板隐藏 API Key 输入，改为「Continue with ChatGPT」登录区：通过 `siwc_login` / `siwc_logout` 消息触发宿主 `SiwcAuthService`，宿主以 `init.siwc` 与 `siwc_status` 消息同步登录状态、邮箱、订阅额度权限与账号可用模型列表；登录期间设置面板展示等待授权提示。
 - 模型来源是唯一事实来源：每条来源固定对应一个模型配置（Provider、Base URL、模型、API Key / SIWC 登录、模型参数及由模型元数据派生的 `supportsVision` / `contextWindow`）。对话输入框右下角的模型选择器只是来源列表的 1:1 投影，通过 `sources_updated` 同步、通过 `activate_source` 切换当前来源；要使用同厂商的另一个模型或不同参数组合，在设置中复制来源卡片并修改即可。
 - 模型可调参数由 `buildModelParamFields(providerId, protocol, model)` 按协议能力动态生成并预填厂商默认值：`openai-chat` 为推理强度、温度（1.0）、Top P（DeepSeek/OpenAI 1.0，MiniMax 0.95、M2 系列 0.9）、最大输出 tokens（DeepSeek 默认 64K，MiniMax 默认 128K，其余 16K）；`openai-responses`（SIWC）为 `reasoning.effort`（取模型 `default_reasoning_level`）、`text.verbosity`（默认 `low`）与 `service_tier`（默认标准，不需要时不发送）；`anthropic` 为 `output_config.effort`（默认 high）与 `max_tokens`（默认 8192）。参数经 `normalizeModelParams` 落界校验后存入来源 `params`，由 `AgentConfig.params` 传入各协议适配器；`agent-core` 的新增参数定义与 `ModelParams` 类型保持零依赖。设置中的模型配置卡片、对话输入框来源选择器卡片与输入框当前模型区域会展示参数摘要。
-- Webview 不直接依赖 `@native-agent/llm`，避免把模型 SDK 打包进浏览器侧产物。
+- Webview 不直接依赖 `@runfold/llm`，避免把模型 SDK 打包进浏览器侧产物。
 
 ## 余额探测
 

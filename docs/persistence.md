@@ -1,6 +1,6 @@
 # 持久化（配置、凭据与会话历史）
 
-本文约定 Native Agent 的本地持久化方案：用户设置、敏感凭据与会话历史统一存放在扩展专属数据目录中，替代当前仅靠 `globalState`、`secrets` 与 Webview 内存/`setState` 缓存的临时状态。
+本文约定 Runfold 的本地持久化方案：用户设置、敏感凭据与会话历史统一存放在扩展专属数据目录中，替代当前仅靠 `globalState`、`secrets` 与 Webview 内存/`setState` 缓存的临时状态。
 
 > 状态：已实现。会话的 Turn / Step 结构以 [session-model.md](./session-model.md) 为准。
 
@@ -72,7 +72,7 @@
 
 ### 从 globalState 迁移
 
-- 仅当 `settings.json` 不存在时执行一次：读取 `globalState["nativeAgent.config"]`，按上述规则归一化并转换为 v2 多来源结构后原子写入 `settings.json`。
+- 仅当 `settings.json` 不存在时执行一次：读取 `globalState["runfold.config"]`，按上述规则归一化并转换为 v2 多来源结构后原子写入 `settings.json`。
 - 写入成功后删除旧键（`context.globalState.update(CONFIG_KEY, undefined)`），避免两份数据源并存；删除失败只记录日志，不影响使用。
 - `settings.json` 已存在时完全忽略 `globalState`，不再合并。
 
@@ -333,9 +333,9 @@ Webview 不再自行从 `setState` 恢复消息，而由扩展宿主在初始化
 
 界面布局：
 
-- **左侧 Native Agent 面板**：只包含一个「会话历史」视图，列出当前工作区的会话（已打开标签的会话带蓝点，当前活跃标签高亮），支持点击打开、行内重命名与两步确认删除；视图标题栏的 `+` 新建会话、地球打开浏览器、齿轮图标打开全高设置抽屉（「模型」「能力」两个 Tab，能力 Tab 内再分「工具」「技能」「MCP」三个子 Tab，支持 ESC 或点击遮罩关闭）。
+- **左侧 Runfold 面板**：只包含一个「会话历史」视图，列出当前工作区的会话（已打开标签的会话带蓝点，当前活跃标签高亮），支持点击打开、行内重命名与两步确认删除；视图标题栏的 `+` 新建会话、地球打开浏览器、齿轮图标打开全高设置抽屉（「模型」「能力」两个 Tab，能力 Tab 内再分「工具」「技能」「MCP」三个子 Tab，支持 ESC 或点击遮罩关闭）。
 - **中间编辑器区**：每个会话是一个普通 `WebviewPanel` 编辑器标签，可并排、拆分、关闭；标签标题与会话标题同步；通过 `WebviewPanelSerializer` 在刷新或重连后恢复打开的标签。
-- **右侧栏**：不再由 Native Agent 占用，归还给 GitHub Copilot Chat；扩展不再写入 `chat.disableAIFeatures`，并清理旧版本留下的禁用状态。
+- **右侧栏**：不再由 Runfold 占用，归还给 GitHub Copilot Chat；扩展不再写入 `chat.disableAIFeatures`，并清理旧版本留下的禁用状态。
 
 扩展宿主按 `sessionId` 持有会话运行时（`SessionRuntime`：独立的 `AgentSession`、运行状态、中止控制器与待审批队列），多个标签可以各自独立运行与审批；事件、审批与通知按面板路由。会话状态的唯一权威仍是扩展宿主，Webview 只负责展示与发送操作指令。
 
@@ -383,7 +383,7 @@ Webview 不再自行从 `setState` 恢复消息，而由扩展宿主在初始化
 
 1. **设置与凭据迁移**：启动加载配置时完成旧数据迁移，`globalState` 与 `secrets` 中的旧条目在写入成功后删除；清理旧 `disableCopilotChat` 并恢复 `chat.disableAIFeatures`。
 2. **会话落盘与恢复**：按事件边界追加 `step` / `turn_end`，图片写入 `.assets/`，重启扩展宿主或刷新页面后恢复界面与模型上下文；多个会话标签各自独立运行。
-3. **会话标签与左侧历史**：会话以普通编辑器标签打开（标题跟随会话标题，刷新后由 Serializer 恢复），左侧 Native Agent 面板提供会话历史列表，模型与能力管理收敛到标题栏齿轮打开的设置抽屉；支持新建、打开、重命名、删除与状态同步。
+3. **会话标签与左侧历史**：会话以普通编辑器标签打开（标题跟随会话标题，刷新后由 Serializer 恢复），左侧 Runfold 面板提供会话历史列表，模型与能力管理收敛到标题栏齿轮打开的设置抽屉；支持新建、打开、重命名、删除与状态同步。
 
 ## 非目标与后续演进
 

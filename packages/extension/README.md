@@ -1,6 +1,6 @@
-# Native Agent POC
+# Runfold
 
-在 code-server / VS Code 中嵌入原生 Agent 的扩展（POC）：自研极简 TypeScript Agent Core + React Webview，默认离线 Mock 模型开箱可用。
+面向 VS Code 与 code-server 的编程 Agent Harness：自研极简 TypeScript Agent Core + React Webview，默认离线 Mock 模型开箱可用。
 
 ## 功能概览
 
@@ -24,13 +24,13 @@
 
 ```powershell
 # code-server
-code-server --install-extension native-agent-poc-0.1.0.vsix
+code-server --install-extension runfold-0.1.0.vsix
 
 # 或通过仓库脚本安装到本地实验环境
 pnpm run install:ext
 ```
 
-安装后在 Activity Bar 点击 **Native Agent** 图标打开面板，标题栏齿轮打开设置抽屉。
+安装后在 Activity Bar 点击 **Runfold** 图标打开面板，标题栏齿轮打开设置抽屉。
 
 ## 使用
 
@@ -43,7 +43,7 @@ pnpm run install:ext
 
 ## 已知限制
 
-- 当前为 POC 版本，接口、存储格式与能力范围可能随版本变化
+- 当前为早期版本，接口、存储格式与能力范围可能随版本变化
 - 仅面向本地 code-server / VS Code 环境验证，未发布到任何扩展市场
 - 浏览器画面采用 CDP 帧投射，持续动画页面（如视频、信息流网站）的清晰度与延迟存在权衡
 
