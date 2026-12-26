@@ -411,9 +411,9 @@ export function SessionComposer({
                 )}
               </div>
             )}
-            {busy && (
+            {busy ? (
               <button
-                className="icon-button"
+                className="icon-button primary send-button busy"
                 onClick={() => vscode.postMessage({ type: "abort" })}
                 title="停止"
                 aria-label="停止"
@@ -422,29 +422,30 @@ export function SessionComposer({
                   <rect x="6" y="6" width="12" height="12" rx="2" />
                 </svg>
               </button>
-            )}
-            <button
-              className="icon-button primary"
-              onClick={onSubmit}
-              disabled={busy || (!ui.canSend && attachments.length === 0)}
-              title="发送（Enter）"
-              aria-label="发送"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                width="16"
-                height="16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
+            ) : (
+              <button
+                className="icon-button primary send-button"
+                onClick={onSubmit}
+                disabled={!ui.canSend && attachments.length === 0}
+                title="发送（Enter）"
+                aria-label="发送"
               >
-                <path d="M12 19V5" />
-                <path d="M5 12l7-7 7 7" />
-              </svg>
-            </button>
+                <svg
+                  viewBox="0 0 24 24"
+                  width="16"
+                  height="16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 19V5" />
+                  <path d="M5 12l7-7 7 7" />
+                </svg>
+              </button>
+            )}
           </div>
         </div>
       </div>
