@@ -148,10 +148,10 @@
 
 ### 页面与上下文配置
 
-- `headless: true`，默认视口 `1280x720`；投影面板打开后跟随容器尺寸自适应调整（宽 `360–1400`、高 `240–1000`）。
+- `headless: true`，启动参数附加 `--disable-blink-features=AutomationControlled`（Linux root 追加 `--no-sandbox`），使 `navigator.webdriver` 为 `false`；默认视口 `1280x720`；投影面板打开后跟随容器尺寸自适应调整（宽 `360–1400`、高 `240–1000`）。
 - 按平台探测系统浏览器可执行文件（当前 Windows 优先 Edge，其次 Chrome），把探测到的路径作为 `executablePath` 传给 `chromium.launch`。
 - 上下文默认隔离：`acceptDownloads: false`，不授予额外权限（剪贴板、定位等），不加载任何用户持久化 profile 或 cookie。
-- 默认语言沿用系统或 `zh-CN`，不设置自定义 User-Agent。
+- 语言固定 `zh-CN`，时区沿用扩展宿主系统时区；User-Agent 由浏览器名称、版本与运行平台拼成普通桌面 UA（去掉无头模式默认的 `HeadlessChrome` 标记），用于降低普通站点把无头浏览器误判为自动化的概率（不保证通过强反爬风控）。
 
 ## 六、工具集设计
 
