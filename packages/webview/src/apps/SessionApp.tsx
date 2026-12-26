@@ -123,9 +123,9 @@ export function SessionApp() {
           busy={state.busy}
           hasMessages={state.messages.length > 0}
           config={channel.config}
-          balance={channel.balance}
           attachments={attachments.items}
           availableSkills={channel.availableSkills}
+          sources={channel.sources}
           composer={composer}
           usage={sessionUsage}
           usageLines={sessionUsageLines}

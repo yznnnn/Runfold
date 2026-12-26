@@ -3,7 +3,7 @@ import type { ChatContextItem } from "@native-agent/agent-core";
 import type {
   AvailableSkillInfo,
   ExtensionToWebviewMessage,
-  ProviderBalance,
+  ModelSourceInfo,
   PublicConfig,
   SessionDetails,
 } from "@native-agent/protocol";
@@ -24,9 +24,9 @@ export interface SessionChannelOptions {
 export interface SessionChannel {
   config: PublicConfig | null;
   systemPrompt: string;
-  balance: ProviderBalance | null;
   details: SessionDetails | null;
   availableSkills: AvailableSkillInfo[];
+  sources: readonly ModelSourceInfo[];
   setDetails: Dispatch<SetStateAction<SessionDetails | null>>;
 }
 
@@ -37,9 +37,9 @@ export interface SessionChannel {
 export function useSessionChannel(options: SessionChannelOptions): SessionChannel {
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [systemPrompt, setSystemPrompt] = useState("");
-  const [balance, setBalance] = useState<ProviderBalance | null>(null);
   const [details, setDetails] = useState<SessionDetails | null>(null);
   const [availableSkills, setAvailableSkills] = useState<AvailableSkillInfo[]>([]);
+  const [sources, setSources] = useState<readonly ModelSourceInfo[]>([]);
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
@@ -78,11 +78,16 @@ export function useSessionChannel(options: SessionChannelOptions): SessionChanne
           setConfig(message.config);
           setSystemPrompt(message.systemPrompt ?? "");
           setAvailableSkills(message.skills ?? []);
+          setSources(message.sources ?? []);
           optionsRef.current.dispatch({ type: "sync_busy", busy: message.busy });
           break;
         }
         case "available_skills": {
           setAvailableSkills(message.skills);
+          break;
+        }
+        case "sources_updated": {
+          setSources(message.sources);
           break;
         }
         case "agent_event": {
@@ -103,11 +108,6 @@ export function useSessionChannel(options: SessionChannelOptions): SessionChanne
         }
         case "config_saved": {
           setConfig(message.config);
-          setBalance(null);
-          break;
-        }
-        case "balance": {
-          setBalance(message.balance);
           break;
         }
         case "session_loaded": {
@@ -167,5 +167,5 @@ export function useSessionChannel(options: SessionChannelOptions): SessionChanne
     };
   }, []);
 
-  return { config, systemPrompt, balance, details, availableSkills, setDetails };
+  return { config, systemPrompt, details, availableSkills, sources, setDetails };
 }

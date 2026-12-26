@@ -1,21 +1,27 @@
 import { estimateImageTokens, type ImageAttachment } from "@native-agent/agent-core";
-import type { AvailableSkillInfo, ProviderBalance, PublicConfig } from "@native-agent/protocol";
-import { Info, ZoomIn } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type {
+  AvailableSkillInfo,
+  ModelSourceInfo,
+  PublicConfig,
+} from "@native-agent/protocol";
+import { Check, Info, ZoomIn } from "lucide-react";
 import { MAX_ATTACHMENTS } from "../image";
-import { configModelLabel, formatBalance, imageMetaTitle } from "../format";
+import { configModelLabel, imageMetaTitle } from "../format";
 import { formatTokenSpeed, type SessionUsageSummary, type UsageBreakdownLines } from "../usage";
 import type { ComposerController } from "../session/useComposer";
 import { vscode } from "../vscodeApi";
 import type { ImagePreviewRequest } from "./ImageLightbox";
+import { ProviderIcon } from "./ProviderIcon";
 import { UsageTip } from "./UsageTip";
 
 export interface SessionComposerProps {
   busy: boolean;
   hasMessages: boolean;
   config: PublicConfig | null;
-  balance: ProviderBalance | null;
   attachments: ImageAttachment[];
   availableSkills: AvailableSkillInfo[];
+  sources: readonly ModelSourceInfo[];
   composer: ComposerController;
   usage: SessionUsageSummary;
   usageLines?: UsageBreakdownLines;
@@ -33,9 +39,9 @@ export function SessionComposer({
   busy,
   hasMessages,
   config,
-  balance,
   attachments,
   availableSkills,
+  sources,
   composer,
   usage,
   usageLines,
@@ -48,6 +54,38 @@ export function SessionComposer({
   onSubmit,
 }: SessionComposerProps) {
   const { composerRef, fileInputRef, composingRef, ui, slashQuery } = composer;
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const pickerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!pickerOpen) {
+      return;
+    }
+    const onMouseDown = (event: MouseEvent) => {
+      if (!pickerRef.current?.contains(event.target as Node)) {
+        setPickerOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setPickerOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [pickerOpen]);
+
+  const selectSource = (sourceId: string) => {
+    vscode.postMessage({ type: "activate_source", id: sourceId });
+    setPickerOpen(false);
+  };
+
+  const activeSource = sources.find((source) => source.active);
+  const activeQuota = activeSource?.quota;
 
   return (
     <>
@@ -286,24 +324,72 @@ export function SessionComposer({
             </button>
           </div>
           <div className="composer-right">
-            {balance && (
+            {activeQuota && (
               <>
                 <span
-                  className={`composer-balance${balance.available === false ? " unavailable" : ""}`}
-                  title={
-                    `${balance.source ? `${balance.source} ` : ""}账户余额：` +
-                    `${formatBalance(balance)}${balance.available === false ? "（不可用）" : ""}`
-                  }
+                  className={`composer-quota${activeQuota.endsWith("（不可用）") ? " unavailable" : ""}`}
+                  title={`当前模型（${activeSource?.name ?? ""}）剩余额度：${activeQuota}`}
                 >
-                  余额 {formatBalance(balance)}
+                  {activeQuota}
                 </span>
                 {config && <span className="composer-status-sep">·</span>}
               </>
             )}
             {config && (
-              <span className="composer-model" title={`当前模型：${configModelLabel(config)}`}>
-                {configModelLabel(config)}
-              </span>
+              <div className="composer-model-wrap" ref={pickerRef}>
+                <button
+                  type="button"
+                  className="composer-model composer-model-button"
+                  title={`当前模型：${configModelLabel(config)}（点击切换模型）`}
+                  aria-haspopup="listbox"
+                  aria-expanded={pickerOpen}
+                  onClick={() => setPickerOpen((open) => !open)}
+                >
+                  <ProviderIcon providerId={config.provider} size={12} />
+                  <span className="composer-model-text">{configModelLabel(config)}</span>
+                  <svg
+                    className={`composer-model-chevron${pickerOpen ? " open" : ""}`}
+                    viewBox="0 0 24 24"
+                    width="10"
+                    height="10"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 9l6 6 6-6" />
+                  </svg>
+                </button>
+                {pickerOpen && (
+                  <div className="model-picker" role="listbox" aria-label="选择模型来源">
+                    {sources.length === 0 ? (
+                      <div className="model-picker-empty">暂无已保存的模型来源</div>
+                    ) : (
+                      sources.map((source) => (
+                        <button
+                          key={source.id}
+                          type="button"
+                          role="option"
+                          aria-selected={source.active}
+                          className={`model-picker-item${source.active ? " selected" : ""}`}
+                          title={`${source.name} · ${source.baseUrl}`}
+                          onClick={() => selectSource(source.id)}
+                        >
+                          <ProviderIcon providerId={source.provider} size={14} />
+                          <span className="model-picker-item-body">
+                            <span className="model-picker-item-name">{source.name}</span>
+                            <span className="model-picker-item-model">{source.model}</span>
+                          </span>
+                          {source.quota && (
+                            <span className="model-picker-item-quota">{source.quota}</span>
+                          )}
+                          {source.active && <Check size={13} aria-hidden="true" />}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
             )}
             {busy && (
               <button

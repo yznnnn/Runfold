@@ -1,5 +1,5 @@
 import { estimateImageTokens, type ImageAttachment } from "@native-agent/agent-core";
-import type { ProviderBalance, PublicConfig } from "@native-agent/protocol";
+import type { PublicConfig } from "@native-agent/protocol";
 
 export function imageMetaTitle(image: ImageAttachment, index: number): string {
   const label = image.name ?? `图片 ${index + 1}`;
@@ -48,15 +48,6 @@ export function configModelLabel(config: PublicConfig | null): string {
     return "";
   }
   return config.provider === "mock" ? "Mock 模型" : config.model || "(未设置模型)";
-}
-
-const CURRENCY_SYMBOLS: Record<string, string> = { CNY: "¥", USD: "$" };
-
-export function formatBalance(balance: ProviderBalance): string {
-  const symbol = balance.currency
-    ? (CURRENCY_SYMBOLS[balance.currency] ?? `${balance.currency} `)
-    : "";
-  return `${symbol}${balance.amount}`;
 }
 
 export function truncateText(text: string, limit: number): string {
