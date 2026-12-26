@@ -64,6 +64,20 @@ test("token 估算与输入预算：计入工具定义并扣除输出预留与�
   assert.ok(estimateMessagesTokens(messages) > 0);
 });
 
+test("setMaxOutputTokens 动态同步输出预留并受窗口上限约束", () => {
+  const manager = new ContextManager({ contextWindow: 100000, safetyMarginTokens: 1000 });
+  assert.equal(manager.getInputBudgetTokens(), 100000 - DEFAULT_MAX_OUTPUT_TOKENS - 1000);
+  manager.setMaxOutputTokens(16384);
+  assert.equal(manager.getInputBudgetTokens(), 100000 - 16384 - 1000);
+  // 超过窗口 25% 时按上限预留
+  manager.setMaxOutputTokens(60000);
+  assert.equal(manager.getInputBudgetTokens(), 100000 - 25000 - 1000);
+  manager.setMaxOutputTokens(undefined);
+  assert.equal(manager.getInputBudgetTokens(), 100000 - DEFAULT_MAX_OUTPUT_TOKENS - 1000);
+  manager.setMaxOutputTokens(0);
+  assert.equal(manager.getInputBudgetTokens(), 100000 - DEFAULT_MAX_OUTPUT_TOKENS - 1000);
+});
+
 test("未超预算时原样返回消息，不触发任何裁剪", () => {
   const messages = [
     { role: "system", content: "SYS" },

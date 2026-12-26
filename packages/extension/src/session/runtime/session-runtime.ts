@@ -7,6 +7,7 @@ import {
 } from "@native-agent/agent-core";
 import { CapabilityToolkit } from "../../tools/index";
 import type { LoadedSession } from "../store/session-store";
+import { resolveMaxOutputTokens } from "./context-budget";
 
 export const SESSION_VIEW_TYPE = "nativeAgent.session";
 
@@ -58,11 +59,13 @@ export function createSessionRuntime(
 ): SessionRuntime {
   const capabilities = deps.buildCapabilities(config, apiKey, searchApiKey, sessionId);
   const toolkit = new CapabilityToolkit(capabilities);
+  const maxOutputTokens = resolveMaxOutputTokens(config);
   const session = new AgentSession({
     toolRegistry: toolkit,
     systemPrompt: deps.buildSystemPromptFromCapabilities(capabilities),
     supportsVision: config.supportsVision,
     contextWindow: config.contextWindow,
+    ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
   });
   let turnCounter = 0;
   if (loaded) {

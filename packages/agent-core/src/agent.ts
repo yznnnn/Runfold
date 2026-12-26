@@ -66,6 +66,11 @@ export class AgentSession {
     this.contextManager.setContextWindow(tokens);
   }
 
+  /** 模型配置变化时同步输出预留 tokens；未配置时回退默认值 */
+  setMaxOutputTokens(tokens: number | undefined): void {
+    this.contextManager.setMaxOutputTokens(tokens);
+  }
+
   reset(): void {
     this.messages.length = 0;
     this.messages.push({ role: "system", content: this.systemPrompt });

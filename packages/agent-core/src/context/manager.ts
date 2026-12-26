@@ -172,6 +172,11 @@ export class ContextManager {
     this.contextWindow = Math.min(MAX_CONTEXT_WINDOW, Math.max(MIN_CONTEXT_WINDOW, normalized));
   }
 
+  /** 同步为模型输出预留的 tokens；未配置或非法值回退默认值，实际预算仍受窗口 25% 上限约束 */
+  setMaxOutputTokens(tokens: number | undefined): void {
+    this.maxOutputTokens = toPositiveInt(tokens, DEFAULT_MAX_OUTPUT_TOKENS);
+  }
+
   /** 根据真实请求用量校准 token 估算比例；小样本或异常值直接忽略 */
   recordUsage(promptTokens: number, rawEstimatedTokens: number): void {
     if (!Number.isFinite(promptTokens) || promptTokens <= 0) {
