@@ -5,7 +5,7 @@ import type {
   BrowserActionStatus,
   BrowserPanelEvent,
   BrowserStatus,
-} from "@native-agent/protocol";
+} from "@runfold/protocol";
 import { PageScreencast } from "./screencast";
 import {
   ACTION_TIMEOUT_MS,

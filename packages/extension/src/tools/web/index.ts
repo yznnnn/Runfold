@@ -1,4 +1,4 @@
-import type { Capability } from "@native-agent/agent-core";
+import type { Capability } from "@runfold/agent-core";
 import type { CapabilityAssemblyContext } from "../registry.ts";
 import type { ResolvedCapability, ResolvedToolStatus } from "../resolve.ts";
 import { WEB_FETCH_TOOL_LINE, WEB_RULES, WEB_SEARCH_TOOL_LINE } from "./prompt.ts";

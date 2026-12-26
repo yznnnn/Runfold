@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Info, ScrollText, X } from "lucide-react";
-import type { SessionDetails } from "@native-agent/protocol";
+import type { SessionDetails } from "@runfold/protocol";
 import { FoldChevron } from "./FoldChevron";
 
 interface SessionDetailsModalProps {

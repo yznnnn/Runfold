@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { BrowserPanelEvent, BrowserStatus } from "@native-agent/protocol";
+import type { BrowserPanelEvent, BrowserStatus } from "@runfold/protocol";
 import { browserApi, onBrowserPanelEvent } from "./browserApi";
 import { BrowserToolbar } from "./BrowserToolbar";
 import { computeLetterbox } from "./frame";

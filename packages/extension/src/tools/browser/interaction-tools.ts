@@ -1,4 +1,4 @@
-import type { ToolDefinition } from "@native-agent/agent-core";
+import type { ToolDefinition } from "@runfold/agent-core";
 import { validateBrowserUrl } from "../../browser/security.ts";
 import {
   actionDoneMessage,

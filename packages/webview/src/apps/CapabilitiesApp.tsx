@@ -6,7 +6,7 @@ import type {
   McpServerStatus,
   SkillContentResult,
   ToolGroupId,
-} from "@native-agent/protocol";
+} from "@runfold/protocol";
 import { NoticeBanner, type NoticeState } from "../components/NoticeBanner";
 import { vscode } from "../vscodeApi";
 

@@ -2,8 +2,8 @@ import {
   estimateImageTokens,
   type ImageAttachment,
   type ModelParams,
-} from "@native-agent/agent-core";
-import type { PublicConfig } from "@native-agent/protocol";
+} from "@runfold/agent-core";
+import type { PublicConfig } from "@runfold/protocol";
 
 const PARAM_SUMMARY_LABELS: Record<string, string> = {
   reasoningEffort: "推理",

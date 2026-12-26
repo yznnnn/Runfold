@@ -1,4 +1,4 @@
-import type { SearchProviderId } from "@native-agent/agent-core";
+import type { SearchProviderId } from "@runfold/agent-core";
 
 export interface WebSearchResultItem {
   title: string;

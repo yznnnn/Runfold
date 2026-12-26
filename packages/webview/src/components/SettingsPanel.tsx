@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { Copy, Pencil, Plus, Trash2 } from "lucide-react";
-import type { SearchProviderId } from "@native-agent/agent-core";
+import type { SearchProviderId } from "@runfold/agent-core";
 import type {
   ModelSourceInfo,
   ProviderPresetInfo,
   PublicConfig,
   SiwcStatusInfo,
-} from "@native-agent/protocol";
+} from "@runfold/protocol";
 import { formatParamSummary } from "../format";
 import { ProviderIcon } from "./ProviderIcon";
 

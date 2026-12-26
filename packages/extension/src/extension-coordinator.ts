@@ -1,6 +1,6 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { createProxyFetch } from "@native-agent/llm";
+import { createProxyFetch } from "@runfold/llm";
 import { BrowserBridge } from "./browser/bridge";
 import { ConfigStore } from "./config-store";
 import { HtmlExporter } from "./export-html";

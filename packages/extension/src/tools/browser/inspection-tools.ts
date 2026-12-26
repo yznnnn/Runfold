@@ -1,4 +1,4 @@
-import type { ToolDefinition } from "@native-agent/agent-core";
+import type { ToolDefinition } from "@runfold/agent-core";
 import type { BrowserTabInfo } from "../../browser/session";
 import { dialogNotice, formatTabs, requiredString, truncate } from "./format.ts";
 import type { BrowserToolRuntime } from "./runtime.ts";

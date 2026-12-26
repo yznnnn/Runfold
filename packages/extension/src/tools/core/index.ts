@@ -1,4 +1,4 @@
-import type { Capability } from "@native-agent/agent-core";
+import type { Capability } from "@runfold/agent-core";
 import type { ResolvedCapability } from "../resolve.ts";
 import { CORE_RULES, CORE_TOOL_LINES } from "./prompt.ts";
 import { coreTools } from "./tools.ts";

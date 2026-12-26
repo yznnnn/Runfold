@@ -1,4 +1,4 @@
-import type { ChatMessage, ToolSpec } from "@native-agent/agent-core";
+import type { ChatMessage, ToolSpec } from "@runfold/agent-core";
 
 /** 统一的模型请求调试日志：由宿主在开启调试开关时注入 debug 回调 */
 export function logModelRequest(

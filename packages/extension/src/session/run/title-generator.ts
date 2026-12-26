@@ -1,6 +1,6 @@
 import type * as vscode from "vscode";
-import type { AgentConfig } from "@native-agent/agent-core";
-import { createModelClient } from "@native-agent/llm";
+import type { AgentConfig } from "@runfold/agent-core";
+import { createModelClient } from "@runfold/llm";
 import type { SessionManager } from "../runtime/session-manager";
 import type { SessionStore } from "../store/session-store";
 

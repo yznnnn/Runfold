@@ -1,5 +1,5 @@
 import type { Element, Root } from "hast";
-import type { ChatContextItem } from "@native-agent/agent-core";
+import type { ChatContextItem } from "@runfold/agent-core";
 import { createElement, textOf } from "./hast.ts";
 
 const FILE_EXTENSIONS = new Set([

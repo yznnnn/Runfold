@@ -1,5 +1,5 @@
 import { useRef, useState, type RefObject } from "react";
-import type { ChatContextItem, ComposerContentSegment } from "@native-agent/agent-core";
+import type { ChatContextItem, ComposerContentSegment } from "@runfold/agent-core";
 import {
   insertPlainText,
   placeCaretAtEnd,

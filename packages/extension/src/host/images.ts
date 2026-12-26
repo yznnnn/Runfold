@@ -6,7 +6,7 @@ import {
   sniffImageMime,
   type ImageAttachment,
   type ReadImageResult,
-} from "@native-agent/agent-core";
+} from "@runfold/agent-core";
 import { resolveWorkspacePath } from "./files";
 
 const MAX_IMAGE_SOURCE_BYTES = 10 * 1024 * 1024;

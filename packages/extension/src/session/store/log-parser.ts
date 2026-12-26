@@ -9,7 +9,7 @@ import {
   type SessionToolCallRecord,
   type TokenUsage,
   type TurnFinishReason,
-} from "@native-agent/agent-core";
+} from "@runfold/agent-core";
 import { isSafeFileId } from "../../storage.ts";
 
 const TITLE_MAX_LENGTH = 40;

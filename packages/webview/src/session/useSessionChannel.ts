@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import type { ChatContextItem } from "@native-agent/agent-core";
+import type { ChatContextItem } from "@runfold/agent-core";
 import type {
   AvailableSkillInfo,
   ExtensionToWebviewMessage,
   ModelSourceInfo,
   PublicConfig,
   SessionDetails,
-} from "@native-agent/protocol";
+} from "@runfold/protocol";
 import { normalizeImageFromDataUrl } from "../image";
 import type { NoticeState } from "../components/NoticeBanner";
 import type { Action } from "../state";

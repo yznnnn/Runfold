@@ -6,14 +6,14 @@ import {
   type AgentConfig,
   type ModelParams,
   type SearchProviderId,
-} from "@native-agent/agent-core";
-import { resolveProviderPreset } from "@native-agent/llm";
+} from "@runfold/agent-core";
+import { resolveProviderPreset } from "@runfold/llm";
 import type {
   ModelSourceInfo,
   PublicConfig,
   SaveGlobalSettingsInput,
   SaveSourceInput,
-} from "@native-agent/protocol";
+} from "@runfold/protocol";
 import { atomicWriteJson, readJsonWithRetry } from "./storage.ts";
 
 const CONFIG_KEY = "nativeAgent.config";

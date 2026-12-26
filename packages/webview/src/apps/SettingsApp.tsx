@@ -5,7 +5,7 @@ import type {
   ProviderPresetInfo,
   PublicConfig,
   SiwcStatusInfo,
-} from "@native-agent/protocol";
+} from "@runfold/protocol";
 import { NoticeBanner, type NoticeState } from "../components/NoticeBanner";
 import { SettingsPanel, type SearchDraft } from "../components/SettingsPanel";
 import { SourceModal } from "../components/SourceModal";

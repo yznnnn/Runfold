@@ -5,7 +5,7 @@ import type {
   SearchFileMatch,
   SearchFilesOptions,
   SearchFilesResult,
-} from "@native-agent/agent-core";
+} from "@runfold/agent-core";
 import { resolveWorkspacePath } from "./files";
 import { requireWorkspaceRoot } from "./workspace-root";
 

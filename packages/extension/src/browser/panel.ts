@@ -1,6 +1,6 @@
 import * as crypto from "node:crypto";
 import * as vscode from "vscode";
-import type { BrowserPanelCommand, BrowserPanelEvent } from "@native-agent/protocol";
+import type { BrowserPanelCommand, BrowserPanelEvent } from "@runfold/protocol";
 
 export const BROWSER_VIEW_TYPE = "nativeAgent.browser";
 

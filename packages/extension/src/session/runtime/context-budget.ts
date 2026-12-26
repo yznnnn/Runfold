@@ -1,4 +1,4 @@
-import type { AgentConfig } from "@native-agent/agent-core";
+import type { AgentConfig } from "@runfold/agent-core";
 
 /**
  * 解析当前配置下实际生效的最大输出 tokens 预留：优先取模型参数覆盖值

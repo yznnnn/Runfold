@@ -1,5 +1,5 @@
-import type { QuotaSnapshot } from "@native-agent/llm";
-import type { ProviderBalance } from "@native-agent/protocol";
+import type { QuotaSnapshot } from "@runfold/llm";
+import type { ProviderBalance } from "@runfold/protocol";
 
 const CURRENCY_SYMBOLS: Record<string, string> = {
   CNY: "¥",

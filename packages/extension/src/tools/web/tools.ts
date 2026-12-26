@@ -1,4 +1,4 @@
-import type { ChatMessage, ToolDefinition } from "@native-agent/agent-core";
+import type { ChatMessage, ToolDefinition } from "@runfold/agent-core";
 import { asOptionalNumber, asString, json } from "../shared/args.ts";
 import { normalizeHttpUrl, type SearchProvider } from "./search.ts";
 import { webFetchSpec, webSearchSpec } from "./specs.ts";

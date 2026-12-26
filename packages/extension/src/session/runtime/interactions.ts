@@ -5,8 +5,8 @@ import type {
   ImageAttachment,
   UserQuestionRequest,
   UserQuestionResponse,
-} from "@native-agent/agent-core";
-import type { WebviewToExtensionMessage } from "@native-agent/protocol";
+} from "@runfold/agent-core";
+import type { WebviewToExtensionMessage } from "@runfold/protocol";
 import { normalizeImageAttachment } from "../../webview-input";
 import type { WebviewViewHost } from "../../webview-view-host";
 import type { SessionRuntime } from "./session-runtime";

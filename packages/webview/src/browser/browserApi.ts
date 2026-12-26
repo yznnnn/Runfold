@@ -1,7 +1,7 @@
 import type {
   BrowserPanelCommand,
   BrowserPanelEvent,
-} from "@native-agent/protocol";
+} from "@runfold/protocol";
 
 interface BrowserVsCodeApi {
   postMessage(message: BrowserPanelCommand): void;

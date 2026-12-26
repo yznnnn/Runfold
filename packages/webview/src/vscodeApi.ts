@@ -1,4 +1,4 @@
-import type { WebviewToExtensionMessage } from "@native-agent/protocol";
+import type { WebviewToExtensionMessage } from "@runfold/protocol";
 
 interface VsCodeApi {
   postMessage(message: WebviewToExtensionMessage): void;

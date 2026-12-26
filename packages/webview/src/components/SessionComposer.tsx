@@ -1,10 +1,10 @@
-import { estimateImageTokens, type ImageAttachment } from "@native-agent/agent-core";
+import { estimateImageTokens, type ImageAttachment } from "@runfold/agent-core";
 import { useEffect, useRef, useState } from "react";
 import type {
   AvailableSkillInfo,
   ModelSourceInfo,
   PublicConfig,
-} from "@native-agent/protocol";
+} from "@runfold/protocol";
 import { Check, Info, ZoomIn } from "lucide-react";
 import { MAX_ATTACHMENTS } from "../image";
 import { configModelLabel, formatParamSummary, imageMetaTitle } from "../format";

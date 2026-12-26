@@ -4,7 +4,7 @@ import type {
   UserQuestion,
   UserQuestionOption,
   UserQuestionResponse,
-} from "@native-agent/agent-core";
+} from "@runfold/agent-core";
 import { formatDuration, truncateText } from "../format";
 import type { UiToolCall } from "../state";
 import { TOOL_STATUS_TEXT, toolDurationMs, toolErrorSummary } from "../tools";

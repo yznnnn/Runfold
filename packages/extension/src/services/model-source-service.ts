@@ -4,13 +4,13 @@ import {
   normalizeModelParams,
   resolveProviderPreset,
   type ModelMetadata,
-} from "@native-agent/llm";
+} from "@runfold/llm";
 import type {
   ModelSourceInfo,
   PublicConfig,
   SaveGlobalSettingsInput,
   SaveSourceInput,
-} from "@native-agent/protocol";
+} from "@runfold/protocol";
 import { toPublicConfig, type ConfigStore } from "../config-store";
 import type { ModelCatalogService } from "./model-catalog-service";
 import type { QuotaService } from "./quota-service";

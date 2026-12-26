@@ -6,7 +6,7 @@ import {
   type ModelMetadata,
   type SiwcLoginOptions,
   type SiwcStatus,
-} from "@native-agent/llm";
+} from "@runfold/llm";
 
 export interface SiwcAuthServiceOptions {
   dataDir: string;
@@ -17,7 +17,7 @@ export interface SiwcAuthServiceOptions {
 
 /**
  * 宿主侧 SIWC 认证服务：封装凭据存储路径、系统浏览器授权与模型列表拉取，
- * 具体的 OAuth 流程与 token 生命周期由 @native-agent/llm 的 SiwcAuthManager 负责。
+ * 具体的 OAuth 流程与 token 生命周期由 @runfold/llm 的 SiwcAuthManager 负责。
  */
 export class SiwcAuthService {
   private readonly manager: SiwcAuthManager;

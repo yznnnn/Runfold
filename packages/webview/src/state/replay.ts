@@ -1,4 +1,4 @@
-import type { SessionReplayEvent } from "@native-agent/agent-core";
+import type { SessionReplayEvent } from "@runfold/agent-core";
 import {
   INITIAL_STATE,
   emptyStep,

@@ -5,7 +5,7 @@ import type {
   ModelResponse,
   ToolCall,
   ToolSpec,
-} from "@native-agent/agent-core";
+} from "@runfold/agent-core";
 
 function abortError(): Error {
   const error = new Error("Aborted");

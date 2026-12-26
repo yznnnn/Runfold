@@ -1,4 +1,4 @@
-import type { CapabilityPrompt } from "@native-agent/agent-core";
+import type { CapabilityPrompt } from "@runfold/agent-core";
 
 /** 浏览器能力提供给系统提示词的片段 */
 export const BROWSER_CAPABILITY_PROMPT: CapabilityPrompt = {

@@ -1,11 +1,11 @@
 {
-  "name": "@native-agent/webview",
+  "name": "@runfold/webview",
   "version": "0.0.1",
   "private": true,
   "type": "module",
   "dependencies": {
-    "@native-agent/agent-core": "workspace:*",
-    "@native-agent/protocol": "workspace:*",
+    "@runfold/agent-core": "workspace:*",
+    "@runfold/protocol": "workspace:*",
     "highlight.js": "^11.13.0",
     "katex": "^0.19.1",
     "lucide-react": "^1.96.0",

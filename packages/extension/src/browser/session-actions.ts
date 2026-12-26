@@ -1,5 +1,5 @@
 import type { Locator, Page } from "playwright-core";
-import type { BrowserActionKind } from "@native-agent/protocol";
+import type { BrowserActionKind } from "@runfold/protocol";
 import { validateBrowserUrl } from "./security";
 import { DEFAULT_VIEWPORT } from "./viewport";
 import type { RefRegistry } from "./session-refs";

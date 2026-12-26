@@ -1,6 +1,6 @@
 import type * as vscode from "vscode";
-import type { SiwcStatus } from "@native-agent/llm";
-import type { SiwcStatusInfo } from "@native-agent/protocol";
+import type { SiwcStatus } from "@runfold/llm";
+import type { SiwcStatusInfo } from "@runfold/protocol";
 import type { SiwcAuthService } from "../siwc-auth-service";
 import type { ModelCatalogService } from "./model-catalog-service";
 

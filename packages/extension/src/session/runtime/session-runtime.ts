@@ -4,7 +4,7 @@ import {
   type AgentConfig,
   type Capability,
   type ChatContextItem,
-} from "@native-agent/agent-core";
+} from "@runfold/agent-core";
 import { CapabilityToolkit } from "../../tools/index";
 import type { LoadedSession } from "../store/session-store";
 import { resolveMaxOutputTokens } from "./context-budget";

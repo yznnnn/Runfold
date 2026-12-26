@@ -1,6 +1,6 @@
 import * as crypto from "node:crypto";
 import * as vscode from "vscode";
-import type { AgentConfig } from "@native-agent/agent-core";
+import type { AgentConfig } from "@runfold/agent-core";
 import type {
   ExtensionToWebviewMessage,
   ModelSourceInfo,
@@ -9,7 +9,7 @@ import type {
   SaveSourceInput,
   SiwcStatusInfo,
   WebviewToExtensionMessage,
-} from "@native-agent/protocol";
+} from "@runfold/protocol";
 import { toPublicConfig, type ConfigStore } from "./config-store";
 import type { McpManager } from "./mcp/manager";
 import type { SkillManager } from "./skills/manager";

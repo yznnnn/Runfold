@@ -6,7 +6,7 @@ import type {
   SessionReplayEvent,
   TokenUsage,
   TurnMeta,
-} from "@native-agent/agent-core";
+} from "@runfold/agent-core";
 
 export interface UiToolCall {
   callId: string;

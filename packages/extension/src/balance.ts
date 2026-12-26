@@ -1,5 +1,5 @@
-import type { ProviderBalance } from "@native-agent/protocol";
-import { resolveProviderPreset, type BalanceProviderId } from "@native-agent/llm";
+import type { ProviderBalance } from "@runfold/protocol";
+import { resolveProviderPreset, type BalanceProviderId } from "@runfold/llm";
 
 const BALANCE_TIMEOUT_MS = 6000;
 

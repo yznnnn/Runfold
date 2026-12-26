@@ -6,8 +6,8 @@ import {
   type Capability,
   type ChatContextItem,
   type ImageAttachment,
-} from "@native-agent/agent-core";
-import { createModelClient } from "@native-agent/llm";
+} from "@runfold/agent-core";
+import { createModelClient } from "@runfold/llm";
 import type { ConfigStore } from "../../config-store";
 import { VsCodeAgentHost } from "../../host";
 import type { SkillManager } from "../../skills/manager";

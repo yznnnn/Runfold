@@ -7,8 +7,8 @@ import {
   type ImageAttachment,
   type UserQuestionRequest,
   type UserQuestionResponse,
-} from "@native-agent/agent-core";
-import type { ModelSourceInfo } from "@native-agent/protocol";
+} from "@runfold/agent-core";
+import type { ModelSourceInfo } from "@runfold/protocol";
 import type { ConfigStore } from "../../config-store";
 import type { SkillManager } from "../../skills/manager";
 import { isSafeFileId } from "../../storage";

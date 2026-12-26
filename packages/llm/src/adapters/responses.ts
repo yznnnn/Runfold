@@ -9,7 +9,7 @@ import type {
   TokenUsage,
   ToolCall,
   ToolSpec,
-} from "@native-agent/agent-core";
+} from "@runfold/agent-core";
 import { logModelRequest } from "../shared/debug.ts";
 import {
   abortError,

@@ -1,4 +1,4 @@
-import type { Capability, ToolSpec } from "@native-agent/agent-core";
+import type { Capability, ToolSpec } from "@runfold/agent-core";
 import type { CapabilityAssemblyContext } from "../registry.ts";
 import type { ResolvedCapability } from "../resolve.ts";
 

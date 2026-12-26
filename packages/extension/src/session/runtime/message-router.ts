@@ -3,9 +3,9 @@ import {
   type AgentConfig,
   type ChatContextItem,
   type ImageAttachment,
-} from "@native-agent/agent-core";
-import { listProviderPresets } from "@native-agent/llm";
-import type { ModelSourceInfo } from "@native-agent/protocol";
+} from "@runfold/agent-core";
+import { listProviderPresets } from "@runfold/llm";
+import type { ModelSourceInfo } from "@runfold/protocol";
 import { toPublicConfig, type ConfigStore } from "../../config-store.ts";
 import type { SkillManager } from "../../skills/manager";
 import { normalizeImages, normalizeQuestionResponse } from "../../webview-input.ts";

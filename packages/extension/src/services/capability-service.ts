@@ -3,8 +3,8 @@ import {
   buildDefaultSystemPrompt,
   type AgentConfig,
   type Capability,
-} from "@native-agent/agent-core";
-import type { AvailableSkillInfo, CapabilitiesSnapshot } from "@native-agent/protocol";
+} from "@runfold/agent-core";
+import type { AvailableSkillInfo, CapabilitiesSnapshot } from "@runfold/protocol";
 import type { BrowserBridge } from "../browser/bridge";
 import type { ConfigStore } from "../config-store";
 import type { McpManager } from "../mcp/manager";

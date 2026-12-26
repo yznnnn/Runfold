@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import type { AgentProvider } from "@native-agent/agent-core";
-import type { ModelParams } from "@native-agent/agent-core";
+import type { AgentProvider } from "@runfold/agent-core";
+import type { ModelParams } from "@runfold/agent-core";
 import type {
   ModelOptionInfo,
   ModelSourceInfo,
   ProviderPresetInfo,
   SaveSourceInput,
   SiwcStatusInfo,
-} from "@native-agent/protocol";
+} from "@runfold/protocol";
 import { ProviderIcon } from "./ProviderIcon";
 
 interface SourceDraft {

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { ImageAttachment } from "@native-agent/agent-core";
+import type { ImageAttachment } from "@runfold/agent-core";
 import { MAX_ATTACHMENTS, MAX_SOURCE_IMAGE_BYTES, normalizeImageFile } from "../image";
 
 export interface SessionAttachments {

@@ -1,5 +1,5 @@
 import * as crypto from "node:crypto";
-import type { ImageAttachment, ToolDefinition } from "@native-agent/agent-core";
+import type { ImageAttachment, ToolDefinition } from "@runfold/agent-core";
 import type { McpCallToolResult, McpToolDescriptor, StdioMcpClient } from "./stdio-client";
 
 const MAX_TOOL_NAME_LENGTH = 64;

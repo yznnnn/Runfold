@@ -1,4 +1,4 @@
-import type { AgentConfig, ModelClient } from "@native-agent/agent-core";
+import type { AgentConfig, ModelClient } from "@runfold/agent-core";
 import { resolveProviderPreset } from "./catalog/index.ts";
 import { AnthropicModelClient } from "./adapters/anthropic.ts";
 import { MockModelClient } from "./adapters/mock.ts";
@@ -68,7 +68,7 @@ export function createModelClient(
 export { AnthropicModelClient, MockModelClient, OpenAICompatibleModelClient, ResponsesModelClient };
 export { describeResponsesError } from "./adapters/responses.ts";
 export type { ResponsesModelOptions } from "./adapters/responses.ts";
-export type { ModelClient, ModelRequestOptions, ModelResponse } from "@native-agent/agent-core";
+export type { ModelClient, ModelRequestOptions, ModelResponse } from "@runfold/agent-core";
 export {
   DEFAULT_PROVIDER_ID,
   MODEL_CATALOG,

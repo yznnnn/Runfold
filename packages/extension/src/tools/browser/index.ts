@@ -1,4 +1,4 @@
-import type { Capability } from "@native-agent/agent-core";
+import type { Capability } from "@runfold/agent-core";
 import type { CapabilityResolutionContext, ResolvedCapability } from "../resolve.ts";
 import { BROWSER_CAPABILITY_PROMPT } from "./prompt.ts";
 import { browserToolSpecs } from "./specs.ts";

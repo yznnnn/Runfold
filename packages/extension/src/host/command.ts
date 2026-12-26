@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import type { CommandResult } from "@native-agent/agent-core";
+import type { CommandResult } from "@runfold/agent-core";
 import { requireWorkspaceRoot } from "./workspace-root.ts";
 
 const MAX_OUTPUT_CHARS = 128 * 1024;

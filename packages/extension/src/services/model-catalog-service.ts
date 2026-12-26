@@ -7,8 +7,8 @@ import {
   type ModelMetadata,
   type ProtocolId,
   type ProviderPreset,
-} from "@native-agent/llm";
-import type { ModelOptionInfo, ProviderPresetInfo } from "@native-agent/protocol";
+} from "@runfold/llm";
+import type { ModelOptionInfo, ProviderPresetInfo } from "@runfold/protocol";
 import type { ConfigStore } from "../config-store";
 import type { SiwcAuthService } from "../siwc-auth-service";
 

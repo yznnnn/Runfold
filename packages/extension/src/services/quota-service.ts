@@ -1,6 +1,6 @@
 import type * as vscode from "vscode";
-import { fetchProviderQuota, findProviderPreset } from "@native-agent/llm";
-import type { ModelSourceInfo } from "@native-agent/protocol";
+import { fetchProviderQuota, findProviderPreset } from "@runfold/llm";
+import type { ModelSourceInfo } from "@runfold/protocol";
 import { fetchProviderBalance } from "../balance";
 import type { ConfigStore } from "../config-store";
 import { formatQuotaSnapshot, formatSourceBalance } from "../source-quota";

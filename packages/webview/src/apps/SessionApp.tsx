@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { buildContentFromSegments, type UserQuestionResponse } from "@native-agent/agent-core";
+import { buildContentFromSegments, type UserQuestionResponse } from "@runfold/agent-core";
 import { ApprovalCard } from "../components/ApprovalCard";
 import { AskUserContext } from "../components/AskUserToolCard";
 import { CameraCapture } from "../components/CameraCapture";

@@ -1,4 +1,4 @@
-import type { ApprovalRequest } from "@native-agent/agent-core";
+import type { ApprovalRequest } from "@runfold/agent-core";
 
 export function ApprovalCard({
   request,

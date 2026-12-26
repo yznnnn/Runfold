@@ -10,9 +10,9 @@
     "playwright-core": "1.66.1"
   },
   "devDependencies": {
-    "@native-agent/agent-core": "workspace:*",
-    "@native-agent/llm": "workspace:*",
-    "@native-agent/protocol": "workspace:*",
+    "@runfold/agent-core": "workspace:*",
+    "@runfold/llm": "workspace:*",
+    "@runfold/protocol": "workspace:*",
     "@types/vscode": "^1.150.0"
   },
   "engines": {

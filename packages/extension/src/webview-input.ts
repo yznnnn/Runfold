@@ -6,7 +6,7 @@ import {
   type ImageAttachment,
   type UserQuestionAnswer,
   type UserQuestionResponse,
-} from "@native-agent/agent-core";
+} from "@runfold/agent-core";
 
 const MAX_IMAGES_PER_MESSAGE = 4;
 const MAX_IMAGE_DATA_URL_LENGTH = 8 * 1024 * 1024;

@@ -2,7 +2,7 @@ import * as crypto from "node:crypto";
 import * as vscode from "vscode";
 import { BrowserManager } from "./manager";
 import { BrowserPanelManager } from "./panel";
-import type { BrowserPanelCommand } from "@native-agent/protocol";
+import type { BrowserPanelCommand } from "@runfold/protocol";
 import { BrowserSettingsStore } from "./settings";
 
 /** 地址栏输入规范化：没有协议时本地地址默认 http，其余默认 https */

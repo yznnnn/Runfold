@@ -14,8 +14,8 @@ import {
   type SessionSummary,
   type SessionTurnEndRecord,
   type SessionUserRecord,
-} from "@native-agent/agent-core";
-import type { SessionDetails } from "@native-agent/protocol";
+} from "@runfold/agent-core";
+import type { SessionDetails } from "@runfold/protocol";
 import { isSafeFileId, workspaceKey } from "../../storage";
 import { AttachmentStore } from "./attachments";
 import {

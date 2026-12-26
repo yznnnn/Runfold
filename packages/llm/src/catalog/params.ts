@@ -1,4 +1,4 @@
-import type { ModelParamKey, ModelParamValue, ModelParams } from "@native-agent/agent-core";
+import type { ModelParamKey, ModelParamValue, ModelParams } from "@runfold/agent-core";
 import type { ModelMetadata, ProtocolId } from "./types.ts";
 
 export interface ModelParamOption {

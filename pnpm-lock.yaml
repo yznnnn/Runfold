@@ -206,13 +206,13 @@ importers:
         specifier: 1.66.1
         version: 1.66.1
     devDependencies:
-      '@native-agent/agent-core':
+      '@runfold/agent-core':
         specifier: workspace:*
         version: link:../agent-core
-      '@native-agent/llm':
+      '@runfold/llm':
         specifier: workspace:*
         version: link:../llm
-      '@native-agent/protocol':
+      '@runfold/protocol':
         specifier: workspace:*
         version: link:../protocol
       '@types/vscode':
@@ -231,22 +231,22 @@ importers:
         specifier: ^8.14.1
         version: 8.14.1
     devDependencies:
-      '@native-agent/agent-core':
+      '@runfold/agent-core':
         specifier: workspace:*
         version: link:../agent-core
 
   packages/protocol:
     devDependencies:
-      '@native-agent/agent-core':
+      '@runfold/agent-core':
         specifier: workspace:*
         version: link:../agent-core
 
   packages/webview:
     dependencies:
-      '@native-agent/agent-core':
+      '@runfold/agent-core':
         specifier: workspace:*
         version: link:../agent-core
-      '@native-agent/protocol':
+      '@runfold/protocol':
         specifier: workspace:*
         version: link:../protocol
       highlight.js:

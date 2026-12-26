@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import type { SessionSummary } from "@native-agent/agent-core";
-import type { ExtensionToWebviewMessage } from "@native-agent/protocol";
+import type { SessionSummary } from "@runfold/agent-core";
+import type { ExtensionToWebviewMessage } from "@runfold/protocol";
 import { NoticeBanner, type NoticeState } from "../components/NoticeBanner";
 import { SessionHistoryPanel } from "../components/SessionHistoryPanel";
 import { vscode } from "../vscodeApi";

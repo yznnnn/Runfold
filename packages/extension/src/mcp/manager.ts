@@ -1,5 +1,5 @@
-import type { Capability, ToolDefinition } from "@native-agent/agent-core";
-import type { McpServerInfo, McpServerStatus, McpToolInfo } from "@native-agent/protocol";
+import type { Capability, ToolDefinition } from "@runfold/agent-core";
+import type { McpServerInfo, McpServerStatus, McpToolInfo } from "@runfold/protocol";
 import {
   BUILTIN_SEARCH_SERVER,
   McpConfigStore,

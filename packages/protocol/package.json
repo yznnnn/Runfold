@@ -1,5 +1,5 @@
 {
-  "name": "@native-agent/protocol",
+  "name": "@runfold/protocol",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -9,6 +9,6 @@
     ".": "./src/index.ts"
   },
   "devDependencies": {
-    "@native-agent/agent-core": "workspace:*"
+    "@runfold/agent-core": "workspace:*"
   }
 }

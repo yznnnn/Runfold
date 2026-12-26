@@ -1,4 +1,4 @@
-import type { AgentEvent } from "@native-agent/agent-core";
+import type { AgentEvent } from "@runfold/agent-core";
 import { buildUiStateFromEvents } from "./replay.ts";
 import {
   INITIAL_STATE,

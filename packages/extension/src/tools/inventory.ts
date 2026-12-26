@@ -1,4 +1,4 @@
-import type { CapabilityToolInfo } from "@native-agent/protocol";
+import type { CapabilityToolInfo } from "@runfold/protocol";
 import {
   resolveCapabilities,
   type CapabilityResolutionContext,

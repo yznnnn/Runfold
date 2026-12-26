@@ -1,4 +1,4 @@
-import type { AgentConfig, Capability, ToolDefinition, ToolRegistry } from "@native-agent/agent-core";
+import type { AgentConfig, Capability, ToolDefinition, ToolRegistry } from "@runfold/agent-core";
 import type { BrowserManager } from "../browser/manager";
 import type { McpManager } from "../mcp/manager";
 import type { SkillManager } from "../skills/manager";

@@ -1,4 +1,4 @@
-import { contextKey, type ChatContextItem, type ComposerContentSegment } from "@native-agent/agent-core";
+import { contextKey, type ChatContextItem, type ComposerContentSegment } from "@runfold/agent-core";
 
 export interface ComposerUiState {
   empty: boolean;

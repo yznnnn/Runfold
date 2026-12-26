@@ -1,6 +1,6 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import type { SkillSource } from "@native-agent/protocol";
+import type { SkillSource } from "@runfold/protocol";
 import { parseSkillMetadata } from "./frontmatter";
 
 export const SKILL_FILE_NAME = "SKILL.md";
