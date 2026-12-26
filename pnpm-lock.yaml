@@ -205,6 +205,9 @@ importers:
       playwright-core:
         specifier: 1.66.1
         version: 1.66.1
+      sherpa-onnx:
+        specifier: 2.0.4
+        version: 2.0.4
     devDependencies:
       '@runfold/agent-core':
         specifier: workspace:*
@@ -1489,6 +1492,9 @@ packages:
     resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
     engines: {node: '>=10'}
     hasBin: true
+
+  sherpa-onnx@2.0.4:
+    resolution: {integrity: sha512-BapG+dmsmJRL8x6xVCneXZa1IL70GaYTNOZApSdrqnubA35y2ysb92vzcvxbKqtHfaoVKq5WgBr+EEBWqSNakQ==}
 
   side-channel-list@1.0.1:
     resolution: {integrity: sha512-mjn/0bi/oUURjc5Xl7IaWi/OJJJumuoJFQJfDDyO46+hBWsfaVM65TBHq2eoZBhzl9EchxOijpkbRC8SVBQU0w==}
@@ -2989,6 +2995,8 @@ snapshots:
   scheduler@0.28.0: {}
 
   semver@7.8.6: {}
+
+  sherpa-onnx@2.0.4: {}
 
   side-channel-list@1.0.1:
     dependencies:

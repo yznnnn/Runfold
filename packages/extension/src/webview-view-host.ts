@@ -6,8 +6,11 @@ import type {
   ModelSourceInfo,
   ProviderPresetInfo,
   SaveGlobalSettingsInput,
+  HttpsCertificateInfo,
   SaveSourceInput,
   SiwcStatusInfo,
+  SpeechLanguage,
+  SpeechStatusInfo,
   WebviewToExtensionMessage,
 } from "@runfold/protocol";
 import { toPublicConfig, type ConfigStore } from "./config-store";
@@ -39,6 +42,13 @@ export interface WebviewViewActions {
   siwcLogin(): Promise<void>;
   siwcLogout(): Promise<void>;
   setBrowserEnabled(enabled: boolean): Promise<void>;
+  getSpeechStatus(): Promise<SpeechStatusInfo>;
+  startSpeechDownload(): Promise<void>;
+  cancelSpeechDownload(): void;
+  chooseSpeechModelDir(): Promise<void>;
+  resetSpeechModelDir(): Promise<void>;
+  setSpeechLanguage(language: SpeechLanguage): Promise<void>;
+  getHttpsCertificate(): Promise<HttpsCertificateInfo>;
   broadcastSessionList(): void;
   broadcastCapabilities(): void;
 }
@@ -162,6 +172,7 @@ export class WebviewViewHost {
       const { config, apiKey, searchApiKey } = await configStore.load();
       const siwc = await actions.getSiwcStatus();
       const sources = await actions.getSources();
+      const speech = await actions.getSpeechStatus();
       this.post(kind, {
         type: "init",
         config: toPublicConfig(config, apiKey, searchApiKey),
@@ -171,6 +182,7 @@ export class WebviewViewHost {
         skills: skillManager.getPromptSkills(),
         ...(siwc ? { siwc } : {}),
         sources,
+        speech,
       });
       actions.broadcastSessionList();
       actions.broadcastCapabilities();
@@ -223,10 +235,52 @@ export class WebviewViewHost {
         await actions.siwcLogout();
         break;
       }
+      case "get_https_certificate": {
+        const certificate = await actions.getHttpsCertificate();
+        this.post(kind, { type: "https_certificate", certificate });
+        break;
+      }
       case "open_url": {
         const url = String(message.url ?? "").trim();
         if (/^https?:\/\//i.test(url)) {
           await vscode.env.openExternal(vscode.Uri.parse(url));
+        }
+        break;
+      }
+      case "download_speech_model":
+      case "cancel_speech_download":
+      case "choose_speech_model_dir":
+      case "reset_speech_model_dir":
+      case "set_speech_language": {
+        try {
+          switch (message.type) {
+            case "download_speech_model": {
+              await actions.startSpeechDownload();
+              break;
+            }
+            case "cancel_speech_download": {
+              actions.cancelSpeechDownload();
+              break;
+            }
+            case "choose_speech_model_dir": {
+              await actions.chooseSpeechModelDir();
+              break;
+            }
+            case "reset_speech_model_dir": {
+              await actions.resetSpeechModelDir();
+              break;
+            }
+            case "set_speech_language": {
+              await actions.setSpeechLanguage(message.language);
+              break;
+            }
+          }
+        } catch (error) {
+          this.post(kind, {
+            type: "notice",
+            level: "error",
+            message: error instanceof Error ? error.message : String(error),
+          });
         }
         break;
       }

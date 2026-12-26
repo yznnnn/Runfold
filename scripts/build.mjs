@@ -46,6 +46,18 @@ function copyPlaywrightCore() {
 }
 copyPlaywrightCore();
 
+/**
+ * sherpa-onnx 的 WASM 包（sherpa-onnx-wasm-nodejs.js + .wasm + 胶水脚本）通过相对路径加载，
+ * 与 playwright-core 一样作为外部依赖复制到 dist/node_modules；
+ * 单个包同时支持 Windows / Linux / macOS，无需按平台打包原生二进制。
+ */
+function copySherpaOnnx() {
+  const source = resolvePackageDir(extensionRequire, "sherpa-onnx");
+  const target = path.join(distDir, "node_modules", "sherpa-onnx");
+  fs.cpSync(source, target, { recursive: true });
+}
+copySherpaOnnx();
+
 /** @type {import("esbuild").BuildOptions} */
 const extensionOptions = {
   entryPoints: [path.join(root, "packages/extension/src/extension.ts")],
@@ -67,6 +79,19 @@ const serverOptions = {
   format: "cjs",
   target: "node20",
   outfile: path.join(distDir, "servers", "websearch.js"),
+  sourcemap: true,
+  logLevel: "info",
+};
+
+/** @type {import("esbuild").BuildOptions} */
+const speechWorkerOptions = {
+  entryPoints: [path.join(root, "packages/extension/src/speech/worker.ts")],
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  target: "node20",
+  external: ["sherpa-onnx"],
+  outfile: path.join(distDir, "speech-worker.js"),
   sourcemap: true,
   logLevel: "info",
 };
@@ -103,6 +128,7 @@ if (watch) {
   const contexts = await Promise.all([
     esbuild.context(extensionOptions),
     esbuild.context(serverOptions),
+    esbuild.context(speechWorkerOptions),
     esbuild.context(webviewOptions),
     esbuild.context(browserViewOptions),
   ]);
@@ -112,6 +138,7 @@ if (watch) {
   await Promise.all([
     esbuild.build(extensionOptions),
     esbuild.build(serverOptions),
+    esbuild.build(speechWorkerOptions),
     esbuild.build(webviewOptions),
     esbuild.build(browserViewOptions),
   ]);

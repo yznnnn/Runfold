@@ -5,7 +5,7 @@ import {
   type ImageAttachment,
 } from "@runfold/agent-core";
 import { listProviderPresets } from "@runfold/llm";
-import type { ModelSourceInfo } from "@runfold/protocol";
+import type { ModelSourceInfo, SpeechStatusInfo } from "@runfold/protocol";
 import { toPublicConfig, type ConfigStore } from "../../config-store.ts";
 import type { SkillManager } from "../../skills/manager";
 import { normalizeImages, normalizeQuestionResponse } from "../../webview-input.ts";
@@ -33,6 +33,14 @@ export interface SessionMessageRouterOptions {
   exportHtml(runtime: SessionRuntime, bodyHtml: string): Promise<void>;
   getSources(): Promise<ModelSourceInfo[]>;
   activateSource(id: string): Promise<void>;
+  getSpeechStatus(): Promise<SpeechStatusInfo>;
+  /** 执行本地语音转写并将 transcribe_result 回发给对应会话面板 */
+  transcribeAudio(
+    runtime: SessionRuntime,
+    requestId: string,
+    pcmBase64: string,
+    sampleRate: number,
+  ): Promise<void>;
   /** 记录被拒绝的无效 Webview 消息 */
   log(line: string): void;
 }
@@ -65,6 +73,7 @@ export class SessionMessageRouter {
         await this.options.ensureInitialized();
         const { config, apiKey, searchApiKey } = await configStore.load();
         const sources = await this.options.getSources();
+        const speech = await this.options.getSpeechStatus();
         viewHost.postToRuntime(runtime, {
           type: "init",
           config: toPublicConfig(config, apiKey, searchApiKey),
@@ -73,6 +82,7 @@ export class SessionMessageRouter {
           systemPrompt: this.options.buildSystemPrompt(config, searchApiKey),
           skills: skillManager.getPromptSkills(),
           sources,
+          speech,
         });
         const loaded = await sessionStore.loadSession(runtime.sessionId);
         viewHost.postToRuntime(runtime, {
@@ -193,6 +203,20 @@ export class SessionMessageRouter {
         } else {
           this.warn(runtime, "忽略无效的 open_url：仅允许 http/https 地址");
         }
+        break;
+      }
+      case "transcribe_audio": {
+        const requestId = nonEmptyString(message.requestId);
+        const pcmBase64 = typeof message.pcmBase64 === "string" ? message.pcmBase64 : "";
+        const sampleRate = typeof message.sampleRate === "number" ? message.sampleRate : Number.NaN;
+        if (!requestId || !pcmBase64 || !Number.isFinite(sampleRate)) {
+          this.warn(
+            runtime,
+            `忽略无效的 transcribe_audio：requestId=${JSON.stringify(message.requestId)} pcmBase64=${typeof message.pcmBase64} sampleRate=${typeof message.sampleRate}`,
+          );
+          break;
+        }
+        await this.options.transcribeAudio(runtime, requestId, pcmBase64, sampleRate);
         break;
       }
       default:

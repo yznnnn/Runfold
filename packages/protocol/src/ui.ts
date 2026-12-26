@@ -109,6 +109,35 @@ export interface SaveGlobalSettingsInput {
   searchApiKey?: string;
 }
 
+/** 本地测试环境 HTTPS 证书下载信息（浏览器需要信任该证书才能启用 Webview 与麦克风） */
+export interface HttpsCertificateInfo {
+  available: boolean;
+  fileName?: string;
+  downloadPath?: string;
+}
+
+/** 本地语音识别语言：auto 由模型自动检测 */
+export type SpeechLanguage = "auto" | "zh" | "en";
+
+/** 本地语音输入状态（模型、引擎与下载进度，下发给界面展示） */
+export interface SpeechStatusInfo {
+  /** 引擎与模型均就绪，可以直接转写 */
+  ready: boolean;
+  /** 当前使用的模型目录（自定义目录或默认目录） */
+  modelDir: string;
+  /** 是否使用用户自定义目录 */
+  customDir: boolean;
+  /** 本地推理引擎是否可用 */
+  engineAvailable: boolean;
+  /** 模型文件是否已就绪 */
+  modelInstalled: boolean;
+  language: SpeechLanguage;
+  /** 正在下载模型时的进度 */
+  download?: { receivedBytes: number; totalBytes: number };
+  /** 最近一次错误（下载或识别失败） */
+  error?: string;
+}
+
 export interface SessionDetails {
   sessionId: string;
   /** 会话 JSONL 文件的绝对路径 */
@@ -235,7 +264,20 @@ export type WebviewToExtensionMessage =
   | { type: "set_browser_enabled"; enabled: boolean }
   | { type: "set_skill_enabled"; name: string; enabled: boolean }
   | { type: "refresh_skills" }
-  | { type: "read_skill"; name: string };
+  | { type: "read_skill"; name: string }
+  | {
+      type: "transcribe_audio";
+      requestId: string;
+      /** 16kHz 单声道 Int16 PCM 的 base64 */
+      pcmBase64: string;
+      sampleRate: number;
+    }
+  | { type: "download_speech_model" }
+  | { type: "cancel_speech_download" }
+  | { type: "choose_speech_model_dir" }
+  | { type: "reset_speech_model_dir" }
+  | { type: "set_speech_language"; language: SpeechLanguage }
+  | { type: "get_https_certificate" };
 
 /** 扩展宿主 → 界面消息 */
 export type ExtensionToWebviewMessage =
@@ -248,7 +290,11 @@ export type ExtensionToWebviewMessage =
       skills?: AvailableSkillInfo[];
       siwc?: SiwcStatusInfo;
       sources?: readonly ModelSourceInfo[];
+      speech?: SpeechStatusInfo;
     }
+  | { type: "speech_status"; speech: SpeechStatusInfo }
+  | { type: "transcribe_result"; requestId: string; text?: string; error?: string }
+  | { type: "https_certificate"; certificate: HttpsCertificateInfo }
   | { type: "siwc_status"; siwc: SiwcStatusInfo }
   | { type: "sources_updated"; sources: readonly ModelSourceInfo[] }
   | { type: "providers_updated"; providers: readonly ProviderPresetInfo[] }

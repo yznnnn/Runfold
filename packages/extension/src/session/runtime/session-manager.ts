@@ -8,7 +8,7 @@ import {
   type UserQuestionRequest,
   type UserQuestionResponse,
 } from "@runfold/agent-core";
-import type { ModelSourceInfo } from "@runfold/protocol";
+import type { ModelSourceInfo, SpeechStatusInfo } from "@runfold/protocol";
 import type { ConfigStore } from "../../config-store";
 import type { SkillManager } from "../../skills/manager";
 import { isSafeFileId } from "../../storage";
@@ -48,6 +48,13 @@ export interface SessionManagerOptions {
   closeBrowserSession(sessionId: string): Promise<void>;
   getSources(): Promise<ModelSourceInfo[]>;
   activateSource(id: string): Promise<void>;
+  getSpeechStatus(): Promise<SpeechStatusInfo>;
+  transcribeAudio(
+    runtime: SessionRuntime,
+    requestId: string,
+    pcmBase64: string,
+    sampleRate: number,
+  ): Promise<void>;
 }
 
 /**
@@ -97,6 +104,9 @@ export class SessionManager {
       exportHtml: (runtime, bodyHtml) => options.exportHtml(runtime, bodyHtml),
       getSources: () => options.getSources(),
       activateSource: (id) => options.activateSource(id),
+      getSpeechStatus: () => options.getSpeechStatus(),
+      transcribeAudio: (runtime, requestId, pcmBase64, sampleRate) =>
+        options.transcribeAudio(runtime, requestId, pcmBase64, sampleRate),
       log: (line) => options.output.appendLine(line),
     });
   }

@@ -9,6 +9,7 @@ function createRouter() {
     questions: [],
     images: [],
     urls: [],
+    transcriptions: [],
     logs: [],
   };
   const router = new SessionMessageRouter({
@@ -42,6 +43,17 @@ function createRouter() {
     exportHtml: async () => {},
     getSources: async () => [],
     activateSource: async () => {},
+    getSpeechStatus: async () => ({
+      ready: false,
+      modelInstalled: false,
+      engineAvailable: false,
+      modelDir: "/tmp/model",
+      customDir: false,
+      language: "auto",
+    }),
+    transcribeAudio: async (_runtime, requestId, pcmBase64, sampleRate) => {
+      calls.transcriptions.push({ requestId, pcmBase64, sampleRate });
+    },
     log: (line) => calls.logs.push(line),
   });
   return { router, calls, runtime: { sessionId: "s1", busy: false } };
@@ -88,6 +100,14 @@ test("消息路由严格校验审批与提问响应，无效输入不会生效",
   assert.equal(calls.images[0].requestId, "img1");
 
   await router.handle(runtime, { type: "open_url", url: "javascript:alert(1)" });
+
+  // 语音转写消息做严格校验：缺少字段或类型错误时忽略，有效请求转发给语音服务
+  await router.handle(runtime, { type: "transcribe_audio", requestId: "v1", pcmBase64: "", sampleRate: 16000 });
+  await router.handle(runtime, { type: "transcribe_audio", requestId: "", pcmBase64: "AAA=", sampleRate: 16000 });
+  await router.handle(runtime, { type: "transcribe_audio", requestId: "v2", pcmBase64: "AAA=", sampleRate: "16k" });
+  assert.equal(calls.transcriptions.length, 0);
+  await router.handle(runtime, { type: "transcribe_audio", requestId: "v3", pcmBase64: "AAA=", sampleRate: 16000 });
+  assert.deepEqual(calls.transcriptions, [{ requestId: "v3", pcmBase64: "AAA=", sampleRate: 16000 }]);
   await router.handle(runtime, {
     type: "send_prompt",
     text: "你好",

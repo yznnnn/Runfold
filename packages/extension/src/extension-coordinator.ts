@@ -1,3 +1,4 @@
+import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { createProxyFetch } from "@runfold/llm";
@@ -12,7 +13,8 @@ import { ModelCatalogService } from "./services/model-catalog-service";
 import { ModelSourceService } from "./services/model-source-service";
 import { QuotaService } from "./services/quota-service";
 import { SiwcService } from "./services/siwc-service";
-import { PromptRunner, SessionManager, SessionStore } from "./session";
+import { PromptRunner, SessionManager, SessionStore, type SessionRuntime } from "./session";
+import { SpeechService } from "./speech/speech-service";
 import { SiwcAuthService } from "./siwc-auth-service";
 import { SkillManager } from "./skills/manager";
 import { HISTORY_VIEW_TYPE, WebviewViewHost } from "./webview-view-host";
@@ -40,6 +42,7 @@ export class ExtensionCoordinator {
   private readonly siwcService: SiwcService;
   private readonly quotaService: QuotaService;
   private readonly modelSourceService: ModelSourceService;
+  private readonly speechService: SpeechService;
   readonly webviewViewHost: WebviewViewHost;
   private readonly sessionManager: SessionManager;
   private readonly promptRunner: PromptRunner;
@@ -166,6 +169,30 @@ export class ExtensionCoordinator {
       },
     });
 
+    this.speechService = new SpeechService({
+      dataDir: context.globalStorageUri.fsPath,
+      distDir: path.join(context.extensionUri.fsPath, "dist"),
+      configStore: this.configStore,
+      log,
+      ...(this.modelFetch ? { fetchImpl: this.modelFetch } : {}),
+      chooseDirectory: async () => {
+        const picked = await vscode.window.showOpenDialog({
+          canSelectFiles: false,
+          canSelectFolders: true,
+          canSelectMany: false,
+          title: "选择本地语音模型目录",
+          openLabel: "选择目录",
+        });
+        return picked?.[0]?.fsPath;
+      },
+      onStatusChange: (speech) => {
+        this.webviewViewHost.post("history", { type: "speech_status", speech });
+        for (const runtime of this.sessionManager.listRuntimes()) {
+          this.webviewViewHost.postToRuntime(runtime, { type: "speech_status", speech });
+        }
+      },
+    });
+
     this.webviewViewHost = new WebviewViewHost({
       extensionUri: context.extensionUri,
       output: this.output,
@@ -190,6 +217,28 @@ export class ExtensionCoordinator {
         siwcLogin: () => this.siwcService.login(),
         siwcLogout: () => this.siwcService.logout(),
         setBrowserEnabled: (enabled) => this.browserBridge.setBrowserEnabled(enabled),
+        getSpeechStatus: () => this.speechService.getStatus(),
+        startSpeechDownload: async () => {
+          await this.speechService.startDownload();
+        },
+        cancelSpeechDownload: () => {
+          this.speechService.cancelDownload();
+        },
+        chooseSpeechModelDir: async () => {
+          await this.speechService.chooseModelDir();
+        },
+        resetSpeechModelDir: async () => {
+          await this.speechService.resetModelDir();
+        },
+        setSpeechLanguage: async (language) => {
+          await this.speechService.setLanguage(language);
+        },
+        getHttpsCertificate: async () => {
+          const certPath = process.env.CODE_SERVER_TLS_CERT;
+          return certPath && fs.existsSync(certPath)
+            ? { available: true, fileName: "runfold-dev-cert.cer", downloadPath: "/__runfold/cert.cer" }
+            : { available: false };
+        },
         broadcastSessionList: () => this.sessionManager.broadcastSessionList(),
         broadcastCapabilities: () => this.capabilityService.broadcast(),
       },
@@ -218,6 +267,9 @@ export class ExtensionCoordinator {
       closeBrowserSession: (sessionId) => this.browserBridge.closeBrowserSession(sessionId),
       getSources: () => this.modelSourceService.getSources(),
       activateSource: (id) => this.modelSourceService.activateSource(id),
+      getSpeechStatus: () => this.speechService.getStatus(),
+      transcribeAudio: (runtime, requestId, pcmBase64, sampleRate) =>
+        this.transcribeAudio(runtime, requestId, pcmBase64, sampleRate),
     });
 
     this.workspaceActions = new WorkspaceActions({
@@ -260,8 +312,28 @@ export class ExtensionCoordinator {
   }
 
   dispose(): void {
+    this.speechService.dispose();
     void this.mcpManager.dispose();
     this.browserBridge.dispose();
+  }
+
+  /** 执行本地语音转写并把结果（或错误）回发给发起请求的会话面板 */
+  private async transcribeAudio(
+    runtime: SessionRuntime,
+    requestId: string,
+    pcmBase64: string,
+    sampleRate: number,
+  ): Promise<void> {
+    try {
+      const { text } = await this.speechService.transcribe({ pcmBase64, sampleRate });
+      this.webviewViewHost.postToRuntime(runtime, { type: "transcribe_result", requestId, text });
+    } catch (error) {
+      this.webviewViewHost.postToRuntime(runtime, {
+        type: "transcribe_result",
+        requestId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   async restoreCopilotChatOnStartup(): Promise<void> {

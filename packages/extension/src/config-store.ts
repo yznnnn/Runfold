@@ -13,13 +13,15 @@ import type {
   PublicConfig,
   SaveGlobalSettingsInput,
   SaveSourceInput,
+  SpeechLanguage,
 } from "@runfold/protocol";
 import { atomicWriteJson, readJsonWithRetry } from "./storage.ts";
 
 const CONFIG_KEY = "runfold.config";
 const API_KEY_SECRET = "runfold.apiKey";
 const SEARCH_API_KEY_SECRET = "runfold.searchApiKey";
-const CONFIG_SCHEMA_VERSION = 2;
+const CONFIG_SCHEMA_VERSION = 3;
+const SPEECH_LANGUAGES: readonly SpeechLanguage[] = ["auto", "zh", "en"];
 const CREDENTIALS_SCHEMA_VERSION = 2;
 const MIN_CONTEXT_WINDOW = 1024;
 const MAX_CONTEXT_WINDOW = 2_000_000;
@@ -81,11 +83,22 @@ interface StoredSource {
   updatedAt: number;
 }
 
+interface StoredSpeechSettings {
+  language: SpeechLanguage;
+  modelDir?: string;
+}
+
+export interface SpeechSettings {
+  language: SpeechLanguage;
+  modelDir?: string;
+}
+
 interface StoredSettings {
-  schemaVersion: 2;
+  schemaVersion: 3;
   activeSourceId: string;
   searchProvider: SearchProviderId;
   sources: StoredSource[];
+  speech: StoredSpeechSettings;
 }
 
 interface CredentialState {
@@ -170,6 +183,15 @@ function normalizeStoredSource(raw: unknown): StoredSource | undefined {
   };
 }
 
+function normalizeSpeechSettings(raw: unknown): StoredSpeechSettings {
+  const record = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const language = SPEECH_LANGUAGES.includes(record.language as SpeechLanguage)
+    ? (record.language as SpeechLanguage)
+    : "auto";
+  const modelDir = normalizeText(record.modelDir);
+  return { language, ...(modelDir ? { modelDir } : {}) };
+}
+
 function settingsFromLegacy(raw: unknown): StoredSettings {
   const config = normalizeLegacyConfig(raw);
   const source = createSourceFromConfig(config);
@@ -178,6 +200,7 @@ function settingsFromLegacy(raw: unknown): StoredSettings {
     activeSourceId: source.id,
     searchProvider: config.searchProvider,
     sources: [source],
+    speech: normalizeSpeechSettings(undefined),
   };
 }
 
@@ -207,6 +230,7 @@ function normalizeV2Settings(raw: Record<string, unknown>): StoredSettings | und
     activeSourceId,
     searchProvider: raw.searchProvider === "off" ? "off" : "deepseek",
     sources,
+    speech: normalizeSpeechSettings(raw.speech),
   };
 }
 
@@ -481,6 +505,38 @@ export class ConfigStore {
       delete credentials.sourceApiKeys[id];
       await this.writeCredentialsState(credentials);
     }
+  }
+
+  async getSpeechSettings(): Promise<SpeechSettings> {
+    const state = await this.loadSettingsState();
+    return {
+      language: state.speech.language,
+      ...(state.speech.modelDir ? { modelDir: state.speech.modelDir } : {}),
+    };
+  }
+
+  /** 更新本地语音设置：modelDir 传 null 恢复默认目录，缺省表示不修改 */
+  async updateSpeechSettings(patch: {
+    modelDir?: string | null;
+    language?: SpeechLanguage;
+  }): Promise<SpeechSettings> {
+    const state = await this.loadSettingsState();
+    if (patch.modelDir !== undefined) {
+      const normalized = normalizeText(patch.modelDir ?? undefined);
+      if (normalized) {
+        state.speech.modelDir = path.resolve(normalized);
+      } else {
+        delete state.speech.modelDir;
+      }
+    }
+    if (patch.language !== undefined && SPEECH_LANGUAGES.includes(patch.language)) {
+      state.speech.language = patch.language;
+    }
+    await this.writeSettingsState(state);
+    return {
+      language: state.speech.language,
+      ...(state.speech.modelDir ? { modelDir: state.speech.modelDir } : {}),
+    };
   }
 
   async saveGlobalSettings(input: SaveGlobalSettingsInput): Promise<void> {

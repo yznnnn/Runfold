@@ -75,7 +75,8 @@ test("旧版单来源 settings 与 credentials 自动迁移为多来源结构", 
     assert.equal(loaded.searchApiKey, "sk-search");
 
     const settings = JSON.parse(await fs.readFile(path.join(dir, "settings.json"), "utf8"));
-    assert.equal(settings.schemaVersion, 2);
+    assert.equal(settings.schemaVersion, 3);
+    assert.equal(settings.speech.language, "auto");
     assert.equal(settings.activeSourceId, sources[0].id);
     assert.equal(settings.sources[0].id, sources[0].id);
     assert.equal(settings.sources[0].name, "MiniMax");
@@ -84,6 +85,36 @@ test("旧版单来源 settings 与 credentials 自动迁移为多来源结构", 
     assert.equal(credentials.schemaVersion, 2);
     assert.equal(credentials.sourceApiKeys[sources[0].id], "sk-old");
     assert.equal(credentials.searchApiKey, "sk-search");
+  });
+});
+
+test("本地语音设置读写：默认值、自定义目录与恢复默认、非法语言忽略", async () => {
+  await withTempStore(async ({ context, logs }) => {
+    const store = new ConfigStore(context, (line) => logs.push(line));
+    assert.deepEqual(await store.getSpeechSettings(), { language: "auto" });
+
+    const customDir = path.join(context.globalStorageUri.fsPath, "my-models");
+    const updated = await store.updateSpeechSettings({ modelDir: customDir, language: "zh" });
+    assert.equal(updated.modelDir, customDir);
+    assert.equal(updated.language, "zh");
+    assert.deepEqual(await store.getSpeechSettings(), { language: "zh", modelDir: customDir });
+
+    // 读取 v2 旧设置时自动补齐 speech 并升级 schemaVersion
+    const raw = JSON.parse(
+      await fs.readFile(path.join(context.globalStorageUri.fsPath, "settings.json"), "utf8"),
+    );
+    raw.schemaVersion = 2;
+    delete raw.speech;
+    await fs.writeFile(path.join(context.globalStorageUri.fsPath, "settings.json"), JSON.stringify(raw));
+    assert.deepEqual(await store.getSpeechSettings(), { language: "auto" });
+    const migrated = JSON.parse(
+      await fs.readFile(path.join(context.globalStorageUri.fsPath, "settings.json"), "utf8"),
+    );
+    assert.equal(migrated.schemaVersion, 3);
+
+    const reset = await store.updateSpeechSettings({ modelDir: null, language: "invalid" });
+    assert.equal(reset.modelDir, undefined);
+    assert.equal(reset.language, "auto");
   });
 });
 
