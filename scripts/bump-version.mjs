@@ -49,7 +49,7 @@ fs.writeFileSync(pkgFile, `${JSON.stringify(pkg, null, 2)}\n`);
 let changelogUpdated = false;
 if (fs.existsSync(changelogFile)) {
   const text = fs.readFileSync(changelogFile, "utf8");
-  const unreleased = /^## \[Unreleased\]\s*$/m;
+  const unreleased = /^## \[Unreleased\][ \t]*$/m;
   if (unreleased.test(text)) {
     const date = today();
     fs.writeFileSync(
