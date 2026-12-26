@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import type {
   ExtensionToWebviewMessage,
+  HttpsCertificateInfo,
   ModelSourceInfo,
   ProviderPresetInfo,
   PublicConfig,
   SiwcStatusInfo,
+  SpeechStatusInfo,
 } from "@runfold/protocol";
 import { NoticeBanner, type NoticeState } from "../components/NoticeBanner";
 import { SettingsPanel, type SearchDraft } from "../components/SettingsPanel";
@@ -18,6 +20,9 @@ export function SettingsApp({ embedded = false }: { embedded?: boolean } = {}) {
   const [providers, setProviders] = useState<readonly ProviderPresetInfo[]>([]);
   const [sources, setSources] = useState<readonly ModelSourceInfo[]>([]);
   const [siwc, setSiwc] = useState<SiwcStatusInfo | null>(null);
+  const [speech, setSpeech] = useState<SpeechStatusInfo | null>(null);
+  const [httpsCert, setHttpsCert] = useState<HttpsCertificateInfo | null>(null);
+  const [certDownloaded, setCertDownloaded] = useState(false);
   const [notice, setNotice] = useState<NoticeState | null>(null);
   const [modal, setModal] = useState<ModalState | null>(null);
   const [searchDraft, setSearchDraft] = useState<SearchDraft>({
@@ -34,11 +39,20 @@ export function SettingsApp({ embedded = false }: { embedded?: boolean } = {}) {
           setProviders(message.providers);
           setSiwc(message.siwc ?? null);
           setSources(message.sources ?? []);
+          setSpeech(message.speech ?? null);
           setSearchDraft({ searchProvider: message.config.searchProvider, searchApiKey: "" });
           break;
         }
         case "siwc_status": {
           setSiwc(message.siwc);
+          break;
+        }
+        case "speech_status": {
+          setSpeech(message.speech);
+          break;
+        }
+        case "https_certificate": {
+          setHttpsCert(message.certificate);
           break;
         }
         case "providers_updated": {
@@ -70,8 +84,23 @@ export function SettingsApp({ embedded = false }: { embedded?: boolean } = {}) {
     };
     window.addEventListener("message", handler);
     vscode.postMessage({ type: "init" });
+    vscode.postMessage({ type: "get_https_certificate" });
     return () => window.removeEventListener("message", handler);
   }, []);
+
+  const downloadHttpsCertificate = () => {
+    if (!httpsCert?.available || !httpsCert.downloadPath) {
+      return;
+    }
+    const link = document.createElement("a");
+    link.href = httpsCert.downloadPath;
+    link.download = httpsCert.fileName ?? "runfold-dev-cert.cer";
+    link.rel = "noopener";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setCertDownloaded(true);
+  };
 
   const siwcLogin = () => {
     setSiwc((current) => ({
@@ -98,6 +127,7 @@ export function SettingsApp({ embedded = false }: { embedded?: boolean } = {}) {
         providers={providers}
         config={config}
         siwc={siwc}
+        speech={speech}
         searchDraft={searchDraft}
         onAddSource={() => setModal({ mode: "add" })}
         onEditSource={(source) => setModal({ mode: "edit", source })}
@@ -113,6 +143,16 @@ export function SettingsApp({ embedded = false }: { embedded?: boolean } = {}) {
             },
           })
         }
+        onDownloadSpeech={() => vscode.postMessage({ type: "download_speech_model" })}
+        onCancelSpeechDownload={() => vscode.postMessage({ type: "cancel_speech_download" })}
+        onChooseSpeechDir={() => vscode.postMessage({ type: "choose_speech_model_dir" })}
+        onResetSpeechDir={() => vscode.postMessage({ type: "reset_speech_model_dir" })}
+        onSpeechLanguageChange={(language) =>
+          vscode.postMessage({ type: "set_speech_language", language })
+        }
+        httpsCert={httpsCert}
+        certDownloaded={certDownloaded}
+        onDownloadCertificate={downloadHttpsCertificate}
       />
       {modal && (
         <SourceModal

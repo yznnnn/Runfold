@@ -5,11 +5,12 @@ import type {
   ModelSourceInfo,
   PublicConfig,
 } from "@runfold/protocol";
-import { Check, Info, ZoomIn } from "lucide-react";
+import { Check, Info, Loader2, Mic, Square, ZoomIn } from "lucide-react";
 import { MAX_ATTACHMENTS } from "../image";
 import { configModelLabel, formatParamSummary, imageMetaTitle } from "../format";
 import { formatTokenSpeed, type SessionUsageSummary, type UsageBreakdownLines } from "../usage";
 import type { ComposerController } from "../session/useComposer";
+import type { VoiceInputState } from "../session/useVoiceInput";
 import { vscode } from "../vscodeApi";
 import type { ImagePreviewRequest } from "./ImageLightbox";
 import { ProviderIcon } from "./ProviderIcon";
@@ -32,6 +33,15 @@ export interface SessionComposerProps {
   onExport(): void;
   onOpenDetails(): void;
   onSubmit(): void;
+  voiceState: VoiceInputState;
+  voiceElapsedMs: number;
+  voiceReady: boolean;
+  onToggleVoice(): void;
+}
+
+function formatVoiceElapsed(ms: number): string {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, "0")}`;
 }
 
 /** 会话输入区：附件、技能命令补全、contenteditable 输入框、工具按钮与会话统计 */
@@ -52,6 +62,10 @@ export function SessionComposer({
   onExport,
   onOpenDetails,
   onSubmit,
+  voiceState,
+  voiceElapsedMs,
+  voiceReady,
+  onToggleVoice,
 }: SessionComposerProps) {
   const { composerRef, fileInputRef, composingRef, ui, slashQuery } = composer;
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -235,6 +249,52 @@ export function SessionComposer({
         />
         <div className="composer-actions">
           <div className="composer-left">
+            <button
+              type="button"
+              className={`icon-button voice-button${voiceState === "recording" ? " recording" : ""}`}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={onToggleVoice}
+              disabled={voiceState === "starting" || voiceState === "transcribing"}
+              title={
+                voiceState === "recording"
+                  ? "停止录音并转写（Esc 取消）"
+                  : voiceState === "starting"
+                    ? "正在请求麦克风…"
+                    : voiceState === "transcribing"
+                      ? "正在本地转写…"
+                      : voiceReady
+                        ? "语音输入（点击开始录音，本地离线识别）"
+                        : "语音输入（本地模型未就绪，点击查看提示）"
+              }
+              aria-label={
+                voiceState === "recording"
+                  ? "停止录音并转写"
+                  : voiceState === "transcribing"
+                    ? "正在转写"
+                    : "语音输入"
+              }
+            >
+              {voiceState === "recording" ? (
+                <Square size={12} fill="currentColor" strokeWidth={0} aria-hidden="true" />
+              ) : voiceState === "starting" || voiceState === "transcribing" ? (
+                <Loader2 size={16} strokeWidth={1.8} className="voice-spinner" aria-hidden="true" />
+              ) : (
+                <Mic size={16} strokeWidth={1.8} aria-hidden="true" />
+              )}
+            </button>
+            {voiceState !== "idle" && (
+              <span
+                className={`voice-status${voiceState === "recording" ? " recording" : ""}`}
+                aria-live="polite"
+              >
+                <span className="voice-status-dot" aria-hidden="true" />
+                {voiceState === "recording"
+                  ? `正在录音 ${formatVoiceElapsed(voiceElapsedMs)}`
+                  : voiceState === "starting"
+                    ? "正在请求麦克风…"
+                    : "正在本地转写…"}
+              </span>
+            )}
             <button
               className="icon-button"
               onClick={() => fileInputRef.current?.click()}

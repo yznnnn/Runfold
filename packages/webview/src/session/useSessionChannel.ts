@@ -6,6 +6,7 @@ import type {
   ModelSourceInfo,
   PublicConfig,
   SessionDetails,
+  SpeechStatusInfo,
 } from "@runfold/protocol";
 import { normalizeImageFromDataUrl } from "../image";
 import type { NoticeState } from "../components/NoticeBanner";
@@ -27,6 +28,7 @@ export interface SessionChannel {
   details: SessionDetails | null;
   availableSkills: AvailableSkillInfo[];
   sources: readonly ModelSourceInfo[];
+  speech: SpeechStatusInfo | null;
   setDetails: Dispatch<SetStateAction<SessionDetails | null>>;
 }
 
@@ -40,6 +42,7 @@ export function useSessionChannel(options: SessionChannelOptions): SessionChanne
   const [details, setDetails] = useState<SessionDetails | null>(null);
   const [availableSkills, setAvailableSkills] = useState<AvailableSkillInfo[]>([]);
   const [sources, setSources] = useState<readonly ModelSourceInfo[]>([]);
+  const [speech, setSpeech] = useState<SpeechStatusInfo | null>(null);
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
@@ -79,6 +82,7 @@ export function useSessionChannel(options: SessionChannelOptions): SessionChanne
           setSystemPrompt(message.systemPrompt ?? "");
           setAvailableSkills(message.skills ?? []);
           setSources(message.sources ?? []);
+          setSpeech(message.speech ?? null);
           optionsRef.current.dispatch({ type: "sync_busy", busy: message.busy });
           break;
         }
@@ -88,6 +92,10 @@ export function useSessionChannel(options: SessionChannelOptions): SessionChanne
         }
         case "sources_updated": {
           setSources(message.sources);
+          break;
+        }
+        case "speech_status": {
+          setSpeech(message.speech);
           break;
         }
         case "agent_event": {
@@ -167,5 +175,5 @@ export function useSessionChannel(options: SessionChannelOptions): SessionChanne
     };
   }, []);
 
-  return { config, systemPrompt, details, availableSkills, sources, setDetails };
+  return { config, systemPrompt, details, availableSkills, sources, speech, setDetails };
 }

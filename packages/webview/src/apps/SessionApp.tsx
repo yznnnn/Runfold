@@ -16,6 +16,7 @@ import { buildExportBody } from "../export-html";
 import { useAttachments } from "../session/useAttachments";
 import { useComposer } from "../session/useComposer";
 import { useSessionChannel } from "../session/useSessionChannel";
+import { useVoiceInput } from "../session/useVoiceInput";
 import { INITIAL_STATE, reducer } from "../state";
 import { formatUsageBreakdown, summarizeSessionUsage } from "../usage";
 import { vscode } from "../vscodeApi";
@@ -33,9 +34,11 @@ export function SessionApp() {
 
   const attachments = useAttachments((message) => setNotice({ level: "error", message }));
   const composer = useComposer();
+  const voiceCancelRef = useRef<() => void>(() => undefined);
   const channel = useSessionChannel({
     dispatch,
     onSessionLoaded: () => {
+      voiceCancelRef.current();
       attachments.clear();
       composer.resetToTextOnly();
       setCameraOpen(false);
@@ -45,6 +48,15 @@ export function SessionApp() {
     onContextAdded: (item) => composer.appendContext(item),
     onNotice: (next) => setNotice(next),
   });
+  const voice = useVoiceInput({
+    speech: channel.speech,
+    insertText: (text) => {
+      composer.insertText(text);
+      composer.composerRef.current?.focus();
+    },
+    onNotice: (message) => setNotice({ level: "error", message }),
+  });
+  voiceCancelRef.current = voice.cancel;
 
   useEffect(() => {
     const element = listRef.current;
@@ -149,6 +161,10 @@ export function SessionApp() {
           onExport={exportConversation}
           onOpenDetails={openDetails}
           onSubmit={submit}
+          voiceState={voice.state}
+          voiceElapsedMs={voice.elapsedMs}
+          voiceReady={Boolean(channel.speech?.ready)}
+          onToggleVoice={voice.toggle}
         />
 
         {detailsOpen && (

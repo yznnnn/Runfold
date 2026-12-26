@@ -2084,6 +2084,73 @@ button.ask-user-option:hover {
   animation: send-button-breathe 1.5s ease-in-out infinite;
 }
 
+.voice-button.recording {
+  color: var(--vscode-errorForeground, #f48771);
+  background: color-mix(in srgb, var(--vscode-errorForeground, #f48771) 14%, transparent);
+  opacity: 1;
+  animation: voice-recording-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes voice-recording-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--vscode-errorForeground, #f48771) 45%, transparent);
+  }
+
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--vscode-errorForeground, #f48771) 0%, transparent);
+  }
+}
+
+.voice-spinner {
+  animation: voice-spin 0.9s linear infinite;
+}
+
+@keyframes voice-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.voice-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 4px;
+  font-size: 11px;
+  white-space: nowrap;
+  opacity: 0.75;
+  color: var(--vscode-foreground);
+}
+
+.voice-status.recording {
+  color: var(--vscode-errorForeground, #f48771);
+  opacity: 1;
+}
+
+.voice-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: 0 0 auto;
+}
+
+.voice-status.recording .voice-status-dot {
+  animation: voice-dot-blink 1s ease-in-out infinite;
+}
+
+@keyframes voice-dot-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.25;
+  }
+}
+
 @keyframes send-button-breathe {
   0%,
   100% {
@@ -2231,6 +2298,7 @@ button.ask-user-option:hover {
 
 .settings-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -2448,6 +2516,94 @@ button.ask-user-option:hover {
   height: 1px;
   margin: 2px 0;
   background: color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 12%, transparent);
+}
+
+.speech-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.speech-status-dot {
+  width: 7px;
+  height: 7px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.8));
+  flex: 0 0 auto;
+}
+
+.speech-status-ready .speech-status-dot {
+  background: var(--vscode-testing-iconPassed, #73c991);
+}
+
+.speech-status-downloading .speech-status-dot {
+  background: var(--vscode-progressBar-background, #0078d4);
+  animation: voice-dot-blink 1s ease-in-out infinite;
+}
+
+.speech-status-error .speech-status-dot {
+  background: var(--vscode-errorForeground, #f48771);
+}
+
+.speech-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.speech-progress-track {
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 14%, transparent);
+}
+
+.speech-progress-fill {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--vscode-progressBar-background, #0078d4);
+  transition: width 0.2s ease;
+}
+
+.speech-progress-text {
+  font-size: 11px;
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+
+.speech-error {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--vscode-errorForeground, #f48771);
+  overflow-wrap: anywhere;
+}
+
+.speech-path {
+  font-size: 11px;
+  line-height: 1.45;
+  opacity: 0.7;
+  overflow-wrap: anywhere;
+}
+
+.cert-steps {
+  padding: 7px 9px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 14%, transparent);
+  background: color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 6%, transparent);
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--vscode-foreground);
+  overflow-wrap: anywhere;
+}
+
+.cert-steps code {
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-family: var(--vscode-editor-font-family, monospace);
+  background: color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 10%, transparent);
 }
 
 .source-modal-overlay {
