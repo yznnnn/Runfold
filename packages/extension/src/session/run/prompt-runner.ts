@@ -34,7 +34,6 @@ export interface PromptRunnerOptions {
   sessionManager: SessionManager;
   buildCapabilities(
     config: AgentConfig,
-    apiKey: string | undefined,
     searchApiKey: string | undefined,
     sessionId?: string,
   ): Capability[];
@@ -170,7 +169,6 @@ export class PromptRunner {
 
       const capabilities = this.options.buildCapabilities(
         config,
-        apiKey,
         searchApiKey,
         runtime.sessionId,
       );

@@ -31,11 +31,10 @@ export interface SessionManagerOptions {
   ensureInitialized(): Promise<void>;
   buildCapabilities(
     config: AgentConfig,
-    apiKey: string | undefined,
     searchApiKey: string | undefined,
     sessionId?: string,
   ): Capability[];
-  buildSystemPrompt(config: AgentConfig, apiKey?: string, searchApiKey?: string): string;
+  buildSystemPrompt(config: AgentConfig, searchApiKey?: string): string;
   buildSystemPromptFromCapabilities(capabilities: readonly Capability[]): string;
   runPrompt(
     runtime: SessionRuntime,
@@ -89,8 +88,8 @@ export class SessionManager {
       skillManager: options.skillManager,
       interactions: this.interactions,
       ensureInitialized: () => options.ensureInitialized(),
-      buildSystemPrompt: (config, apiKey, searchApiKey) =>
-        options.buildSystemPrompt(config, apiKey, searchApiKey),
+      buildSystemPrompt: (config, searchApiKey) =>
+        options.buildSystemPrompt(config, searchApiKey),
       runPrompt: (runtime, text, images, contexts) =>
         options.runPrompt(runtime, text, images, contexts),
       openContext: (runtime, context) => options.openContext(runtime, context),
@@ -146,15 +145,8 @@ export class SessionManager {
         }
       }
       const loaded = await this.options.sessionStore.loadSession(sessionId);
-      const { config, apiKey, searchApiKey } = await this.options.configStore.load();
-      const created = createSessionRuntime(
-        this.options,
-        sessionId,
-        loaded,
-        config,
-        apiKey,
-        searchApiKey,
-      );
+      const { config, searchApiKey } = await this.options.configStore.load();
+      const created = createSessionRuntime(this.options, sessionId, loaded, config, searchApiKey);
       this.runtimes.set(sessionId, created);
       this.panelHost.create(created);
       this.activeSessionId = sessionId;
@@ -184,15 +176,8 @@ export class SessionManager {
         this.panelHost.attach(existing, panel);
       } else {
         const loaded = await this.options.sessionStore.loadSession(sessionId);
-        const { config, apiKey, searchApiKey } = await this.options.configStore.load();
-        const runtime = createSessionRuntime(
-          this.options,
-          sessionId,
-          loaded,
-          config,
-          apiKey,
-          searchApiKey,
-        );
+        const { config, searchApiKey } = await this.options.configStore.load();
+        const runtime = createSessionRuntime(this.options, sessionId, loaded, config, searchApiKey);
         this.runtimes.set(sessionId, runtime);
         this.panelHost.attach(runtime, panel);
       }
@@ -286,14 +271,13 @@ export class SessionManager {
 
   async refreshAfterCapabilitiesChange(): Promise<void> {
     try {
-      const { config, apiKey, searchApiKey } = await this.options.configStore.load();
+      const { config, searchApiKey } = await this.options.configStore.load();
       for (const runtime of this.runtimes.values()) {
         if (runtime.busy) {
           continue;
         }
         const capabilities = this.options.buildCapabilities(
           config,
-          apiKey,
           searchApiKey,
           runtime.sessionId,
         );

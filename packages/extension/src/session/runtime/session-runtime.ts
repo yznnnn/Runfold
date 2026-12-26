@@ -30,7 +30,6 @@ export interface SessionRuntime {
 export interface SessionRuntimeDeps {
   buildCapabilities(
     config: AgentConfig,
-    apiKey: string | undefined,
     searchApiKey: string | undefined,
     sessionId?: string,
   ): Capability[];
@@ -54,10 +53,9 @@ export function createSessionRuntime(
   sessionId: string,
   loaded: LoadedSession | null,
   config: AgentConfig,
-  apiKey: string | undefined,
   searchApiKey: string | undefined,
 ): SessionRuntime {
-  const capabilities = deps.buildCapabilities(config, apiKey, searchApiKey, sessionId);
+  const capabilities = deps.buildCapabilities(config, searchApiKey, sessionId);
   const toolkit = new CapabilityToolkit(capabilities);
   const maxOutputTokens = resolveMaxOutputTokens(config);
   const session = new AgentSession({

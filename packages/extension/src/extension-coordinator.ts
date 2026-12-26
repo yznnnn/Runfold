@@ -132,8 +132,8 @@ export class ExtensionCoordinator {
       skillManager: this.skillManager,
       actions: {
         ensureInitialized: () => this.ensureInitialized(),
-        buildSystemPrompt: (config, apiKey, searchApiKey) =>
-          this.buildSystemPrompt(config, apiKey, searchApiKey),
+        buildSystemPrompt: (config, searchApiKey) =>
+          this.buildSystemPrompt(config, searchApiKey),
         openSession: (id) => this.sessionManager.openSession(id),
         createNewSession: () => this.sessionManager.createNewSession(),
         deleteSession: (id) => this.sessionManager.deleteSession(id),
@@ -161,10 +161,10 @@ export class ExtensionCoordinator {
       skillManager: this.skillManager,
       viewHost: this.webviewViewHost,
       ensureInitialized: () => this.ensureInitialized(),
-      buildCapabilities: (config, apiKey, searchApiKey, sessionId) =>
-        this.buildCapabilities(config, apiKey, searchApiKey, sessionId),
-      buildSystemPrompt: (config, apiKey, searchApiKey) =>
-        this.buildSystemPrompt(config, apiKey, searchApiKey),
+      buildCapabilities: (config, searchApiKey, sessionId) =>
+        this.buildCapabilities(config, searchApiKey, sessionId),
+      buildSystemPrompt: (config, searchApiKey) =>
+        this.buildSystemPrompt(config, searchApiKey),
       buildSystemPromptFromCapabilities: (capabilities) =>
         this.buildSystemPromptFromCapabilities(capabilities),
       runPrompt: (runtime, text, images, contexts) =>
@@ -199,8 +199,8 @@ export class ExtensionCoordinator {
       skillManager: this.skillManager,
       viewHost: this.webviewViewHost,
       sessionManager: this.sessionManager,
-      buildCapabilities: (config, apiKey, searchApiKey, sessionId) =>
-        this.buildCapabilities(config, apiKey, searchApiKey, sessionId),
+      buildCapabilities: (config, searchApiKey, sessionId) =>
+        this.buildCapabilities(config, searchApiKey, sessionId),
       buildSystemPromptFromCapabilities: (capabilities) =>
         this.buildSystemPromptFromCapabilities(capabilities),
       refreshQuota: () => this.refreshSourceQuotas(),
@@ -243,20 +243,15 @@ export class ExtensionCoordinator {
   /** 装配当前配置下启用的能力：按能力组顺序收集工具与提示词片段 */
   private buildCapabilities(
     config: AgentConfig,
-    _apiKey: string | undefined,
     searchApiKey: string | undefined,
     sessionId?: string,
   ): Capability[] {
     return assembleCapabilities(this.createCapabilityContext(config, searchApiKey, sessionId));
   }
 
-  private buildSystemPrompt(
-    config: AgentConfig,
-    apiKey?: string,
-    searchApiKey?: string,
-  ): string {
+  private buildSystemPrompt(config: AgentConfig, searchApiKey?: string): string {
     return this.buildSystemPromptFromCapabilities(
-      this.buildCapabilities(config, apiKey, searchApiKey),
+      this.buildCapabilities(config, searchApiKey),
     );
   }
 

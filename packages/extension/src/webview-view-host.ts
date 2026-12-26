@@ -22,7 +22,7 @@ export type WebviewKind = "session" | ViewKind;
 /** 视图宿主向应用层转发动作的接口：由组合根绑定到各 manager */
 export interface WebviewViewActions {
   ensureInitialized(): Promise<void>;
-  buildSystemPrompt(config: AgentConfig, apiKey?: string, searchApiKey?: string): string;
+  buildSystemPrompt(config: AgentConfig, searchApiKey?: string): string;
   openSession(id: string): Promise<void>;
   createNewSession(): Promise<void>;
   deleteSession(id: string): Promise<void>;
@@ -167,7 +167,7 @@ export class WebviewViewHost {
         config: toPublicConfig(config, apiKey, searchApiKey),
         providers: actions.getProviders(),
         busy: false,
-        systemPrompt: actions.buildSystemPrompt(config, apiKey, searchApiKey),
+        systemPrompt: actions.buildSystemPrompt(config, searchApiKey),
         skills: skillManager.getPromptSkills(),
         ...(siwc ? { siwc } : {}),
         sources,

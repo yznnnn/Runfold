@@ -21,7 +21,7 @@ export interface SessionMessageRouterOptions {
   skillManager: SkillManager;
   interactions: SessionInteractions;
   ensureInitialized(): Promise<void>;
-  buildSystemPrompt(config: AgentConfig, apiKey?: string, searchApiKey?: string): string;
+  buildSystemPrompt(config: AgentConfig, searchApiKey?: string): string;
   runPrompt(
     runtime: SessionRuntime,
     text: string,
@@ -70,7 +70,7 @@ export class SessionMessageRouter {
           config: toPublicConfig(config, apiKey, searchApiKey),
           providers: listProviderPresets(),
           busy: runtime.busy,
-          systemPrompt: this.options.buildSystemPrompt(config, apiKey, searchApiKey),
+          systemPrompt: this.options.buildSystemPrompt(config, searchApiKey),
           skills: skillManager.getPromptSkills(),
           sources,
         });
