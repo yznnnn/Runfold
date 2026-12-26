@@ -23,8 +23,8 @@ export interface BrowserPanelManagerOptions {
   onUserClose: (sessionId: string) => void;
   /** 面板可见且就绪时请求开启连续画面，隐藏或关闭时暂停 */
   onVisibilityChange?: (sessionId: string, visible: boolean) => void;
-  /** 投影容器尺寸变化，用于驱动浏览器视口自适应 */
-  onResize?: (sessionId: string, width: number, height: number) => void;
+  /** 投影容器尺寸与 DPR 变化，用于驱动浏览器视口自适应与高清帧对齐 */
+  onResize?: (sessionId: string, width: number, height: number, dpr?: number) => void;
   /** 手动浏览与人工接管指令（导航、前进后退、鼠标/键盘/滚轮输入等） */
   onCommand?: (sessionId: string, command: BrowserPanelCommand) => void;
 }
@@ -230,7 +230,11 @@ export class BrowserPanelManager {
           message.width > 0 &&
           message.height > 0
         ) {
-          this.options.onResize?.(sessionId, message.width, message.height);
+          const dpr =
+            typeof message.dpr === "number" && Number.isFinite(message.dpr) && message.dpr > 0
+              ? message.dpr
+              : undefined;
+          this.options.onResize?.(sessionId, message.width, message.height, dpr);
         }
         break;
       }

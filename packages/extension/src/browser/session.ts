@@ -10,7 +10,6 @@ import { PageScreencast } from "./screencast";
 import {
   ACTION_TIMEOUT_MS,
   BrowserPageActions,
-  DEFAULT_VIEWPORT,
   NAVIGATION_TIMEOUT_MS,
   type ActionPoint,
   type BrowserFindOptions,
@@ -20,6 +19,7 @@ import {
 import { RefRegistry } from "./session-refs";
 import { BrowserTabs, type BrowserTabInfo } from "./session-tabs";
 import type { TakenSnapshot } from "./snapshot";
+import { DEFAULT_VIEWPORT, fitViewportSize, normalizeDeviceScaleFactor } from "./viewport";
 import {
   dialogHint,
   PageTelemetry,
@@ -47,18 +47,19 @@ export type {
   BrowserWaitOptions,
 } from "./session-actions";
 
-const MIN_VIEWPORT_WIDTH = 360;
-const MAX_VIEWPORT_WIDTH = 1400;
-const MIN_VIEWPORT_HEIGHT = 240;
-const MAX_VIEWPORT_HEIGHT = 1000;
 const SETTLE_MS = 150;
-const FRAME_QUALITY = 55;
+const FRAME_QUALITY = 80;
+/** 连续画面停止后等待多久补发一张高清关键帧（paint-over） */
+const SETTLE_KEYFRAME_DELAY_MS = 180;
+/** 静止关键帧的编码质量（WebP；fallback JPEG 使用同档高画质） */
+const KEYFRAME_QUALITY = 85;
 
 export interface BrowserSessionInit {
   id: string;
   context: BrowserContext;
   page: Page;
   emit: (event: BrowserPanelEvent) => void;
+  deviceScaleFactor?: number;
   log?: (line: string) => void;
 }
 
@@ -89,8 +90,14 @@ export class BrowserSession {
   private readonly actions: BrowserPageActions;
   private readonly screencast: PageScreencast;
   private viewport: { width: number; height: number };
+  private deviceScaleFactor: number;
   private frameSeq = 0;
   private closed = false;
+  private settleTimer?: NodeJS.Timeout;
+  private lastScreencastFrameAt = 0;
+  private lastKeyframeAt = 0;
+  private keyframeInFlight = false;
+  private pendingProactiveKeyframe = false;
 
   constructor(init: BrowserSessionInit) {
     this.id = init.id;
@@ -99,6 +106,7 @@ export class BrowserSession {
     if (init.log) {
       this.log = init.log;
     }
+    this.deviceScaleFactor = normalizeDeviceScaleFactor(init.deviceScaleFactor);
     const initialViewport = init.page.viewportSize();
     this.viewport = initialViewport
       ? { width: initialViewport.width, height: initialViewport.height }
@@ -140,13 +148,16 @@ export class BrowserSession {
     });
     this.screencast = new PageScreencast(init.context, init.page, {
       emitFrame: (frame) => {
+        this.lastScreencastFrameAt = Date.now();
         this.emitEvent({
           type: "frame",
           image: frame.image,
           width: frame.width,
           height: frame.height,
           seq: frame.seq,
+          mime: "image/jpeg",
         });
+        this.scheduleSettleKeyframe();
       },
       nextSeq: () => {
         this.frameSeq += 1;
@@ -154,6 +165,7 @@ export class BrowserSession {
       },
       ...(init.log ? { log: init.log } : {}),
     });
+    void this.screencast.setDeviceScaleFactor(this.deviceScaleFactor).catch(() => undefined);
     this.setupPage(init.page);
     this.context.on("page", (page) => {
       this.tabs.handleContextPage(page);
@@ -172,23 +184,45 @@ export class BrowserSession {
     if (this.closed) {
       return;
     }
+    if (!active) {
+      this.clearSettleTimer();
+    }
     await this.screencast.setActive(active);
   }
 
-  /** 跟随投影容器尺寸调整当前浏览器视口，触发页面响应式重排 */
-  async setViewportSize(width: number, height: number): Promise<void> {
+  /** 跟随投影容器尺寸与 DPR 调整当前浏览器视口，触发页面响应式重排 */
+  async setViewportSize(width: number, height: number, deviceScaleFactor?: number): Promise<void> {
     if (this.closed) {
       return;
     }
-    const target = this.clampViewport(width, height);
+    const target = fitViewportSize(width, height);
     this.viewport = target;
+    const nextScale = normalizeDeviceScaleFactor(deviceScaleFactor ?? this.deviceScaleFactor);
+    const scaleChanged = nextScale !== this.deviceScaleFactor;
+    this.deviceScaleFactor = nextScale;
+    if (scaleChanged) {
+      await this.screencast.setDeviceScaleFactor(nextScale).catch((error) => {
+        this.log?.(`[browser:${this.id}] 同步设备像素比失败：${errorMessage(error)}`);
+      });
+    }
     const current = this.page.viewportSize();
     if (current && current.width === target.width && current.height === target.height) {
+      if (scaleChanged) {
+        await this.screencast.syncDeviceMetrics();
+        if (this.screencast.isRunning) {
+          this.scheduleSettleKeyframe();
+        } else {
+          await this.emitFrame();
+        }
+      }
       return;
     }
     try {
       await this.page.setViewportSize(target);
-      if (!this.screencast.isRunning) {
+      await this.screencast.syncDeviceMetrics();
+      if (this.screencast.isRunning) {
+        this.scheduleSettleKeyframe();
+      } else {
         await this.page.waitForTimeout(80).catch(() => undefined);
         await this.emitFrame();
       }
@@ -324,6 +358,7 @@ export class BrowserSession {
       return;
     }
     this.closed = true;
+    this.clearSettleTimer();
     this.refs.clear();
     this.telemetry.clearDialogs();
     await this.screencast.close().catch(() => undefined);
@@ -362,6 +397,8 @@ export class BrowserSession {
     await this.publishPageState("running");
     if (!this.screencast.isRunning) {
       await this.emitFrame();
+    } else {
+      this.requestProactiveKeyframe();
     }
     if (announce && changed) {
       const info = await this.getInfo();
@@ -379,15 +416,6 @@ export class BrowserSession {
     if (info) {
       throw new Error(dialogHint(info));
     }
-  }
-
-  private clampViewport(width: number, height: number): { width: number; height: number } {
-    const w = Number.isFinite(width) ? Math.round(width) : DEFAULT_VIEWPORT.width;
-    const h = Number.isFinite(height) ? Math.round(height) : DEFAULT_VIEWPORT.height;
-    return {
-      width: Math.min(MAX_VIEWPORT_WIDTH, Math.max(MIN_VIEWPORT_WIDTH, w)),
-      height: Math.min(MAX_VIEWPORT_HEIGHT, Math.max(MIN_VIEWPORT_HEIGHT, h)),
-    };
   }
 
   private async applyViewport(page: Page): Promise<void> {
@@ -418,6 +446,8 @@ export class BrowserSession {
       await this.publishPageState("running");
       if (!this.screencast.isRunning) {
         await this.emitFrame();
+      } else {
+        this.requestProactiveKeyframe();
       }
       this.emitAction(kind, label, "done", point);
       return result;
@@ -451,8 +481,117 @@ export class BrowserSession {
     });
   }
 
+  private clearSettleTimer(): void {
+    if (this.settleTimer) {
+      clearTimeout(this.settleTimer);
+      this.settleTimer = undefined;
+    }
+  }
+
+  private scheduleSettleKeyframe(): void {
+    if (this.closed || !this.screencast.isRunning) {
+      return;
+    }
+    this.clearSettleTimer();
+    this.settleTimer = setTimeout(() => {
+      this.settleTimer = undefined;
+      void this.emitSettleKeyframe();
+    }, SETTLE_KEYFRAME_DELAY_MS);
+    this.settleTimer.unref?.();
+  }
+
+  /** 连续画面静止后补发一张高清关键帧（paint-over），采集期间页面又有变化则丢弃 */
+  private async emitSettleKeyframe(): Promise<void> {
+    if (this.closed || !this.screencast.isRunning) {
+      return;
+    }
+    if (this.keyframeInFlight) {
+      this.scheduleSettleKeyframe();
+      return;
+    }
+    if (Date.now() - this.lastScreencastFrameAt < SETTLE_KEYFRAME_DELAY_MS) {
+      return;
+    }
+    if (Date.now() - this.lastKeyframeAt < SETTLE_KEYFRAME_DELAY_MS) {
+      return;
+    }
+    this.keyframeInFlight = true;
+    try {
+      // 先恢复逐帧推送：抽帧档位下单词的稀疏更新可能被跳过，由随后的关键帧兜底最终画面
+      await this.screencast.setSourceThrottled(false).catch(() => undefined);
+      const captured = await this.screencast.captureKeyframe(KEYFRAME_QUALITY);
+      if (!captured || this.closed || !this.screencast.isRunning) {
+        return;
+      }
+      if (Date.now() - this.lastScreencastFrameAt < SETTLE_KEYFRAME_DELAY_MS) {
+        return;
+      }
+      this.emitCapturedFrame(captured.image, captured.mime);
+    } finally {
+      this.finishKeyframeCapture();
+    }
+  }
+
+  /**
+   * 动作完成/切换标签页后主动补发高清关键帧：
+   * 不等画面静止，持续动画（加载指示、光标闪烁等）页面也能立刻呈现清晰结果。
+   */
+  private requestProactiveKeyframe(): void {
+    if (this.closed || !this.screencast.isRunning) {
+      return;
+    }
+    if (this.keyframeInFlight) {
+      this.pendingProactiveKeyframe = true;
+      return;
+    }
+    this.keyframeInFlight = true;
+    this.clearSettleTimer();
+    void (async () => {
+      try {
+        // 动作结束先恢复逐帧推送，保证后续稀疏更新不被抽帧跳过；若仍在持续动画会重新进入抽帧
+        await this.screencast.setSourceThrottled(false).catch(() => undefined);
+        const captured = await this.screencast.captureKeyframe(KEYFRAME_QUALITY);
+        if (captured && !this.closed && this.screencast.isRunning) {
+          this.emitCapturedFrame(captured.image, captured.mime);
+        }
+      } catch {
+        // 关键帧采集失败不影响动作结果
+      } finally {
+        this.finishKeyframeCapture();
+      }
+    })();
+  }
+
+  private finishKeyframeCapture(): void {
+    this.keyframeInFlight = false;
+    if (this.pendingProactiveKeyframe) {
+      this.pendingProactiveKeyframe = false;
+      this.requestProactiveKeyframe();
+    }
+  }
+
+  private emitCapturedFrame(image: string, mime: string): void {
+    this.lastKeyframeAt = Date.now();
+    const viewport = this.page.viewportSize() ?? DEFAULT_VIEWPORT;
+    this.frameSeq += 1;
+    this.emitEvent({
+      type: "frame",
+      image,
+      width: viewport.width,
+      height: viewport.height,
+      seq: this.frameSeq,
+      mime,
+    });
+  }
+
+  /** 连续画面未运行时的一次性截图：优先高清关键帧，失败回退 JPEG 截图 */
   private async emitFrame(): Promise<void> {
     if (this.closed) {
+      return;
+    }
+    const captured = await this.screencast.captureKeyframe(KEYFRAME_QUALITY);
+    if (captured) {
+      this.emitCapturedFrame(captured.image, captured.mime);
       return;
     }
     try {
@@ -461,15 +600,7 @@ export class BrowserSession {
         quality: FRAME_QUALITY,
         timeout: 5000,
       });
-      const viewport = this.page.viewportSize() ?? DEFAULT_VIEWPORT;
-      this.frameSeq += 1;
-      this.emitEvent({
-        type: "frame",
-        image: buffer.toString("base64"),
-        width: viewport.width,
-        height: viewport.height,
-        seq: this.frameSeq,
-      });
+      this.emitCapturedFrame(buffer.toString("base64"), "image/jpeg");
     } catch {
       // 帧推送失败不影响工具执行结果
     }

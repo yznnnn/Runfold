@@ -1,6 +1,7 @@
 import type { Locator, Page } from "playwright-core";
 import type { BrowserActionKind } from "@native-agent/protocol";
 import { validateBrowserUrl } from "./security";
+import { DEFAULT_VIEWPORT } from "./viewport";
 import type { RefRegistry } from "./session-refs";
 import { takePageSnapshot, type TakenSnapshot } from "./snapshot";
 import type {
@@ -12,7 +13,6 @@ import type {
   PendingDialogInfo,
 } from "./telemetry";
 
-export const DEFAULT_VIEWPORT = { width: 1280, height: 720 };
 export const ACTION_TIMEOUT_MS = 5000;
 export const NAVIGATION_TIMEOUT_MS = 30000;
 const SCREENSHOT_QUALITY = 80;

@@ -58,8 +58,8 @@ export class BrowserBridge {
       onVisibilityChange: (sessionId, visible) => {
         this.browserManager.setStreamingActive(sessionId, visible);
       },
-      onResize: (sessionId, width, height) => {
-        this.browserManager.setViewport(sessionId, width, height);
+      onResize: (sessionId, width, height, dpr) => {
+        this.browserManager.setViewport(sessionId, width, height, dpr);
       },
       onCommand: (sessionId, command) => {
         void this.handleBrowserPanelCommand(sessionId, command);

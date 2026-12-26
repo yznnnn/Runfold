@@ -20,7 +20,7 @@ export type BrowserActionStatus = "start" | "done" | "error";
 
 export type BrowserPanelEvent =
   | { type: "state"; url: string; title: string; status: BrowserStatus; error?: string }
-  | { type: "frame"; image: string; width: number; height: number; seq: number }
+  | { type: "frame"; image: string; width: number; height: number; seq: number; mime?: string }
   | {
       type: "action";
       kind: BrowserActionKind;
@@ -38,7 +38,7 @@ export type BrowserModifierKey = "Alt" | "Control" | "Meta" | "Shift";
 export type BrowserPanelCommand =
   | { type: "ready" }
   | { type: "frame_ack"; seq: number }
-  | { type: "resize"; width: number; height: number }
+  | { type: "resize"; width: number; height: number; dpr?: number }
   | { type: "navigate"; url: string }
   | { type: "back" }
   | { type: "forward" }

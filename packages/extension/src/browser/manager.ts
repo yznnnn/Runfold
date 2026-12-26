@@ -3,23 +3,23 @@ import { browserMissingMessage, detectBrowser } from "./launcher";
 import type { BrowserPanelEvent } from "@native-agent/protocol";
 import { isBlockedRequestUrl } from "./security";
 import { BrowserSession } from "./session";
+import {
+  DEFAULT_VIEWPORT,
+  fitViewportSize,
+  normalizeDeviceScaleFactor,
+  type ViewportSize,
+} from "./viewport";
 
 const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
-const VIEWPORT = { width: 1280, height: 720 };
-const MIN_VIEWPORT_WIDTH = 360;
-const MAX_VIEWPORT_WIDTH = 1400;
-const MIN_VIEWPORT_HEIGHT = 240;
-const MAX_VIEWPORT_HEIGHT = 1000;
+
+interface ViewportPreference extends ViewportSize {
+  dpr: number;
+}
 
 interface SessionRecord {
   context: BrowserContext;
   session: BrowserSession;
   idleTimer?: NodeJS.Timeout;
-}
-
-interface ViewportSize {
-  width: number;
-  height: number;
 }
 
 export interface BrowserManagerOptions {
@@ -48,7 +48,7 @@ export class BrowserManager {
   private readonly sessions = new Map<string, SessionRecord>();
   private readonly trustedSessions = new Set<string>();
   private readonly desiredStreaming = new Set<string>();
-  private readonly desiredViewports = new Map<string, ViewportSize>();
+  private readonly desiredViewports = new Map<string, ViewportPreference>();
   private browser?: Browser;
   private launchPromise?: Promise<Browser>;
   private disposed = false;
@@ -100,7 +100,10 @@ export class BrowserManager {
     }
 
     const browser = await this.ensureBrowser();
-    const viewport = this.desiredViewports.get(sessionId) ?? VIEWPORT;
+    const preference = this.desiredViewports.get(sessionId);
+    const viewport = preference
+      ? { width: preference.width, height: preference.height }
+      : DEFAULT_VIEWPORT;
     let context: BrowserContext | undefined;
     let record: SessionRecord | undefined;
     try {
@@ -130,6 +133,7 @@ export class BrowserManager {
         emit: (event) => {
           this.options.onEvent(sessionId, event);
         },
+        deviceScaleFactor: preference?.dpr ?? 1,
         log: this.options.log,
       });
       record = { context, session };
@@ -182,21 +186,21 @@ export class BrowserManager {
     });
   }
 
-  /** 投影容器尺寸变化：记录期望视口并应用到当前活动页，实现页面自适应 */
-  setViewport(sessionId: string, width: number, height: number): void {
+  /** 投影容器尺寸与 DPR 变化：记录期望视口并应用到当前活动页，实现页面自适应与高清帧对齐 */
+  setViewport(sessionId: string, width: number, height: number, dpr?: number): void {
     if (!Number.isFinite(width) || !Number.isFinite(height)) {
       return;
     }
-    const clamped: ViewportSize = {
-      width: Math.min(MAX_VIEWPORT_WIDTH, Math.max(MIN_VIEWPORT_WIDTH, Math.round(width))),
-      height: Math.min(MAX_VIEWPORT_HEIGHT, Math.max(MIN_VIEWPORT_HEIGHT, Math.round(height))),
+    const fitted: ViewportPreference = {
+      ...fitViewportSize(width, height),
+      dpr: normalizeDeviceScaleFactor(dpr ?? this.desiredViewports.get(sessionId)?.dpr),
     };
-    this.desiredViewports.set(sessionId, clamped);
+    this.desiredViewports.set(sessionId, fitted);
     const record = this.sessions.get(sessionId);
     if (!record || record.session.isClosed) {
       return;
     }
-    void record.session.setViewportSize(clamped.width, clamped.height).catch((error) => {
+    void record.session.setViewportSize(fitted.width, fitted.height, fitted.dpr).catch((error) => {
       this.options.log(`[browser] 调整视口失败：${errorMessage(error)}`);
     });
   }
