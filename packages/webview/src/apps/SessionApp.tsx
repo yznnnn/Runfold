@@ -28,6 +28,8 @@ export function SessionApp() {
   const [imagePreview, setImagePreview] = useState<ImagePreviewRequest | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
+  // 仅当用户停留在底部附近时才跟随输出自动滚动；向上翻看历史时保持当前位置
+  const followOutputRef = useRef(true);
 
   const attachments = useAttachments((message) => setNotice({ level: "error", message }));
   const composer = useComposer();
@@ -38,6 +40,7 @@ export function SessionApp() {
       composer.resetToTextOnly();
       setCameraOpen(false);
       setNotice(null);
+      followOutputRef.current = true;
     },
     onContextAdded: (item) => composer.appendContext(item),
     onNotice: (next) => setNotice(next),
@@ -45,10 +48,19 @@ export function SessionApp() {
 
   useEffect(() => {
     const element = listRef.current;
-    if (element) {
+    if (element && followOutputRef.current) {
       element.scrollTop = element.scrollHeight;
     }
   }, [state.messages, state.pendingApprovals]);
+
+  const handleMessagesScroll = () => {
+    const element = listRef.current;
+    if (!element) {
+      return;
+    }
+    const distanceToBottom = element.scrollHeight - element.scrollTop - element.clientHeight;
+    followOutputRef.current = distanceToBottom <= 24;
+  };
 
   const handleCameraCapture = (file: File) => {
     setCameraOpen(false);
@@ -63,6 +75,7 @@ export function SessionApp() {
     }
     const images = attachments.items.length > 0 ? attachments.items : undefined;
     const pendingContexts = contextItems.length > 0 ? contextItems : undefined;
+    followOutputRef.current = true;
     dispatch({
       type: "local_submit",
       text,
@@ -108,7 +121,11 @@ export function SessionApp() {
         <NoticeBanner notice={notice} onClose={() => setNotice(null)} />
 
         <AskUserContext.Provider value={{ busy: state.busy, answer: answerQuestion }}>
-          <MessageList messages={state.messages} listRef={listRef} />
+          <MessageList
+            messages={state.messages}
+            listRef={listRef}
+            onScroll={handleMessagesScroll}
+          />
         </AskUserContext.Provider>
 
         {state.pendingApprovals.map((request) => (

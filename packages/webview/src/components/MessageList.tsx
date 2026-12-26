@@ -5,12 +5,13 @@ import { MessageView } from "./MessageView";
 interface MessageListProps {
   messages: UiMessage[];
   listRef: RefObject<HTMLDivElement | null>;
+  onScroll?: () => void;
 }
 
 /** 消息区域：空态引导、用户/助手消息与回合分割线 */
-export function MessageList({ messages, listRef }: MessageListProps) {
+export function MessageList({ messages, listRef, onScroll }: MessageListProps) {
   return (
-    <div className="messages" ref={listRef}>
+    <div className="messages" ref={listRef} onScroll={onScroll}>
       {messages.length === 0 && (
         <div className="empty-state">
           <h3>Native Agent POC</h3>
