@@ -290,7 +290,7 @@ test("abort：预取消不调用模型；流式中取消以 aborted 结束", asy
 test("步骤不设上限：持续执行直到模型返回无工具调用的最终回复", async () => {
   const ping = customTool("ping");
   const steps = Array.from({ length: 15 }, (_, index) => ({
-    toolCalls: [{ id: `c${index}`, name: "ping", arguments: {} }],
+    toolCalls: [{ id: `c${index}`, name: "ping", arguments: { index } }],
   }));
   const model = scriptedModel([...steps, { text: "完成" }]);
   const { host } = createHost();
@@ -306,6 +306,22 @@ test("步骤不设上限：持续执行直到模型返回无工具调用的最�
   assert.equal(events.filter((event) => event.type === "assistant_start").length, 16);
   assert.deepEqual(events.at(-1), { type: "done", finishReason: "completed" });
   assert.equal(session.messages.filter((message) => message.role === "tool").length, 15);
+});
+
+test("重复调用保护：连续相同工具调用且结果相同则停止本轮", async () => {
+  const ping = customTool("ping");
+  const repeat = { toolCalls: [{ id: "c", name: "ping", arguments: { x: 1 } }] };
+  const model = scriptedModel([repeat, repeat, repeat, { text: "不会执行到这里" }]);
+  const { host } = createHost();
+  const session = createSession({ tools: [ping], systemPrompt: "SYS" });
+  const events = [];
+  await session.send("循环调用", { host, model, onEvent: (event) => events.push(event) });
+
+  assert.equal(model.index, 3);
+  const last = events.at(-1);
+  assert.equal(last.type, "error");
+  assert.match(last.message, /避免死循环/);
+  assert.equal(session.messages.filter((message) => message.role === "tool").length, 3);
 });
 
 test("图片上下文治理：只保留最近 N 张原图，关闭视觉时全部替换为占位", async () => {

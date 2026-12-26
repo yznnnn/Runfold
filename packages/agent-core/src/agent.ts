@@ -25,6 +25,9 @@ export interface SendParams {
   onEvent: (event: AgentEvent) => void;
 }
 
+/** 连续出现相同工具调用且返回完全相同结果达到该次数时判定为死循环，停止本轮 */
+const MAX_REPEATED_TOOL_CALLS = 3;
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -110,6 +113,25 @@ export class AgentSession {
       content: userInput,
       ...(images && images.length > 0 ? { images } : {}),
     });
+
+    let lastToolCallSignature = "";
+    let lastToolCallResult = "";
+    let lastToolCallName = "";
+    let repeatedToolCalls = 0;
+    const trackRepeat = (
+      call: { name: string; arguments: Record<string, unknown> },
+      content: string,
+    ): void => {
+      const signature = `${call.name}:${JSON.stringify(call.arguments ?? {})}`;
+      if (signature === lastToolCallSignature && content === lastToolCallResult) {
+        repeatedToolCalls += 1;
+        return;
+      }
+      lastToolCallSignature = signature;
+      lastToolCallResult = content;
+      lastToolCallName = call.name;
+      repeatedToolCalls = 1;
+    };
 
     try {
       for (let step = 0; ; step++) {
@@ -230,6 +252,7 @@ export class AgentSession {
                   toolName: call.name,
                   content: result.content,
                 });
+                trackRepeat(call, result.content);
                 continue;
               }
             }
@@ -273,6 +296,7 @@ export class AgentSession {
               images: resultImages,
             });
           }
+          trackRepeat(call, result.content);
         }
 
         // OpenAI 兼容协议中 tool 消息只能带文本，工具返回的图片放到所有 tool 消息之后的一条 user 消息里
@@ -289,6 +313,16 @@ export class AgentSession {
             ),
             images: toolImageEntries.flatMap((entry) => entry.images),
           });
+        }
+
+        if (repeatedToolCalls >= MAX_REPEATED_TOOL_CALLS) {
+          onEvent({
+            type: "error",
+            message:
+              `检测到模型连续 ${repeatedToolCalls} 次以相同参数调用工具 ${lastToolCallName} 且返回相同结果，` +
+              "已停止本轮以避免死循环。",
+          });
+          return;
         }
       }
     } catch (error) {
