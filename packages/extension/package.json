@@ -8,12 +8,12 @@
   "author": "Runfold",
   "repository": {
     "type": "git",
-    "url": "https://github.com/OWNER/runfold.git",
+    "url": "https://github.com/yznnnn/Runfold.git",
     "directory": "packages/extension"
   },
-  "homepage": "https://github.com/OWNER/runfold#readme",
+  "homepage": "https://github.com/yznnnn/Runfold#readme",
   "bugs": {
-    "url": "https://github.com/OWNER/runfold/issues"
+    "url": "https://github.com/yznnnn/Runfold/issues"
   },
   "icon": "assets/icon.png",
   "dependencies": {

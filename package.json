@@ -7,11 +7,11 @@
   "author": "Runfold",
   "repository": {
     "type": "git",
-    "url": "https://github.com/OWNER/runfold.git"
+    "url": "https://github.com/yznnnn/Runfold.git"
   },
-  "homepage": "https://github.com/OWNER/runfold#readme",
+  "homepage": "https://github.com/yznnnn/Runfold#readme",
   "bugs": {
-    "url": "https://github.com/OWNER/runfold/issues"
+    "url": "https://github.com/yznnnn/Runfold/issues"
   },
   "packageManager": "pnpm@12.30.1",
   "scripts": {

@@ -120,7 +120,7 @@ dev-env/
 
 ### 安装扩展
 
-从 [Releases](https://github.com/OWNER/runfold/releases) 下载 `runfold-<version>.vsix` 后安装：
+从 [Releases](https://github.com/yznnnn/Runfold/releases) 下载 `runfold-<version>.vsix` 后安装：
 
 ```powershell
 # VS Code：命令面板执行 Extensions: Install from VSIX，或命令行

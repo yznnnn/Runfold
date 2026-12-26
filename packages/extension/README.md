@@ -20,7 +20,7 @@
 
 ## 安装
 
-以 `.vsix` 文件分发，从 [Releases](https://github.com/OWNER/runfold/releases) 下载后安装：
+以 `.vsix` 文件分发，从 [Releases](https://github.com/yznnnn/Runfold/releases) 下载后安装：
 
 ```powershell
 # VS Code
