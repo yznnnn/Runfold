@@ -6,7 +6,7 @@ import { isSafeFileId } from "./storage";
 import { HISTORY_VIEW_TYPE, WebviewViewProvider } from "./webview-view-host";
 
 export function activate(context: vscode.ExtensionContext): void {
-  const output = vscode.window.createOutputChannel("Native Agent POC");
+  const output = vscode.window.createOutputChannel("Runfold");
   const coordinator = new ExtensionCoordinator(context, output);
   const webviewOptions = { webviewOptions: { retainContextWhenHidden: true } };
   void coordinator.restoreCopilotChatOnStartup().catch((error) => {
@@ -43,27 +43,27 @@ export function activate(context: vscode.ExtensionContext): void {
         coordinator.reviveBrowserPanel(panel, sessionId);
       },
     }),
-    vscode.commands.registerCommand("nativeAgent.newSession", () => {
+    vscode.commands.registerCommand("runfold.newSession", () => {
       void coordinator.createNewSession();
     }),
-    vscode.commands.registerCommand("nativeAgent.openBrowser", () => {
+    vscode.commands.registerCommand("runfold.openBrowser", () => {
       void coordinator.openManualBrowser();
     }),
-    vscode.commands.registerCommand("nativeAgent.addFileContext", (uri?: vscode.Uri) => {
+    vscode.commands.registerCommand("runfold.addFileContext", (uri?: vscode.Uri) => {
       void coordinator.addFileContext(uri);
     }),
-    vscode.commands.registerCommand("nativeAgent.addSelectionContext", () => {
+    vscode.commands.registerCommand("runfold.addSelectionContext", () => {
       void coordinator.addSelectionContext();
     }),
-    vscode.commands.registerCommand("nativeAgent.openSettings", () => {
+    vscode.commands.registerCommand("runfold.openSettings", () => {
       void coordinator.openSettings();
     }),
   );
 
   output.appendLine(
-    process.env.NATIVE_AGENT_DEBUG_PROMPT === "1"
-      ? "Native Agent POC activated. [debug] NATIVE_AGENT_DEBUG_PROMPT=1：每次模型请求将输出系统提示词。"
-      : "Native Agent POC activated.",
+    process.env.RUNFOLD_DEBUG_PROMPT === "1"
+      ? "Runfold activated. [debug] RUNFOLD_DEBUG_PROMPT=1：每次模型请求将输出系统提示词。"
+      : "Runfold activated.",
   );
 }
 

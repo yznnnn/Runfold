@@ -7,7 +7,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const extensionDir = path.join(root, "packages", "extension");
 const outDir = path.join(root, "dist");
 const { version } = JSON.parse(fs.readFileSync(path.join(extensionDir, "package.json"), "utf8"));
-const outFile = path.join(outDir, `native-agent-poc-${version}.vsix`);
+const outFile = path.join(outDir, `runfold-${version}.vsix`);
 const vsce = path.join(
   root,
   "node_modules",

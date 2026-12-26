@@ -80,7 +80,7 @@ function listenOnce(server: http.Server, port: number): Promise<number> {
 export async function startCallbackServer(
   options: StartCallbackServerOptions = {},
 ): Promise<SiwcCallbackServer> {
-  const appName = options.appName ?? "Native Agent";
+  const appName = options.appName ?? "Runfold";
   let resolveCallback!: (result: SiwcCallbackResult) => void;
   let rejectCallback!: (error: Error) => void;
   const resultPromise = new Promise<SiwcCallbackResult>((resolve, reject) => {

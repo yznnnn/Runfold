@@ -2,7 +2,7 @@ import * as crypto from "node:crypto";
 import * as vscode from "vscode";
 import type { BrowserPanelCommand, BrowserPanelEvent } from "@runfold/protocol";
 
-export const BROWSER_VIEW_TYPE = "nativeAgent.browser";
+export const BROWSER_VIEW_TYPE = "runfold.browser";
 
 type StateEvent = Extract<BrowserPanelEvent, { type: "state" }>;
 type FrameEvent = Extract<BrowserPanelEvent, { type: "frame" }>;

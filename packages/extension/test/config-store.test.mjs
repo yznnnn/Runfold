@@ -32,7 +32,7 @@ function createContext(dir) {
 }
 
 async function withTempStore(run) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "native-agent-config-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "runfold-config-"));
   const logs = [];
   try {
     await run({ dir, logs, context: createContext(dir) });

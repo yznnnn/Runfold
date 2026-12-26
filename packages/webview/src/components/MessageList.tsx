@@ -14,7 +14,7 @@ export function MessageList({ messages, listRef, onScroll }: MessageListProps) {
     <div className="messages" ref={listRef} onScroll={onScroll}>
       {messages.length === 0 && (
         <div className="empty-state">
-          <h3>Native Agent POC</h3>
+          <h3>Runfold</h3>
           <p>在下方输入任务，Agent 会读取工作区、调用工具并在需要时向你申请审批。</p>
           <p>
             默认使用 Mock 模型离线演示完整链路：read_file、write_file、edit_file、run_command。

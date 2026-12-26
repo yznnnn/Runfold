@@ -26,7 +26,7 @@ function jsonResponse(payload, status = 200) {
 }
 
 async function tempFilePath() {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "native-agent-siwc-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "runfold-siwc-"));
   return {
     dir,
     filePath: path.join(dir, "siwc.json"),
@@ -49,7 +49,7 @@ test("授权 URL：首次动态注册与复登参数差异", () => {
   );
   assert.equal(initial.origin + initial.pathname, "https://auth.openai.com/api/accounts/authorize");
   assert.equal(initial.searchParams.get("client_id"), "dynamic_agent_client");
-  assert.equal(initial.searchParams.get("agent_name_hint"), "Native Agent");
+  assert.equal(initial.searchParams.get("agent_name_hint"), "Runfold");
   assert.equal(initial.searchParams.get("ext_agent_host_id"), "urn:uuid:host-1");
   assert.equal(initial.searchParams.get("response_type"), "code");
   assert.equal(initial.searchParams.get("redirect_uri"), "http://127.0.0.1:1455/auth/callback");
@@ -424,7 +424,7 @@ test("登录 → 自动刷新（串行轮换落盘）→ 登出吊销 → 复用
 
     const first = authorizeParams[0];
     assert.equal(first.get("client_id"), "dynamic_agent_client");
-    assert.equal(first.get("agent_name_hint"), "Native Agent");
+    assert.equal(first.get("agent_name_hint"), "Runfold");
     assert.match(first.get("ext_agent_host_id"), /^urn:uuid:[0-9a-f-]{36}$/i);
     assert.equal(first.get("redirect_uri"), "http://127.0.0.1:1455/auth/callback");
     const exchange = calls.find((call) => call.kind === "authorization_code");

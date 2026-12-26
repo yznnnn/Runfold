@@ -119,7 +119,7 @@ export class StdioMcpClient {
         {
           protocolVersion: PROTOCOL_VERSION,
           capabilities: {},
-          clientInfo: { name: "native-agent-code-server", version: "1.0.0" },
+          clientInfo: { name: "runfold-code-server", version: "1.0.0" },
         },
         { timeoutMs: connectTimeout },
       )) as Record<string, unknown> | undefined;

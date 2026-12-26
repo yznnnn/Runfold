@@ -84,13 +84,13 @@ export class MockModelClient implements ModelClient {
         args: { path: "package.json", startLine: 1, endLine: 20 },
       };
     } else if (!hasCalled("write_file")) {
-      text = "接下来我会创建一个演示文件 agent-poc-demo.txt，这一步需要你审批。";
+      text = "接下来我会创建一个演示文件 runfold-demo.txt，这一步需要你审批。";
       pendingCall = {
         name: "write_file",
         args: {
-          path: "agent-poc-demo.txt",
+          path: "runfold-demo.txt",
           content:
-            "Hello from Native Agent POC v1!\n" +
+            "Hello from Runfold v1!\n" +
             "This file was created by the mock model to verify write_file and edit_file.\n",
         },
       };
@@ -99,14 +99,14 @@ export class MockModelClient implements ModelClient {
       pendingCall = {
         name: "edit_file",
         args: {
-          path: "agent-poc-demo.txt",
+          path: "runfold-demo.txt",
           oldText: "v1",
           newText: "v2",
         },
       };
     } else if (!hasCalled("run_command")) {
       text = "最后执行一条命令验证命令执行与审批流程。";
-      pendingCall = { name: "run_command", args: { command: "echo POC_OK" } };
+      pendingCall = { name: "run_command", args: { command: "echo RUNFOLD_OK" } };
     } else {
       text =
         "Mock 演示已完成。\n\n" +

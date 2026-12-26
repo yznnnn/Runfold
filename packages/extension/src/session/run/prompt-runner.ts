@@ -192,7 +192,7 @@ export class PromptRunner {
         output,
         (dataUrl, name) => sessionManager.normalizeImageForModel(runtime, dataUrl, name),
       );
-      const debugPrompt = process.env.NATIVE_AGENT_DEBUG_PROMPT === "1";
+      const debugPrompt = process.env.RUNFOLD_DEBUG_PROMPT === "1";
       const model = createModelClient(
         config,
         {

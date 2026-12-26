@@ -146,7 +146,7 @@ export class HtmlExporter {
       const stamp =
         `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-` +
         `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-      const fileName = `native-agent-chat-${stamp}.html`;
+      const fileName = `runfold-chat-${stamp}.html`;
       const workspaceUri = vscode.workspace.workspaceFolders?.[0]?.uri;
       const defaultUri = workspaceUri
         ? vscode.Uri.joinPath(workspaceUri, fileName)
@@ -175,7 +175,7 @@ export class HtmlExporter {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Native Agent 对话记录 · ${titleTimestamp}</title>
+  <title>Runfold 对话记录 · ${titleTimestamp}</title>
   <style>${EXPORT_THEME_CSS}</style>
   <style>${katexCss}</style>
   <style>${webviewCss}</style>

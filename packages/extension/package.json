@@ -1,8 +1,8 @@
 {
-  "name": "native-agent-poc",
-  "displayName": "Native Agent POC",
-  "description": "code-server 内嵌原生 Agent 的 POC（扩展 + Webview + 自研 Agent Core）",
-  "publisher": "poc",
+  "name": "runfold",
+  "displayName": "Runfold",
+  "description": "面向 VS Code 与 code-server 的编程 Agent Harness（扩展 + Webview + 自研 Agent Core）",
+  "publisher": "runfold",
   "version": "0.1.0",
   "license": "MIT",
   "icon": "assets/icon.png",
@@ -24,22 +24,22 @@
   "main": "./dist/extension.js",
   "activationEvents": [
     "onStartupFinished",
-    "onWebviewPanel:nativeAgent.session"
+    "onWebviewPanel:runfold.session"
   ],
   "contributes": {
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "nativeAgent",
-          "title": "Native Agent",
+          "id": "runfold",
+          "title": "Runfold",
           "icon": "assets/runfold.svg"
         }
       ]
     },
     "views": {
-      "nativeAgent": [
+      "runfold": [
         {
-          "id": "nativeAgent.history",
+          "id": "runfold.history",
           "name": "会话历史",
           "type": "webview",
           "contextualTitle": "会话历史"
@@ -48,72 +48,72 @@
     },
     "commands": [
       {
-        "command": "nativeAgent.newSession",
+        "command": "runfold.newSession",
         "title": "新建会话",
         "icon": "$(add)"
       },
       {
-        "command": "nativeAgent.openBrowser",
+        "command": "runfold.openBrowser",
         "title": "打开浏览器",
         "icon": "$(globe)"
       },
       {
-        "command": "nativeAgent.openSettings",
+        "command": "runfold.openSettings",
         "title": "打开设置",
         "icon": "$(settings-gear)"
       },
       {
-        "command": "nativeAgent.addFileContext",
+        "command": "runfold.addFileContext",
         "title": "添加到对话"
       },
       {
-        "command": "nativeAgent.addSelectionContext",
+        "command": "runfold.addSelectionContext",
         "title": "将选中行添加到对话"
       }
     ],
     "menus": {
       "view/title": [
         {
-          "command": "nativeAgent.newSession",
-          "when": "view == nativeAgent.history",
+          "command": "runfold.newSession",
+          "when": "view == runfold.history",
           "group": "navigation@1"
         },
         {
-          "command": "nativeAgent.openBrowser",
-          "when": "view == nativeAgent.history",
+          "command": "runfold.openBrowser",
+          "when": "view == runfold.history",
           "group": "navigation@2"
         },
         {
-          "command": "nativeAgent.openSettings",
-          "when": "view == nativeAgent.history",
+          "command": "runfold.openSettings",
+          "when": "view == runfold.history",
           "group": "navigation@3"
         }
       ],
       "explorer/context": [
         {
-          "command": "nativeAgent.addFileContext",
+          "command": "runfold.addFileContext",
           "when": "resourceScheme == vscode-remote || resourceScheme == file",
-          "group": "nativeAgent@1"
+          "group": "runfold@1"
         }
       ],
       "editor/title/context": [
         {
-          "command": "nativeAgent.addFileContext",
+          "command": "runfold.addFileContext",
           "when": "resourceScheme == vscode-remote || resourceScheme == file",
-          "group": "nativeAgent@1"
+          "group": "runfold@1"
         }
       ],
       "editor/context": [
         {
-          "command": "nativeAgent.addSelectionContext",
+          "command": "runfold.addSelectionContext",
           "when": "editorHasSelection",
-          "group": "nativeAgent@1"
+          "group": "runfold@1"
         }
       ]
     },
     "keybindings": [
       {
-        "command": "nativeAgent.addSelectionContext",
+        "command": "runfold.addSelectionContext",
         "key": "ctrl+alt+l",
         "mac": "cmd+alt+l",
         "when": "editorTextFocus && editorHasSelection"

@@ -7,7 +7,7 @@ export const SIWC_TOKEN_ENDPOINT = `${SIWC_ISSUER}/api/accounts/oauth/token`;
 export const SIWC_OPENID_CONFIGURATION_URL = `${SIWC_ISSUER}/.well-known/openid-configuration`;
 export const SIWC_RESOURCE = "https://api.openai.com/v1";
 export const SIWC_DYNAMIC_CLIENT_ID = "dynamic_agent_client";
-export const SIWC_AGENT_NAME_HINT = "Native Agent";
+export const SIWC_AGENT_NAME_HINT = "Runfold";
 export const SIWC_PLAN_SCOPE = "chatgpt.tokens.use.direct";
 export const SIWC_SCOPES = [
   "openid",

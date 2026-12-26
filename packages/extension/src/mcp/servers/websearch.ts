@@ -6,7 +6,7 @@ import { searchWeb } from "./websearch-engine";
 
 const PROTOCOL_VERSION = "2025-11-25";
 const SUPPORTED_VERSIONS = new Set(["2025-11-25", "2025-06-18", "2025-03-26"]);
-const SERVER_INFO = { name: "native-agent-websearch", version: "1.0.0" };
+const SERVER_INFO = { name: "runfold-websearch", version: "1.0.0" };
 
 const SEARCH_TOOL = {
   name: "search",

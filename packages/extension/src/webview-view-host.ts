@@ -14,7 +14,7 @@ import { toPublicConfig, type ConfigStore } from "./config-store";
 import type { McpManager } from "./mcp/manager";
 import type { SkillManager } from "./skills/manager";
 
-export const HISTORY_VIEW_TYPE = "nativeAgent.history";
+export const HISTORY_VIEW_TYPE = "runfold.history";
 
 export type ViewKind = "history";
 export type WebviewKind = "session" | ViewKind;
@@ -143,7 +143,7 @@ export class WebviewViewHost {
   <meta http-equiv="Content-Security-Policy" content="${csp}" />
   <link rel="stylesheet" href="${katexStyleUri.toString()}" />
   <link rel="stylesheet" href="${styleUri.toString()}" />
-  <title>Native Agent POC</title>
+  <title>Runfold</title>
 </head>
 <body>
   <div id="root" data-view="${kind}"${sessionAttr}></div>

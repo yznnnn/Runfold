@@ -136,8 +136,8 @@ export async function takePageSnapshot(
       const matches = (text: string): boolean => !matcher || matcher(text);
 
       document
-        .querySelectorAll("[data-native-agent-ref]")
-        .forEach((el) => el.removeAttribute("data-native-agent-ref"));
+        .querySelectorAll("[data-runfold-ref]")
+        .forEach((el) => el.removeAttribute("data-runfold-ref"));
 
       const isVisible = (el: Element): boolean => {
         if (el.closest('[aria-hidden="true"]')) {
@@ -256,7 +256,7 @@ export async function takePageSnapshot(
         if (refEl) {
           counter += 1;
           const ref = `e${counter}`;
-          refEl.setAttribute("data-native-agent-ref", ref);
+          refEl.setAttribute("data-runfold-ref", ref);
           refs.push({ ref, label: label ?? "" });
         }
         lines.push(line);

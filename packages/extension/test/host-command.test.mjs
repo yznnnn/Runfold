@@ -46,7 +46,7 @@ test("run_command 将用户取消信号传递给宿主执行层", async () => {
 });
 
 test("run_command 随中止信号终止正在运行的命令", async () => {
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "native-agent-cmd-"));
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "runfold-cmd-"));
   const script = path.join(tmpDir, "sleep.mjs");
   await fs.writeFile(script, "setTimeout(() => {}, 30000);\n", "utf8");
   const command = `"${process.execPath}" "${script}"`;

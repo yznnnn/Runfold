@@ -47,7 +47,7 @@ test("replace 重建 ref 映射，resolve 校验并返回 locator 与标签", as
   const resolved = await registry.resolve(page, " e1 ");
   assert.equal(resolved.label, "登录按钮");
   assert.equal(resolved.locator, locators[0]);
-  assert.equal(locators[0].selector, '[data-native-agent-ref="e1"]');
+  assert.equal(locators[0].selector, '[data-runfold-ref="e1"]');
 });
 
 test("resolve 拒绝非法格式与未注册的 ref", async () => {

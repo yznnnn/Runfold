@@ -16,7 +16,7 @@ const DEFAULT_DATA_DIR = path.join(
   "user-data",
   "User",
   "globalStorage",
-  "poc.native-agent-poc",
+  "runfold.runfold",
 );
 const MAX_STEPS = 6;
 const MAX_COMMANDS = 6;

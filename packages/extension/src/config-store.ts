@@ -16,9 +16,9 @@ import type {
 } from "@runfold/protocol";
 import { atomicWriteJson, readJsonWithRetry } from "./storage.ts";
 
-const CONFIG_KEY = "nativeAgent.config";
-const API_KEY_SECRET = "nativeAgent.apiKey";
-const SEARCH_API_KEY_SECRET = "nativeAgent.searchApiKey";
+const CONFIG_KEY = "runfold.config";
+const API_KEY_SECRET = "runfold.apiKey";
+const SEARCH_API_KEY_SECRET = "runfold.searchApiKey";
 const CONFIG_SCHEMA_VERSION = 2;
 const CREDENTIALS_SCHEMA_VERSION = 2;
 const MIN_CONTEXT_WINDOW = 1024;

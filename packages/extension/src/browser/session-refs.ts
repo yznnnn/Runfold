@@ -27,7 +27,7 @@ export class RefRegistry {
     if (!this.refs.has(trimmed)) {
       throw new Error(`ref ${trimmed} 已失效，请重新调用 browser_snapshot 获取最新 ref。`);
     }
-    const locator = page.locator(`[data-native-agent-ref="${trimmed}"]`);
+    const locator = page.locator(`[data-runfold-ref="${trimmed}"]`);
     if ((await locator.count()) === 0) {
       this.refs.delete(trimmed);
       throw new Error(`ref ${trimmed} 已失效，请重新调用 browser_snapshot 获取最新 ref。`);

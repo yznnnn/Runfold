@@ -9,7 +9,7 @@ import { CapabilityToolkit } from "../../tools/index";
 import type { LoadedSession } from "../store/session-store";
 import { resolveMaxOutputTokens } from "./context-budget";
 
-export const SESSION_VIEW_TYPE = "nativeAgent.session";
+export const SESSION_VIEW_TYPE = "runfold.session";
 
 export interface SessionRuntime {
   sessionId: string;

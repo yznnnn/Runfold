@@ -1,8 +1,8 @@
 {
-  "name": "code-server-agent-poc",
+  "name": "runfold-workspace",
   "version": "0.0.1",
   "private": true,
-  "description": "code-server 内嵌原生 Agent 的 POC：扩展 + Webview + 自研 Agent Core",
+  "description": "Runfold：面向 VS Code 与 code-server 的编程 Agent Harness（扩展 + Webview + 自研 Agent Core）",
   "packageManager": "pnpm@12.30.1",
   "scripts": {
     "build": "node scripts/build.mjs",
