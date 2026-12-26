@@ -44,25 +44,35 @@
 
 ```json
 {
-  "schemaVersion": 1,
-  "provider": "openai",
-  "baseUrl": "https://api.deepseek.com/v1",
-  "model": "deepseek-chat",
+  "schemaVersion": 2,
+  "activeSourceId": "8f1c2d3e-...",
   "searchProvider": "deepseek",
-  "supportsVision": true,
-  "contextWindow": 128000
+  "sources": [
+    {
+      "id": "8f1c2d3e-...",
+      "name": "MiniMax",
+      "provider": "minimax",
+      "baseUrl": "https://api.minimax.cn/v1",
+      "model": "DeepSeek-Flash",
+      "supportsVision": true,
+      "contextWindow": 1048576,
+      "updatedAt": 1766000000000
+    }
+  ]
 }
 ```
 
-- 字段与 `AgentConfig` 一一对应；读取时逐字段校验，缺失或非法值回退到 `DEFAULT_CONFIG` 的默认值，与现有 `loadConfig()` 的归一化规则一致。`supportsVision` 缺省为 `true`（关闭时请求中图片被省略并替换为文本占位）；`contextWindow` 缺省为 `128000`（合法范围 1024–2000000，用于上下文预算与历史裁剪）。
-- 保留 `schemaVersion` 用于后续迁移；未知字段忽略。
+- 支持多模型来源：`sources` 为来源列表，每个来源独立保存 `provider/baseUrl/model/supportsVision/contextWindow` 与展示名称 `name`；`activeSourceId` 指向当前使用的来源，对话回合按激活来源解析为 `AgentConfig`。
+- 联网搜索（`searchProvider`）为全局设置，不随来源切换。
+- 读取时逐字段校验；`supportsVision` 缺省 `true`（关闭时请求中图片被省略并替换为文本占位）；`contextWindow` 缺省 `128000`（合法范围 1024–2000000）。
 - 写入使用「同目录临时文件 + `rename`」原子替换，避免写出半个 JSON。
-- 文件不存在且没有可迁移的旧配置时，不主动创建空文件，首次保存设置时再写入。
+- 文件不存在且没有可迁移的旧配置时，创建默认 Mock 来源并落盘，保证来源 id 稳定。
+- 旧版本 `schemaVersion: 1` 平铺字段在读取时自动迁移为包含单个来源的 v2 结构并写回。
 - 旧版本的 `disableCopilotChat` 字段已移除：启动时清理该字段，并在其曾为 `true` 且 `chat.disableAIFeatures` 仍为 `true` 时把系统设置恢复为 `false`，将右侧栏归还给 Copilot Chat。
 
 ### 从 globalState 迁移
 
-- 仅当 `settings.json` 不存在时执行一次：读取 `globalState["nativeAgent.config"]`，按上述规则归一化后原子写入 `settings.json`。
+- 仅当 `settings.json` 不存在时执行一次：读取 `globalState["nativeAgent.config"]`，按上述规则归一化并转换为 v2 多来源结构后原子写入 `settings.json`。
 - 写入成功后删除旧键（`context.globalState.update(CONFIG_KEY, undefined)`），避免两份数据源并存；删除失败只记录日志，不影响使用。
 - `settings.json` 已存在时完全忽略 `globalState`，不再合并。
 
@@ -70,14 +80,17 @@
 
 ```json
 {
-  "schemaVersion": 1,
-  "apiKey": "sk-...",
-  "searchApiKey": "sk-..."
+  "schemaVersion": 2,
+  "searchApiKey": "sk-...",
+  "sourceApiKeys": {
+    "8f1c2d3e-...": "sk-..."
+  }
 }
 ```
 
-- 对应现有 `API_KEY_SECRET`（`nativeAgent.apiKey`）与 `SEARCH_API_KEY_SECRET`（`nativeAgent.searchApiKey`）；某个 Key 未设置时省略该字段或为空串。
-- 设置页仍只向 Webview 返回 `hasApiKey` / `hasSearchApiKey` 布尔值，绝不回传明文 Key。
+- 模型 API Key 按来源 id 隔离存放在 `sourceApiKeys` 中，`searchApiKey` 为全局联网搜索 Key；某个 Key 未设置时省略对应项。
+- 旧版 `schemaVersion: 1` 的扁平 `apiKey` 在读取时迁移到当前激活来源对应 id 下并写回 v2。
+- 设置页只向 Webview 返回来源的 `hasApiKey` 与全局 `hasSearchApiKey` 布尔值，绝不回传明文 Key。
 - 不得出现在 Output 日志、调试提示词输出、错误信息、HTML 导出内容中。
 
 ### 从 SecretStorage 迁移
