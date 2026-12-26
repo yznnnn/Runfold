@@ -53,6 +53,8 @@ export class TurnRecorder {
   private modelLabel = "";
   private ended = false;
   private currentStep: BuildingStep | undefined;
+  /** 终止事件在运行层完成落盘并解除忙碌后再转发，避免前端先解除忙碌导致提交被拒 */
+  private terminalEvent: AgentEvent | undefined;
   private readonly persistTasks: Promise<void>[] = [];
   private persistenceWarned = false;
 
@@ -79,6 +81,16 @@ export class TurnRecorder {
   /** 等待本轮所有异步落盘任务结束 */
   async flush(): Promise<void> {
     await Promise.allSettled(this.persistTasks);
+  }
+
+  /** 由运行层在确认可以接收下一轮后调用，转发生效的终止事件 */
+  releaseTerminal(): void {
+    const event = this.terminalEvent;
+    if (!event) {
+      return;
+    }
+    this.terminalEvent = undefined;
+    this.postEvent(event);
   }
 
   /** 运行流程自身抛错时补发错误事件并收尾当前步骤 */
@@ -200,6 +212,14 @@ export class TurnRecorder {
       }
     }
 
+    if (outputEvent.type === "done" || outputEvent.type === "aborted" || outputEvent.type === "error") {
+      this.terminalEvent = outputEvent;
+      return;
+    }
+    this.postEvent(outputEvent);
+  }
+
+  private postEvent(outputEvent: AgentEvent): void {
     if (outputEvent.type === "tool_result" && outputEvent.content.length > MAX_UI_TOOL_RESULT) {
       this.options.viewHost.postToRuntime(this.options.runtime, {
         type: "agent_event",

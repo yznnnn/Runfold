@@ -68,6 +68,11 @@ export class PromptRunner {
     contexts: ChatContextItem[] = [],
   ): Promise<void> {
     if (runtime.busy) {
+      this.options.viewHost.postToRuntime(runtime, {
+        type: "notice",
+        level: "info",
+        message: "上一条消息仍在处理收尾，请稍候再发送。",
+      });
       return;
     }
     const input = String(text ?? "").trim();
@@ -224,6 +229,8 @@ export class PromptRunner {
       if (runId === runtime.runSeq) {
         runtime.busy = false;
         runtime.abortController = undefined;
+        // 落盘完成且忙碌状态解除后，才向前端下发终止事件
+        recorder.releaseTerminal();
         void this.options.refreshQuota();
         sessionManager.releaseRuntime(runtime);
         sessionManager.broadcastSessionList();
