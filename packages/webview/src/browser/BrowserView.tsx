@@ -95,6 +95,7 @@ export function BrowserView() {
             width: event.width,
             height: event.height,
             seq: event.seq,
+            mime: event.mime,
           });
           break;
         }

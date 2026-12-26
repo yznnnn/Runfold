@@ -8,6 +8,7 @@ export interface PendingFrame {
   width: number;
   height: number;
   seq: number;
+  mime?: string;
 }
 
 export interface Letterbox {
@@ -58,13 +59,16 @@ export function closeBitmap(source: CanvasImageSource | null): void {
   }
 }
 
-export async function decodeBase64Jpeg(base64: string): Promise<CanvasImageSource> {
+export async function decodeBase64Image(
+  base64: string,
+  mime = "image/jpeg",
+): Promise<CanvasImageSource> {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) {
     bytes[i] = binary.charCodeAt(i);
   }
-  const blob = new Blob([bytes], { type: "image/jpeg" });
+  const blob = new Blob([bytes], { type: mime });
   if (typeof createImageBitmap === "function") {
     return await createImageBitmap(blob);
   }
