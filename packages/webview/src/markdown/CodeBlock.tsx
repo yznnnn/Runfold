@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Element } from "hast";
 import { Check, Copy } from "lucide-react";
-import { classNamesOf, findCodeElement } from "./code-block";
+import { FoldChevron } from "../components/FoldChevron";
+import { CODE_BLOCK_COLLAPSE_LINES, classNamesOf, findCodeElement } from "./code-block";
 import { textOf } from "./hast";
 import { LANGUAGE_LABELS } from "./highlight";
 
@@ -31,6 +32,10 @@ export function CodeBlock({ node, children }: { node?: Element; children?: React
   const langClass = classNamesOf(codeElement).find((name) => name.startsWith("language-"));
   const lang = langClass ? langClass.slice("language-".length) : "";
   const codeText = codeElement ? textOf(codeElement) : "";
+  const lineCount = codeText ? codeText.split("\n").length : 0;
+  const hiddenLines = Math.max(0, lineCount - CODE_BLOCK_COLLAPSE_LINES);
+  // 默认折叠，用户手动展开后保持展开（流式输出越过阈值时也会自动收起）
+  const [expanded, setExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<number | undefined>(undefined);
 
@@ -45,8 +50,10 @@ export function CodeBlock({ node, children }: { node?: Element; children?: React
   };
 
   const label = lang ? (LANGUAGE_LABELS[lang.toLowerCase()] ?? lang) : "";
+  const collapsible = hiddenLines > 0;
+  const collapsed = collapsible && !expanded;
   return (
-    <div className="code-block">
+    <div className={collapsed ? "code-block is-collapsed" : "code-block"}>
       <div className="code-block-header">
         <span className="code-block-lang">{label}</span>
         <button
@@ -60,6 +67,17 @@ export function CodeBlock({ node, children }: { node?: Element; children?: React
         </button>
       </div>
       {children}
+      {collapsible && (
+        <button
+          type="button"
+          className="code-block-fold"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          <FoldChevron />
+          <span>{collapsed ? `展开剩余 ${hiddenLines} 行` : "收起"}</span>
+        </button>
+      )}
     </div>
   );
 }

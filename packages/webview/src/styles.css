@@ -954,6 +954,42 @@ body {
   overflow-x: auto;
 }
 
+/* 折叠高度 = 上内边距 8px + 20 行 × 12px 字号 × 1.6 行高 + 底部余量 4px，与 CODE_BLOCK_COLLAPSE_LINES 保持一致 */
+.markdown-body .code-block.is-collapsed .code-block-body {
+  max-height: calc(8px + 20 * 1.6 * 12px + 4px);
+  overflow-y: hidden;
+  /* 末尾渐隐到透明，露出代码块自身背景，不依赖主题背景色是否不透明 */
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 44px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 44px), transparent 100%);
+}
+
+.markdown-body .code-block-fold {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  padding: 4px 10px;
+  border: none;
+  border-top: 1px solid color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 10%, transparent);
+  background: transparent;
+  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.85));
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 11px;
+  line-height: 1.5;
+  cursor: pointer;
+  user-select: none;
+}
+
+.markdown-body .code-block-fold:hover {
+  color: var(--vscode-foreground, #c8c8c8);
+  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.18));
+}
+
+.markdown-body .code-block-fold[aria-expanded="true"] .fold-chevron {
+  transform: rotate(180deg);
+}
+
 .markdown-body .code-block-body pre {
   margin: 0;
   padding: 8px 10px;

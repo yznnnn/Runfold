@@ -1,6 +1,9 @@
 import type { Element, ElementContent, Root } from "hast";
 import { createElement, textOf } from "./hast";
 
+/** 超过该行数的代码块默认折叠，避免长代码撑长对话页面（与 styles.css 中的折叠高度保持一致） */
+export const CODE_BLOCK_COLLAPSE_LINES = 20;
+
 /** 去掉代码块末尾多余的一个换行，保证行号与可见行数一致 */
 function stripTrailingNewline(node: ElementContent): void {
   if (node.type === "element") {
