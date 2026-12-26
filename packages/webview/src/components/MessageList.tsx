@@ -1,31 +1,16 @@
 import { Fragment, type RefObject } from "react";
-import { ScrollText } from "lucide-react";
 import type { UiMessage } from "../state";
-import { FoldChevron } from "./FoldChevron";
 import { MessageView } from "./MessageView";
 
 interface MessageListProps {
-  systemPrompt: string;
   messages: UiMessage[];
   listRef: RefObject<HTMLDivElement | null>;
 }
 
-/** 消息区域：系统提示词折叠块、空态引导、用户/助手消息与回合分割线 */
-export function MessageList({ systemPrompt, messages, listRef }: MessageListProps) {
+/** 消息区域：空态引导、用户/助手消息与回合分割线 */
+export function MessageList({ messages, listRef }: MessageListProps) {
   return (
     <div className="messages" ref={listRef}>
-      {systemPrompt && (
-        <details className="fold-block system-prompt-block">
-          <summary className="fold-summary">
-            <FoldChevron />
-            <ScrollText className="fold-icon" size={12} strokeWidth={1.75} aria-hidden="true" />
-            <span className="fold-title">系统提示词</span>
-          </summary>
-          <div className="fold-body">
-            <pre>{systemPrompt}</pre>
-          </div>
-        </details>
-      )}
       {messages.length === 0 && (
         <div className="empty-state">
           <h3>Native Agent POC</h3>

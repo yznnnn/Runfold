@@ -108,11 +108,7 @@ export function SessionApp() {
         <NoticeBanner notice={notice} onClose={() => setNotice(null)} />
 
         <AskUserContext.Provider value={{ busy: state.busy, answer: answerQuestion }}>
-          <MessageList
-            systemPrompt={channel.systemPrompt}
-            messages={state.messages}
-            listRef={listRef}
-          />
+          <MessageList messages={state.messages} listRef={listRef} />
         </AskUserContext.Provider>
 
         {state.pendingApprovals.map((request) => (
@@ -139,7 +135,11 @@ export function SessionApp() {
         />
 
         {detailsOpen && (
-          <SessionDetailsModal details={channel.details} onClose={() => setDetailsOpen(false)} />
+          <SessionDetailsModal
+            details={channel.details}
+            systemPrompt={channel.systemPrompt}
+            onClose={() => setDetailsOpen(false)}
+          />
         )}
 
         {cameraOpen && (

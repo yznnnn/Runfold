@@ -1,14 +1,16 @@
 import { useEffect, useRef } from "react";
-import { Info, X } from "lucide-react";
+import { Info, ScrollText, X } from "lucide-react";
 import type { SessionDetails } from "@native-agent/protocol";
+import { FoldChevron } from "./FoldChevron";
 
 interface SessionDetailsModalProps {
   details: SessionDetails | null;
+  systemPrompt: string;
   onClose: () => void;
 }
 
-/** 会话详情弹窗：展示会话 ID 与存储地址，点击遮罩、关闭按钮或按 Esc 关闭 */
-export function SessionDetailsModal({ details, onClose }: SessionDetailsModalProps) {
+/** 会话详情弹窗：展示会话 ID、存储地址与系统提示词，点击遮罩、关闭按钮或按 Esc 关闭 */
+export function SessionDetailsModal({ details, systemPrompt, onClose }: SessionDetailsModalProps) {
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -76,6 +78,18 @@ export function SessionDetailsModal({ details, onClose }: SessionDetailsModalPro
             </dl>
           ) : (
             <div className="details-loading">加载中…</div>
+          )}
+          {systemPrompt && (
+            <details className="fold-block details-system-prompt" open>
+              <summary className="fold-summary">
+                <FoldChevron />
+                <ScrollText className="fold-icon" size={12} strokeWidth={1.75} aria-hidden="true" />
+                <span className="fold-title">系统提示词</span>
+              </summary>
+              <div className="fold-body">
+                <pre>{systemPrompt}</pre>
+              </div>
+            </details>
           )}
         </div>
       </div>

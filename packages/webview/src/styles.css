@@ -1229,12 +1229,14 @@ body {
   opacity: 0.6;
 }
 
-.system-prompt-block {
-  flex: 0 0 auto;
+.details-system-prompt {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.2));
 }
 
-.system-prompt-block pre {
-  max-height: 260px;
+.details-system-prompt pre {
+  max-height: 280px;
 }
 
 .message-meta {
