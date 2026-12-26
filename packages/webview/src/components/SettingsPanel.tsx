@@ -156,7 +156,7 @@ export function SettingsPanel({
       </label>
       {searchDraft.searchProvider !== "off" && (
         <label className="field">
-          <span>搜索 API Key（可选）</span>
+          <span>搜索 API Key</span>
           <input
             type="password"
             value={searchDraft.searchApiKey}
@@ -164,7 +164,7 @@ export function SettingsPanel({
             placeholder={
               config?.hasSearchApiKey
                 ? "已保存，留空保持不变"
-                : "留空则复用当前来源的模型 API Key"
+                : "未配置，需填写后联网搜索才可用"
             }
             spellCheck={false}
           />
@@ -181,7 +181,7 @@ export function SettingsPanel({
         要使用同厂商的另一个模型或不同参数组合，可复制卡片后修改。模型的视觉与上下文窗口能力按上游元数据自动带出，参数预填厂商推荐默认值。
         DeepSeek 与 MiniMax 会按各配置已保存的 API Key 自动拉取上游模型列表作为模型建议。
         「ChatGPT 订阅（SIWC）」使用全局 OAuth 登录，多张卡片共享同一账号，模型与参数能力随账号动态拉取。
-        联网搜索为全局设置，搜索 API Key 留空时复用当前配置的模型 API Key；搜索词与抓取的网页地址会发送给该服务。
+        联网搜索为全局设置，使用独立的搜索 API Key（不会复用模型 API Key），未配置时联网搜索与网页抓取工具保持禁用；搜索词与抓取的网页地址会发送给该服务。
       </div>
     </div>
   );

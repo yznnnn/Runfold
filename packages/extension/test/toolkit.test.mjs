@@ -49,8 +49,7 @@ function createContext(overrides = {}) {
       model: "test-model",
       searchProvider: "deepseek",
     },
-    apiKey: "sk-test",
-    searchApiKey: undefined,
+    searchApiKey: "sk-search",
     browserEnabled: false,
     browserManager: {},
     ensureBrowserPanel: async () => {},
@@ -127,6 +126,22 @@ test("web 能力按搜索配置与 MCP 搜索条件装配或跳过", () => {
   assert.equal(disabled, null);
 });
 
+test("搜索凭据与模型凭据隔离：未配置搜索 Key 时不复用模型 Key", () => {
+  const noSearchKey = createWebCapability(
+    createContext({ searchApiKey: undefined, apiKey: "sk-model" }),
+  );
+  assert.equal(noSearchKey, null);
+
+  const mcpOnlyNoKey = createWebCapability(
+    createContext({
+      searchApiKey: "  ",
+      apiKey: "sk-model",
+      mcpManager: { hasTool: () => true, getCapability: () => null },
+    }),
+  );
+  assert.equal(mcpOnlyNoKey, null);
+});
+
 test("web 工具使用注入的搜索服务并校验 URL 白名单", async () => {
   const providerCalls = { search: [], fetch: [], log: [] };
   const provider = {
@@ -193,7 +208,7 @@ test("未配置搜索服务时 web 工具给出明确错误", async () => {
   const { host } = createHost();
   await assert.rejects(
     () => webSearch.execute({ query: "hi" }, { host, messages: [], callId: "c" }),
-    /联网搜索未启用或未配置 API Key/,
+    /未配置搜索 API Key/,
   );
 });
 
@@ -280,6 +295,7 @@ test("buildToolInventory 汇总全部工具并标注未启用原因", () => {
   };
   const enabled = buildToolInventory({
     config: { ...createContext().config, searchProvider: "deepseek" },
+    hasSearchApiKey: true,
     browserEnabled: true,
     browserAvailable: true,
     mcpManager: { hasTool: () => false, getCapability: () => mcpCapability },
@@ -303,6 +319,7 @@ test("buildToolInventory 汇总全部工具并标注未启用原因", () => {
 
   const disabled = buildToolInventory({
     config: { ...createContext().config, searchProvider: "off" },
+    hasSearchApiKey: true,
     browserEnabled: false,
     browserAvailable: false,
     mcpManager: { hasTool: () => true, getCapability: () => null },
@@ -310,7 +327,8 @@ test("buildToolInventory 汇总全部工具并标注未启用原因", () => {
   });
   const webFetch = disabled.find((tool) => tool.name === "web_fetch");
   const webSearch = disabled.find((tool) => tool.name === "web_search");
-  assert.equal(webFetch.enabled, true);
+  assert.equal(webFetch.enabled, false);
+  assert.equal(webFetch.statusText, "联网搜索已关闭");
   assert.equal(webSearch.enabled, false);
   assert.ok(webSearch.statusText.includes("MCP websearch"));
   const browserTool = disabled.find((tool) => tool.group === "browser");
@@ -321,6 +339,35 @@ test("buildToolInventory 汇总全部工具并标注未启用原因", () => {
   assert.equal(loadSkill.enabled, false);
   assert.ok(loadSkill.statusText.includes("没有已启用的可用技能"));
   assert.equal(disabled.some((tool) => tool.group === "mcp"), false);
+
+  // 未配置独立搜索 Key 时，搜索与抓取均禁用并说明原因
+  const noSearchKey = buildToolInventory({
+    config: { ...createContext().config, searchProvider: "deepseek" },
+    hasSearchApiKey: false,
+    browserEnabled: false,
+    browserAvailable: false,
+    mcpManager: { hasTool: () => false, getCapability: () => null },
+    skillManager: { getCapability: () => null },
+  });
+  for (const name of ["web_search", "web_fetch"]) {
+    const tool = noSearchKey.find((item) => item.name === name);
+    assert.equal(tool.enabled, false);
+    assert.equal(tool.statusText, "未配置联网搜索 API Key");
+  }
+
+  // 有搜索 Key 且 MCP 提供搜索时，仅 web_fetch 启用，web_search 说明由 MCP 提供
+  const mcpReplaced = buildToolInventory({
+    config: { ...createContext().config, searchProvider: "deepseek" },
+    hasSearchApiKey: true,
+    browserEnabled: false,
+    browserAvailable: false,
+    mcpManager: { hasTool: () => true, getCapability: () => null },
+    skillManager: { getCapability: () => null },
+  });
+  assert.equal(mcpReplaced.find((item) => item.name === "web_fetch").enabled, true);
+  const replacedSearch = mcpReplaced.find((item) => item.name === "web_search");
+  assert.equal(replacedSearch.enabled, false);
+  assert.ok(replacedSearch.statusText.includes("MCP websearch"));
 });
 
 test("CapabilityToolkit 聚合能力工具并支持动态更新", () => {

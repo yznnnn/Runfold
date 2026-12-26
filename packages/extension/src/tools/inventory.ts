@@ -8,6 +8,8 @@ import { webFetchSpec, webSearchSpec } from "./web/specs.ts";
 
 export interface ToolInventoryContext {
   config: AgentConfig;
+  /** 是否已配置独立的联网搜索 API Key（搜索与抓取共用该凭据） */
+  hasSearchApiKey: boolean;
   browserEnabled: boolean;
   browserAvailable: boolean;
   browserError?: string;
@@ -49,14 +51,13 @@ export function buildToolInventory(context: ToolInventoryContext): CapabilityToo
   }
 
   const hasMcpSearch = context.mcpManager.hasTool("websearch", "search");
-  const webEnabled = context.config.searchProvider !== "off" || hasMcpSearch;
-  push(
-    webFetchSpec,
-    "web",
-    webEnabled,
-    webEnabled ? undefined : "联网搜索已关闭",
-  );
-  const searchEnabled = context.config.searchProvider !== "off" && !hasMcpSearch;
+  const webDisabledReason =
+    context.config.searchProvider === "off"
+      ? "联网搜索已关闭"
+      : "未配置联网搜索 API Key";
+  const webEnabled = context.config.searchProvider !== "off" && context.hasSearchApiKey;
+  push(webFetchSpec, "web", webEnabled, webEnabled ? undefined : webDisabledReason);
+  const searchEnabled = webEnabled && !hasMcpSearch;
   push(
     webSearchSpec,
     "web",
@@ -65,7 +66,7 @@ export function buildToolInventory(context: ToolInventoryContext): CapabilityToo
       ? undefined
       : hasMcpSearch
         ? "已由 MCP websearch 的 search 工具提供"
-        : "联网搜索已关闭",
+        : webDisabledReason,
   );
 
   const browserStatus = !context.browserEnabled

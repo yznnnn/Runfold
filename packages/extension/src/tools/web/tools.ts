@@ -27,7 +27,7 @@ function collectKnownUrls(messages: readonly ChatMessage[]): string[] {
 }
 
 const SEARCH_DISABLED_MESSAGE =
-  "联网搜索未启用或未配置 API Key。请在设置中开启联网搜索，并填写 DeepSeek API Key（或复用已配置的模型 API Key）。";
+  "联网搜索未启用或未配置搜索 API Key。请在设置中开启联网搜索，并填写 DeepSeek API Key。";
 
 export interface WebToolsOptions {
   /** 搜索与网页抓取服务；未配置时调用工具会给出明确错误提示 */

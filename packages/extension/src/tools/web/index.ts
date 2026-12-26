@@ -7,20 +7,19 @@ import { createWebTools } from "./tools.ts";
 export { createWebTools, type WebToolsOptions } from "./tools.ts";
 
 /**
- * web 能力：联网搜索未启用且没有 MCP 搜索工具时返回 null；
- * web_fetch 随能力提供，web_search 仅在需要内置搜索时提供。
+ * web 能力：联网搜索与网页抓取共用独立的搜索服务凭据（searchApiKey），
+ * 不回退复用当前模型的 API Key；未配置可用搜索服务时返回 null。
+ * 存在 MCP 搜索工具时只提供 web_fetch，web_search 由 MCP 工具承担。
  */
 export function createWebCapability(context: CapabilityAssemblyContext): Capability | null {
-  const { config, apiKey, searchApiKey, mcpManager, log } = context;
-  const hasMcpSearch = mcpManager.hasTool("websearch", "search");
-  if (config.searchProvider === "off" && !hasMcpSearch) {
+  const { config, searchApiKey, mcpManager, log } = context;
+  const provider = createSearchProvider(config.searchProvider, searchApiKey);
+  if (!provider) {
     return null;
   }
-  const includeSearch = config.searchProvider !== "off" && !hasMcpSearch;
-  const tools = createWebTools({
-    provider: createSearchProvider(config.searchProvider, searchApiKey?.trim() || apiKey),
-    log,
-  }).filter(
+  const hasMcpSearch = mcpManager.hasTool("websearch", "search");
+  const includeSearch = !hasMcpSearch;
+  const tools = createWebTools({ provider, log }).filter(
     (tool) =>
       tool.spec.name === "web_fetch" ||
       (includeSearch && tool.spec.name === "web_search"),

@@ -11,7 +11,7 @@ import { createWebCapability } from "./web/index.ts";
 /** 能力装配所需的外部依赖与开关：由组合根（extension）提供 */
 export interface CapabilityAssemblyContext {
   config: AgentConfig;
-  apiKey?: string;
+  /** 联网搜索与网页抓取专用的搜索服务凭据，与模型 API Key 隔离 */
   searchApiKey?: string;
   /** 提供时浏览器能力会创建会话级工具；仅构建提示词时可省略 */
   sessionId?: string;

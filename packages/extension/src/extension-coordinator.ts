@@ -228,7 +228,6 @@ export class ExtensionCoordinator {
   ): Capability[] {
     return assembleCapabilities({
       config,
-      apiKey,
       searchApiKey,
       sessionId,
       browserEnabled: this.browserBridge.isEnabled(),
@@ -272,7 +271,7 @@ export class ExtensionCoordinator {
       return;
     }
     const seq = ++this.capabilitySeq;
-    const { config } = await this.configStore.load();
+    const { config, searchApiKey } = await this.configStore.load();
     if (seq !== this.capabilitySeq || !this.webviewViewHost.hasView("history")) {
       return;
     }
@@ -297,6 +296,7 @@ export class ExtensionCoordinator {
         },
         tools: buildToolInventory({
           config,
+          hasSearchApiKey: Boolean(searchApiKey?.trim()),
           browserEnabled,
           browserAvailable: browserRuntime.available,
           ...(browserRuntime.error ? { browserError: browserRuntime.error } : {}),
