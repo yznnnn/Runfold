@@ -1,17 +1,50 @@
-# Code Server Native Agent POC
+# Runfold
 
-在 code-server 中嵌入原生 Agent 的极简 POC：**标准 VS Code 扩展 + React Webview + 自研 TypeScript Agent Core**。
+**See the work unfold.**
 
-这个项目的目标是从零学习 Agent 开发：保留最小、透明、可逐层理解的骨架，不引入 LangChain、Cline SDK 等重型框架，每次只增加一个可验证的能力。
+> **Complexity is inevitable. Obscurity is optional.**
+>
+> 复杂性不可避免，但晦涩并非必然。
+
+Runfold 是一个面向 VS Code 和 code-server 的编程 Agent Harness。它把模型接入你的工作区，让 Agent 能读写代码、运行命令、操作浏览器，也让你看清它是怎样完成任务的。
+
+**Runfold** 这个名字取自 **Run**（执行）和 **Unfold**（展开），两个词共用中间的 `un`。它表达了我想要的交互方式：**让 Agent 执行任务，让你按需展开过程。**
+
+## 为什么做 Runfold
+
+最初，我想亲手写一个 Harness，弄懂它的工作原理，也为下一份工作积累实战经验。从我在编辑器里按下回车，到 Agent 改完一段代码，中间到底发生了什么？模型收到了哪些指令？谁决定它能调用哪些工具？执行结果又怎样影响下一步？
+
+这些问题也来自我每天的使用体验。我用过不少成熟的 Harness，还给 DeepSeek 的 Harness 写了一系列插件，把它调成自己用着顺手的样子。可随着功能越堆越多，工具变得越来越重，我却依然很难回答一个简单的问题：除了我写的那几句话，Harness 还往提示词里加了什么？
+
+既然已经花了这么多精力让别人的工具适应我，为什么不从自己每天都在用的 VS Code 出发，从头做一个？
+
+VS Code 有稳定的扩展接口，已经解决了文件管理、代码编辑和终端交互这些问题。我可以沿用熟悉的工作习惯，把精力放在模型、工具和人如何协作上。借助 code-server，我还可以把同一套工作环境部署到服务器上，从不同平台访问它。
+
+## 我希望 Runfold 成为什么样的工具
+
+假设我让 Agent 修复一个分页问题。它工作时，我只想瞥一眼就知道它在查代码、改文件，还是跑测试。等它说「修好了」，我可能只关心一件事：**它在浏览器里点过「下一页」，确认列表真的更新了吗？**
+
+我希望点开那一步，就能看到它做了什么、看到了什么。再往前追，可以查到它读过哪些文件、给工具传了什么参数，甚至看到 Harness 给模型的系统提示词。写文件或执行命令之前，它会停下来，等我决定是否继续。
+
+对我来说，透明不等于把整屏日志推给用户。**平时看得清进度，需要时查得到细节，关键时刻由人做决定。**
+
+我想把 Runfold 做成一件能代表自己工程理念的作品。即使将来功能越来越多，我仍希望用它的人能看懂 Agent 的每一步，读源码的人也能顺着一个简单的循环，弄懂这一步是怎么发生的。
 
 ## 特性
 
+Runfold 由标准 VS Code 扩展、React Webview 和自研的 TypeScript Agent Core 组成。
+
+- **过程可见**：在会话详情里查看系统提示词，在对话里跟踪工具调用和执行结果，在浏览器标签页里观察 Agent 如何操作网页
 - **极简 Agent Core**：单个 `model -> tool calls -> tool results -> 继续` 循环，零第三方运行时依赖
 - **Pi 风格文件/命令工具**：`read_file`、`write_file`、`edit_file`、`run_command`，外加只读代码检索 `search_files`（文件名 glob + 内容正则）
 - **联网搜索**：`web_search`、`web_fetch` 两个只读工具，基于 DeepSeek Search / Fetch API，回答附带来源链接
 - **审批机制**：写文件与执行命令前弹出审批卡片，由用户允许或拒绝
 - **模型可选**：内置 Mock 模型可离线演示完整链路；采用"协议适配器 + 厂商预设"架构，支持 OpenAI 兼容接口、OpenAI Responses（ChatGPT 订阅 SIWC）与 Anthropic Messages 协议，预置 DeepSeek、MiniMax、Anthropic、ChatGPT 订阅（SIWC）等厂商预设
+- **浏览器控制**：内置无头浏览器，Agent 可以打开网页、点击输入、读取页面结构，画面实时投射到独立的「浏览器」标签页
+- **技能与 MCP**：内置 `windows-shell` 等技能，支持 `/技能名` 手动加载；可启停 MCP 服务器并配置自定义 stdio MCP
 - **Webview 聊天 UI**：流式回复、工具卡片、审批卡片、设置抽屉（模型与能力管理）
+- **会话管理**：每个会话是独立编辑器标签页，支持并排/拆分、历史列表、重命名、删除、自动标题与 JSONL 持久化
+- **多模态与导出**：单条消息最多附 4 张图片；对话可导出为可离线打开的独立 HTML
 - **独立实验环境**：`dev-env/` 下的 code-server 运行时、数据与示例工作区，不影响项目源码
 
 ## 目录结构
@@ -75,6 +108,8 @@ dev-env/
 ```
 
 ## 快速开始
+
+> 注：项目已定名 Runfold，当前源码里的扩展 ID（`poc.native-agent-poc`）、包 scope（`@native-agent/*`）与界面显示名仍沿用旧称 Native Agent，会在首次公开发布前统一更名。以下命令与界面位置以当前代码为准。
 
 ### 环境要求
 
@@ -176,11 +211,14 @@ pwsh scripts/code-server.ps1 --install-extension .\dist\native-agent-poc-<versio
 
 ## 设计思路
 
-1. **Agent Core 与宿主解耦**：`packages/agent-core` 不依赖 `vscode`，只通过 `AgentHost` 接口访问文件、命令与审批。
-2. **单循环**：`AgentSession` 负责模型调用、工具调用、结果回写与终止条件，没有额外编排层。
-3. **工具是契约**：工具不仅提供能力，也承载权限、审批、路径安全和给模型的错误反馈。
-4. **小步演进**：一次只增加一个能运行、能验证的能力，并保持核心代码可读。
-5. **单向依赖与共享契约**：依赖方向为 `agent-core ← protocol ← extension / webview`；UI 消息、能力快照与浏览器面板协议统一放在 `@native-agent/protocol`，内核不承载界面协议，Webview 不直接引用扩展源码；跨包统一从包根导入（`@native-agent/agent-core`、`@native-agent/protocol`）。
+这些原则既是实现时的取舍依据，也是判断一个改动该不该做的标准。
+
+1. **过程可见**：系统提示词、每一步的工具调用与结果、浏览器画面都留在会话里，可以回看、可以追溯。界面默认只展示进度与结果，需要时再展开细节。
+2. **Agent Core 与宿主解耦**：`packages/agent-core` 不依赖 `vscode`，只通过 `AgentHost` 接口访问文件、命令与审批。
+3. **单循环**：`AgentSession` 负责模型调用、工具调用、结果回写与终止条件，没有额外编排层。
+4. **工具是契约**：工具不仅提供能力，也承载权限、审批、路径安全和给模型的错误反馈。
+5. **小步演进**：一次只增加一个能运行、能验证的能力，并保持核心代码可读。
+6. **单向依赖与共享契约**：依赖方向为 `agent-core ← protocol ← extension / webview`；UI 消息、能力快照与浏览器面板协议统一放在 `@native-agent/protocol`，内核不承载界面协议，Webview 不直接引用扩展源码；跨包统一从包根导入（`@native-agent/agent-core`、`@native-agent/protocol`）。
 
 ## Windows 注意事项
 
@@ -190,13 +228,11 @@ code-server 4.151 的 Windows 版会把命令行传入的文件夹路径（`C:\.
 
 更完整的实验环境启动步骤、问题排查和注意事项见 [docs/dev-env.md](docs/dev-env.md)。
 
-## 已知限制与后续方向
+## 后续方向
 
-当前仍是学习型 POC，尚未实现：
-
-- 上下文 token 估算、裁剪与摘要压缩
-- diff 预览、checkpoint 回滚
-- 细粒度审批策略（命令白名单、只读自动放行等）
-- 多工作区、多会话并发
-- OpenAI Responses API、Gemini 原生协议等其他模型协议
-- MCP / 自定义工具扩展机制
+- 在现有 token 估算和上下文裁剪的基础上，探索长会话的摘要压缩
+- 在写入前预览 diff，支持通过 checkpoint 回滚修改
+- 细化审批策略，让用户自行设置命令白名单等规则
+- 完善多工作区和多会话并发支持
+- 扩展模型协议支持，例如 Gemini 原生协议
+- 在现有 MCP 支持的基础上，让用户更方便地接入自定义工具
