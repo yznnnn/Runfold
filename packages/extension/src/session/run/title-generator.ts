@@ -14,6 +14,8 @@ export interface TitleGeneratorOptions {
   sessionManager: SessionManager;
   /** SIWC 动态令牌回调；配置为 ChatGPT 订阅来源时使用 */
   siwcTokenProvider?: () => Promise<string>;
+  /** 可选：经代理转发的 fetch 实现 */
+  modelFetch?: typeof fetch;
 }
 
 /** 新会话标题生成：异步调用当前模型生成简洁标题，失败或超时保留首条消息摘要 */
@@ -36,7 +38,11 @@ export class TitleGenerator {
     try {
       const model = createModelClient(
         { ...config, searchProvider: "off" },
-        { apiKey, tokenProvider: this.options.siwcTokenProvider },
+        {
+          apiKey,
+          tokenProvider: this.options.siwcTokenProvider,
+          ...(this.options.modelFetch ? { fetch: this.options.modelFetch } : {}),
+        },
       );
       const response = await model.complete(
         [

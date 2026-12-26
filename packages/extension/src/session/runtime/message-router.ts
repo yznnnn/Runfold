@@ -5,7 +5,10 @@ import {
   type ImageAttachment,
 } from "@native-agent/agent-core";
 import { listProviderPresets } from "@native-agent/llm";
-import type { ProviderBalance, WebviewToExtensionMessage } from "@native-agent/protocol";
+import type {
+  ModelSourceInfo,
+  WebviewToExtensionMessage,
+} from "@native-agent/protocol";
 import { toPublicConfig, type ConfigStore } from "../../config-store";
 import type { SkillManager } from "../../skills/manager";
 import { normalizeImages, normalizeQuestionResponse } from "../../webview-input";
@@ -31,8 +34,8 @@ export interface SessionMessageRouterOptions {
   openContext(runtime: SessionRuntime, context: ChatContextItem): Promise<void>;
   openUrl(runtime: SessionRuntime, url: string): Promise<void>;
   exportHtml(runtime: SessionRuntime, bodyHtml: string): Promise<void>;
-  getBalance(): ProviderBalance | null;
-  refreshBalance(config: AgentConfig, apiKey: string | undefined): Promise<void>;
+  getSources(): Promise<ModelSourceInfo[]>;
+  activateSource(id: string): Promise<void>;
 }
 
 /**
@@ -48,6 +51,7 @@ export class SessionMessageRouter {
       case "init": {
         await this.options.ensureInitialized();
         const { config, apiKey, searchApiKey } = await configStore.load();
+        const sources = await this.options.getSources();
         viewHost.postToRuntime(runtime, {
           type: "init",
           config: toPublicConfig(config, apiKey, searchApiKey),
@@ -55,6 +59,7 @@ export class SessionMessageRouter {
           busy: runtime.busy,
           systemPrompt: this.options.buildSystemPrompt(config, apiKey, searchApiKey),
           skills: skillManager.getPromptSkills(),
+          sources,
         });
         const loaded = await sessionStore.loadSession(runtime.sessionId);
         viewHost.postToRuntime(runtime, {
@@ -62,12 +67,14 @@ export class SessionMessageRouter {
           sessionId: runtime.sessionId,
           events: loaded?.events ?? [],
         });
-        viewHost.postToRuntime(runtime, { type: "balance", balance: this.options.getBalance() });
         runtime.webviewReady = true;
         for (const context of runtime.pendingContexts.splice(0)) {
           viewHost.postToRuntime(runtime, { type: "context_added", context });
         }
-        void this.options.refreshBalance(config, apiKey);
+        break;
+      }
+      case "activate_source": {
+        await this.options.activateSource(message.id);
         break;
       }
       case "send_prompt": {

@@ -5,6 +5,7 @@ import type {
   ApprovalRequest,
   ChatContextItem,
   ImageAttachment,
+  ModelParams,
   SearchProviderId,
   SessionReplayEvent,
   SessionSummary,
@@ -17,6 +18,23 @@ export interface PublicConfig extends AgentConfig {
   hasSearchApiKey: boolean;
 }
 
+export interface ModelParamOptionInfo {
+  value: string;
+  label: string;
+}
+
+export interface ModelParamFieldInfo {
+  key: string;
+  label: string;
+  kind: "select" | "number";
+  options?: readonly ModelParamOptionInfo[];
+  min?: number;
+  max?: number;
+  step?: number;
+  defaultValue?: string | number;
+  hint?: string;
+}
+
 export interface ModelOptionInfo {
   id: string;
   name?: string;
@@ -25,6 +43,8 @@ export interface ModelOptionInfo {
   supportsVision?: boolean;
   supportsTools?: boolean;
   reasoning?: boolean;
+  /** 该模型支持的可调参数定义（由厂商元数据与协议能力生成） */
+  paramFields?: readonly ModelParamFieldInfo[];
 }
 
 /** 下发给设置界面的厂商预设视图（纯数据，不包含协议兼容细节） */
@@ -50,15 +70,43 @@ export interface SiwcStatusInfo {
   models?: ModelOptionInfo[];
 }
 
-export interface SaveConfigInput {
+/** 已保存的模型来源（设置界面卡片视图） */
+export interface ModelSourceInfo {
+  id: string;
+  name: string;
   provider: AgentProvider;
   baseUrl: string;
   model: string;
+  supportsVision: boolean;
+  contextWindow: number;
+  hasApiKey: boolean;
+  active: boolean;
+  /** 该模型配置保存的参数覆盖值 */
+  params?: ModelParams;
+  /** 剩余额度/余额摘要（该来源提供查询接口且查询成功时展示） */
+  quota?: string;
+}
+
+/** 新增或编辑模型来源 */
+export interface SaveSourceInput {
+  /** 携带 id 表示编辑现有来源，缺省表示新建 */
+  id?: string;
+  name?: string;
+  provider: AgentProvider;
+  baseUrl: string;
+  model?: string;
   apiKey?: string;
-  searchProvider?: SearchProviderId;
-  searchApiKey?: string;
   supportsVision?: boolean;
   contextWindow?: number;
+  params?: ModelParams;
+}
+
+
+
+/** 全局设置（联网搜索，与模型来源解耦） */
+export interface SaveGlobalSettingsInput {
+  searchProvider?: SearchProviderId;
+  searchApiKey?: string;
 }
 
 export interface SessionDetails {
@@ -171,7 +219,11 @@ export type WebviewToExtensionMessage =
   | { type: "delete_session"; id: string }
   | { type: "rename_session"; id: string; title: string }
   | { type: "get_session_details" }
-  | { type: "save_config"; config: SaveConfigInput }
+  | { type: "save_source"; source: SaveSourceInput }
+  | { type: "activate_source"; id: string }
+  | { type: "duplicate_source"; id: string }
+  | { type: "delete_source"; id: string }
+  | { type: "save_global_settings"; settings: SaveGlobalSettingsInput }
   | { type: "siwc_login" }
   | { type: "siwc_logout" }
   | { type: "export_html"; bodyHtml: string }
@@ -195,15 +247,17 @@ export type ExtensionToWebviewMessage =
       systemPrompt: string;
       skills?: AvailableSkillInfo[];
       siwc?: SiwcStatusInfo;
+      sources?: readonly ModelSourceInfo[];
     }
   | { type: "siwc_status"; siwc: SiwcStatusInfo }
+  | { type: "sources_updated"; sources: readonly ModelSourceInfo[] }
+  | { type: "providers_updated"; providers: readonly ProviderPresetInfo[] }
   | { type: "open_settings" }
   | { type: "available_skills"; skills: AvailableSkillInfo[] }
   | { type: "agent_event"; event: AgentEvent }
   | { type: "approval_request"; request: ApprovalRequest }
   | { type: "approval_resolved"; requestId: string; approved: boolean }
   | { type: "config_saved"; config: PublicConfig }
-  | { type: "balance"; balance: ProviderBalance | null }
   | {
       type: "session_list";
       activeId: string | null;

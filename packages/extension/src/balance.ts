@@ -103,6 +103,7 @@ function resolveBalanceProvider(provider: string, baseUrl: string): BalanceProvi
 export async function fetchProviderBalance(
   config: { provider: string; baseUrl: string },
   apiKey: string | undefined,
+  fetchImpl?: typeof fetch,
 ): Promise<ProviderBalance | null> {
   if (!apiKey) {
     return null;
@@ -112,7 +113,8 @@ export async function fetchProviderBalance(
     return null;
   }
   const probe = BALANCE_PROBES[balanceId];
-  const response = await fetch(probe.resolveUrl(config.baseUrl), {
+  const doFetch = fetchImpl ?? fetch;
+  const response = await doFetch(probe.resolveUrl(config.baseUrl), {
     headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" },
     signal: AbortSignal.timeout(BALANCE_TIMEOUT_MS),
   });

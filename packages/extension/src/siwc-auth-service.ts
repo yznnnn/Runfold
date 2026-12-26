@@ -11,6 +11,8 @@ import {
 export interface SiwcAuthServiceOptions {
   dataDir: string;
   log: (line: string) => void;
+  /** 可选：经代理转发的 fetch 实现 */
+  fetch?: typeof fetch;
 }
 
 /**
@@ -24,6 +26,7 @@ export class SiwcAuthService {
     this.manager = new SiwcAuthManager({
       filePath: path.join(options.dataDir, "siwc.json"),
       log: (line) => options.log(line),
+      ...(options.fetch ? { fetchImpl: options.fetch } : {}),
     });
   }
 
@@ -59,6 +62,10 @@ export class SiwcAuthService {
 
   async listModels(baseUrl: string): Promise<ModelMetadata[]> {
     const token = await this.manager.getAccessToken();
-    return fetchProviderModels({ provider: "openai-siwc", baseUrl }, token);
+    return fetchProviderModels(
+      { provider: "openai-siwc", baseUrl },
+      token,
+      this.options.fetch ? { fetchImpl: this.options.fetch } : undefined,
+    );
   }
 }

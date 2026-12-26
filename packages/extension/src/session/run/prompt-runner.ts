@@ -38,9 +38,12 @@ export interface PromptRunnerOptions {
     sessionId?: string,
   ): Capability[];
   buildSystemPromptFromCapabilities(capabilities: readonly Capability[]): string;
-  refreshBalance(config: AgentConfig, apiKey: string | undefined): Promise<void>;
+  /** 单轮运行结束后刷新各来源剩余额度/余额 */
+  refreshQuota(): Promise<void>;
   /** SIWC 动态令牌回调；配置为 ChatGPT 订阅来源时使用 */
   siwcTokenProvider?: () => Promise<string>;
+  /** 可选：经代理转发的 fetch 实现，供模型请求复用 */
+  modelFetch?: typeof fetch;
 }
 
 /** 单轮对话执行器：驱动 AgentSession，并将事件记录与标题生成分别委托出去 */
@@ -53,6 +56,7 @@ export class PromptRunner {
       sessionStore: options.sessionStore,
       sessionManager: options.sessionManager,
       siwcTokenProvider: options.siwcTokenProvider,
+      modelFetch: options.modelFetch,
     });
   }
 
@@ -105,8 +109,6 @@ export class PromptRunner {
   ): Promise<void> {
     const { output, configStore, sessionStore, viewHost, sessionManager } = this.options;
     const sessionId = runtime.sessionId;
-    let activeConfig: AgentConfig | undefined;
-    let activeApiKey: string | undefined;
     const recorder = new TurnRecorder({
       runtime,
       sessionId,
@@ -126,8 +128,6 @@ export class PromptRunner {
     try {
       await this.options.ensureInitialized();
       const { config, apiKey, searchApiKey } = await configStore.load();
-      activeConfig = config;
-      activeApiKey = apiKey;
       const modelLabel = modelDisplayName(config);
       runtime.turnCounter += 1;
       const turnId = `t${runtime.turnCounter}`;
@@ -190,7 +190,11 @@ export class PromptRunner {
       const debugPrompt = process.env.NATIVE_AGENT_DEBUG_PROMPT === "1";
       const model = createModelClient(
         config,
-        { apiKey, tokenProvider: this.options.siwcTokenProvider },
+        {
+          apiKey,
+          tokenProvider: this.options.siwcTokenProvider,
+          ...(this.options.modelFetch ? { fetch: this.options.modelFetch } : {}),
+        },
         debugPrompt ? (line) => output.appendLine(line) : undefined,
       );
       output.appendLine(
@@ -218,9 +222,7 @@ export class PromptRunner {
       if (runId === runtime.runSeq) {
         runtime.busy = false;
         runtime.abortController = undefined;
-        if (activeConfig) {
-          void this.options.refreshBalance(activeConfig, activeApiKey);
-        }
+        void this.options.refreshQuota();
         sessionManager.releaseRuntime(runtime);
         sessionManager.broadcastSessionList();
       }

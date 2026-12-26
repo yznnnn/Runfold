@@ -8,7 +8,10 @@ import {
   type UserQuestionRequest,
   type UserQuestionResponse,
 } from "@native-agent/agent-core";
-import type { ProviderBalance, WebviewToExtensionMessage } from "@native-agent/protocol";
+import type {
+  ModelSourceInfo,
+  WebviewToExtensionMessage,
+} from "@native-agent/protocol";
 import type { ConfigStore } from "../../config-store";
 import type { SkillManager } from "../../skills/manager";
 import { isSafeFileId } from "../../storage";
@@ -47,8 +50,8 @@ export interface SessionManagerOptions {
   openUrl(runtime: SessionRuntime, url: string): Promise<void>;
   exportHtml(runtime: SessionRuntime, bodyHtml: string): Promise<void>;
   closeBrowserSession(sessionId: string): Promise<void>;
-  getBalance(): ProviderBalance | null;
-  refreshBalance(config: AgentConfig, apiKey: string | undefined): Promise<void>;
+  getSources(): Promise<ModelSourceInfo[]>;
+  activateSource(id: string): Promise<void>;
 }
 
 /**
@@ -96,8 +99,8 @@ export class SessionManager {
       openContext: (runtime, context) => options.openContext(runtime, context),
       openUrl: (runtime, url) => options.openUrl(runtime, url),
       exportHtml: (runtime, bodyHtml) => options.exportHtml(runtime, bodyHtml),
-      getBalance: () => options.getBalance(),
-      refreshBalance: (config, apiKey) => options.refreshBalance(config, apiKey),
+      getSources: () => options.getSources(),
+      activateSource: (id) => options.activateSource(id),
     });
   }
 

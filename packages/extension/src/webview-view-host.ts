@@ -1,10 +1,12 @@
 import * as crypto from "node:crypto";
 import * as vscode from "vscode";
 import type { AgentConfig } from "@native-agent/agent-core";
-import { listProviderPresets } from "@native-agent/llm";
 import type {
   ExtensionToWebviewMessage,
-  SaveConfigInput,
+  ModelSourceInfo,
+  ProviderPresetInfo,
+  SaveGlobalSettingsInput,
+  SaveSourceInput,
   SiwcStatusInfo,
   WebviewToExtensionMessage,
 } from "@native-agent/protocol";
@@ -25,7 +27,14 @@ export interface WebviewViewActions {
   createNewSession(): Promise<void>;
   deleteSession(id: string): Promise<void>;
   renameSession(id: string, title: string): Promise<void>;
-  saveConfig(input: SaveConfigInput): Promise<void>;
+  saveSource(input: SaveSourceInput): Promise<void>;
+  duplicateSource(id: string): Promise<void>;
+  deleteSource(id: string): Promise<void>;
+  saveGlobalSettings(input: SaveGlobalSettingsInput): Promise<void>;
+  /** 当前厂商预设（已合并动态获取的模型列表） */
+  getProviders(): readonly ProviderPresetInfo[];
+  /** 当前模型来源列表（含剩余额度摘要），并触发额度异步刷新 */
+  getSources(): Promise<ModelSourceInfo[]>;
   getSiwcStatus(): Promise<SiwcStatusInfo>;
   siwcLogin(): Promise<void>;
   siwcLogout(): Promise<void>;
@@ -152,14 +161,16 @@ export class WebviewViewHost {
       await actions.ensureInitialized();
       const { config, apiKey, searchApiKey } = await configStore.load();
       const siwc = await actions.getSiwcStatus();
+      const sources = await actions.getSources();
       this.post(kind, {
         type: "init",
         config: toPublicConfig(config, apiKey, searchApiKey),
-        providers: listProviderPresets(),
+        providers: actions.getProviders(),
         busy: false,
         systemPrompt: actions.buildSystemPrompt(config, apiKey, searchApiKey),
         skills: skillManager.getPromptSkills(),
         ...(siwc ? { siwc } : {}),
+        sources,
       });
       actions.broadcastSessionList();
       actions.broadcastCapabilities();
@@ -188,8 +199,20 @@ export class WebviewViewHost {
         await actions.renameSession(message.id, message.title);
         break;
       }
-      case "save_config": {
-        await actions.saveConfig(message.config);
+      case "save_source": {
+        await actions.saveSource(message.source);
+        break;
+      }
+      case "duplicate_source": {
+        await actions.duplicateSource(message.id);
+        break;
+      }
+      case "delete_source": {
+        await actions.deleteSource(message.id);
+        break;
+      }
+      case "save_global_settings": {
+        await actions.saveGlobalSettings(message.settings);
         break;
       }
       case "siwc_login": {

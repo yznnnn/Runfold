@@ -16,7 +16,7 @@
     "version:minor": "node scripts/bump-version.mjs minor",
     "version:major": "node scripts/bump-version.mjs major",
     "release:local": "pnpm run check && pnpm run test && pnpm run package",
-    "test": "pnpm run test:core && pnpm run test:llm && pnpm run test:webview && pnpm run test:markdown && pnpm run test:toolkit && pnpm run test:mcp && pnpm run test:websearch && pnpm run test:browser && pnpm run test:browser-viewport && pnpm run test:browser-refs && pnpm run test:browser-tools && pnpm run test:session-log",
+    "test": "pnpm run test:core && pnpm run test:llm && pnpm run test:webview && pnpm run test:markdown && pnpm run test:toolkit && pnpm run test:mcp && pnpm run test:websearch && pnpm run test:browser && pnpm run test:browser-viewport && pnpm run test:browser-refs && pnpm run test:browser-tools && pnpm run test:session-log && pnpm run test:config && pnpm run test:network && pnpm run test:quota",
     "test:core": "node --experimental-transform-types --test packages/agent-core/test/loop.test.mjs packages/agent-core/test/context.test.mjs packages/agent-core/test/system-prompt.test.mjs",
     "test:llm": "node --experimental-transform-types --test packages/llm/test/llm.test.mjs packages/llm/test/anthropic.test.mjs packages/llm/test/responses.test.mjs packages/llm/test/catalog.test.mjs packages/llm/test/provider-api.test.mjs packages/llm/test/siwc.test.mjs",
     "test:webview": "node --experimental-transform-types --test packages/webview/test/session-state.test.mjs packages/webview/test/composer-segments.test.mjs",
@@ -29,6 +29,9 @@
     "test:browser-refs": "node --experimental-transform-types --test packages/extension/test/browser-refs.test.mjs",
     "test:browser-tools": "node --experimental-transform-types --test packages/extension/test/browser-tool-format.test.mjs",
     "test:session-log": "node --experimental-transform-types --test packages/extension/test/session-log-format.test.mjs",
+    "test:config": "node --experimental-transform-types --test packages/extension/test/config-store.test.mjs",
+    "test:network": "node --experimental-transform-types --test packages/extension/test/network-proxy.test.mjs",
+    "test:quota": "node --experimental-transform-types --test packages/extension/test/source-quota.test.mjs",
     "eval:windows-skill": "node scripts/eval-windows-skill.mjs --mode both --markdown docs/windows-skill-eval.md"
   },
   "devDependencies": {
