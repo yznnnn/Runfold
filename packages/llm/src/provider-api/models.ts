@@ -52,6 +52,10 @@ function normalizeDeepSeekModels(payload: unknown, preset: ProviderPreset): Mode
           (value): value is string => typeof value === "string" && value.length > 0,
         )
       : undefined;
+    const defaultReasoningEffort =
+      typeof effort.default_level === "string" && effort.default_level.trim()
+        ? effort.default_level.trim()
+        : undefined;
     const name = typeof record.name === "string" && record.name.trim() ? record.name.trim() : undefined;
     const supportsVision = inputModalities
       ? inputModalities.includes("image")
@@ -71,6 +75,7 @@ function normalizeDeepSeekModels(payload: unknown, preset: ProviderPreset): Mode
       supportsTools: local?.supportsTools ?? false,
       reasoning,
       ...(reasoningEfforts && reasoningEfforts.length > 0 ? { reasoningEfforts } : {}),
+      ...(defaultReasoningEffort ? { defaultReasoningEffort } : {}),
     });
   }
   return models;
@@ -108,7 +113,30 @@ function normalizeMiniMaxModels(payload: unknown, preset: ProviderPreset): Model
   return models;
 }
 
-/** SIWC 模型目录：GET /v1/models 返回 models[]，取 slug / display_name，仅保留 visibility=list */
+function readReasoningEfforts(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const efforts: string[] = [];
+  for (const item of value) {
+    if (typeof item === "string" && item.trim()) {
+      efforts.push(item.trim());
+    } else if (item && typeof item === "object") {
+      const effort = (item as Record<string, unknown>).effort;
+      if (typeof effort === "string" && effort.trim()) {
+        efforts.push(effort.trim());
+      }
+    }
+  }
+  const unique = [...new Set(efforts)];
+  return unique.length > 0 ? unique : undefined;
+}
+
+/**
+ * SIWC 模型目录：GET /v1/models 返回 models[]，取 slug / display_name 与能力元数据。
+ * 返回该账号下全部模型（含 visibility=hide 的遗留/内部模型），构建上下文窗口、视觉、
+ * 推理档位等能力字段并优先采用上游返回值。
+ */
 function normalizeSiwcModels(payload: unknown, preset: ProviderPreset): ModelMetadata[] {
   const root = asRecord(payload);
   if (!Array.isArray(root.models)) {
@@ -123,23 +151,59 @@ function normalizeSiwcModels(payload: unknown, preset: ProviderPreset): ModelMet
     if (!id || seen.has(id)) {
       continue;
     }
-    if (typeof record.visibility === "string" && record.visibility !== "list") {
-      continue;
-    }
     seen.add(id);
     const local = localById.get(id);
     const displayName =
       typeof record.display_name === "string" && record.display_name.trim()
         ? record.display_name.trim()
         : undefined;
+    const inputModalities = Array.isArray(record.input_modalities)
+      ? record.input_modalities.filter((value): value is string => typeof value === "string")
+      : undefined;
+    const reasoningEfforts = readReasoningEfforts(record.supported_reasoning_levels);
+    const defaultReasoningEffort =
+      typeof record.default_reasoning_level === "string" && record.default_reasoning_level.trim()
+        ? record.default_reasoning_level.trim()
+        : undefined;
+    const verbosityLevels = record.support_verbosity === true ? ["low", "medium", "high"] : undefined;
+    const defaultVerbosity =
+      typeof record.default_verbosity === "string" && record.default_verbosity.trim()
+        ? record.default_verbosity.trim()
+        : undefined;
+    const serviceTiers = Array.isArray(record.service_tiers)
+      ? record.service_tiers
+          .map((item) => asRecord(item))
+          .map((item) => ({
+            id: typeof item.id === "string" ? item.id.trim() : "",
+            ...(typeof item.name === "string" && item.name.trim() ? { name: item.name.trim() } : {}),
+            ...(typeof item.description === "string" && item.description.trim()
+              ? { description: item.description.trim() }
+              : {}),
+          }))
+          .filter((item) => item.id.length > 0)
+      : undefined;
+    const contextWindow =
+      positiveInt(record.context_window) ?? local?.contextWindow ?? preset.defaultContextWindow;
+    const maxOutputTokens = positiveInt(record.max_output_tokens) ?? local?.maxOutputTokens;
+    const supportsVision = inputModalities
+      ? inputModalities.includes("image")
+      : (local?.supportsVision ?? preset.defaultSupportsVision);
+    const reasoning = reasoningEfforts ? true : (local?.reasoning ?? false);
     models.push({
       id,
       ...(displayName ? { name: displayName } : local?.name ? { name: local.name } : {}),
-      contextWindow: local?.contextWindow ?? preset.defaultContextWindow,
-      ...(local?.maxOutputTokens !== undefined ? { maxOutputTokens: local.maxOutputTokens } : {}),
-      supportsVision: local?.supportsVision ?? preset.defaultSupportsVision,
+      contextWindow,
+      ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
+      supportsVision,
       supportsTools: local?.supportsTools ?? true,
-      reasoning: local?.reasoning ?? false,
+      reasoning,
+      ...(reasoningEfforts ? { reasoningEfforts } : {}),
+      ...(defaultReasoningEffort ? { defaultReasoningEffort } : {}),
+      ...(verbosityLevels ? { verbosityLevels } : {}),
+      ...(defaultVerbosity ? { defaultVerbosity } : {}),
+      ...(serviceTiers && serviceTiers.length > 0 ? { serviceTiers } : {}),
+      defaultServiceTier:
+        typeof record.default_service_tier === "string" ? record.default_service_tier : null,
     });
   }
   return models;

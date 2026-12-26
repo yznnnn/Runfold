@@ -9,6 +9,12 @@ export type AuthMode = "api-key" | "siwc";
 
 export type QuotaProviderId = "minimax-mplan";
 
+export interface ModelServiceTier {
+  id: string;
+  name?: string;
+  description?: string;
+}
+
 export interface ModelMetadata {
   id: string;
   name?: string;
@@ -18,6 +24,11 @@ export interface ModelMetadata {
   supportsTools?: boolean;
   reasoning?: boolean;
   reasoningEfforts?: readonly string[];
+  defaultReasoningEffort?: string;
+  verbosityLevels?: readonly string[];
+  defaultVerbosity?: string;
+  serviceTiers?: readonly ModelServiceTier[];
+  defaultServiceTier?: string | null;
 }
 
 /** OpenAI 兼容协议下按预设声明的少量差异，能由适配器宽容处理的别名不放进来 */

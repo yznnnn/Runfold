@@ -3,6 +3,19 @@ export type AgentProvider = string;
 
 export type SearchProviderId = "off" | "deepseek";
 
+/** 模型可调参数键（具体支持项由模型元数据决定） */
+export type ModelParamKey =
+  | "reasoningEffort"
+  | "temperature"
+  | "topP"
+  | "maxOutputTokens"
+  | "verbosity"
+  | "serviceTier"
+  | "thinkingBudgetTokens";
+
+export type ModelParamValue = string | number;
+export type ModelParams = Partial<Record<ModelParamKey, ModelParamValue>>;
+
 export interface AgentConfig {
   provider: AgentProvider;
   baseUrl: string;
@@ -12,6 +25,8 @@ export interface AgentConfig {
   supportsVision: boolean;
   /** 模型上下文窗口大小（tokens），用于上下文预算与历史裁剪 */
   contextWindow: number;
+  /** 该模型的生成参数覆盖值；缺省项不发送给上游 */
+  params?: ModelParams;
 }
 
 export interface ToolCall {

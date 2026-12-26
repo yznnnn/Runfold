@@ -6,9 +6,11 @@ import {
   MockModelClient,
   OpenAICompatibleModelClient,
   ResponsesModelClient,
+  buildModelParamFields,
   createModelClient,
   findProviderPreset,
   listProviderPresets,
+  normalizeModelParams,
   resolveProviderPreset,
 } from "../src/index.ts";
 
@@ -112,6 +114,18 @@ test("DeepSeek 与 MiniMax 预设：协议、默认值与兼容参数", () => {
     ),
     true,
   );
+  assert.equal(
+    minimax.models.some(
+      (model) =>
+        model.id === "DeepSeek-Flash" &&
+        model.contextWindow === 1_048_576 &&
+        model.maxOutputTokens === 393_216 &&
+        model.supportsVision === true &&
+        model.supportsTools === true &&
+        model.reasoning === true,
+    ),
+    true,
+  );
 });
 
 test("ChatGPT 订阅（SIWC）预设：Responses 协议与动态模型列表", () => {
@@ -122,6 +136,68 @@ test("ChatGPT 订阅（SIWC）预设：Responses 协议与动态模型列表", (
   assert.equal(siwc.modelsApi, "siwc");
   assert.equal(siwc.defaultSupportsVision, true);
   assert.equal(siwc.models.length, 0);
+});
+
+test("模型参数 schema 按协议能力生成并带厂商默认值，非法值被归一化", () => {
+  const siwcModel = {
+    id: "gpt-6.3-astra",
+    contextWindow: 272_000,
+    supportsVision: true,
+    reasoning: true,
+    reasoningEfforts: ["low", "medium", "high"],
+    defaultReasoningEffort: "low",
+    verbosityLevels: ["low", "medium", "high"],
+    defaultVerbosity: "low",
+    serviceTiers: [{ id: "priority", name: "Fast" }],
+    defaultServiceTier: null,
+  };
+  const siwcFields = buildModelParamFields("openai-siwc", "openai-responses", siwcModel);
+  assert.deepEqual(
+    siwcFields.map((field) => field.key),
+    ["reasoningEffort", "verbosity", "serviceTier"],
+  );
+  assert.equal(siwcFields[0].defaultValue, "low");
+  assert.equal(siwcFields[1].defaultValue, "low");
+  assert.equal(siwcFields[2].defaultValue, "");
+  assert.deepEqual(
+    normalizeModelParams(siwcFields, {
+      reasoningEffort: "high",
+      verbosity: "invalid",
+      serviceTier: "priority",
+    }),
+    { reasoningEffort: "high", verbosity: "low", serviceTier: "priority" },
+  );
+
+  const deepseekPreset = resolveProviderPreset("deepseek");
+  const deepseekModel = deepseekPreset.models[0];
+  const dsFields = buildModelParamFields("deepseek", "openai-chat", deepseekModel);
+  assert.deepEqual(
+    dsFields.map((field) => field.key),
+    ["reasoningEffort", "temperature", "topP", "maxOutputTokens"],
+  );
+  const defaults = normalizeModelParams(dsFields, {});
+  assert.equal(defaults.reasoningEffort, "high");
+  assert.equal(defaults.temperature, 1);
+  assert.equal(defaults.topP, 1);
+  assert.equal(defaults.maxOutputTokens, 65_536);
+  const clamped = normalizeModelParams(dsFields, {
+    temperature: 9,
+    topP: -1,
+    maxOutputTokens: 9_999_999,
+  });
+  assert.equal(clamped.temperature, 2);
+  assert.equal(clamped.topP, 0);
+  assert.equal(clamped.maxOutputTokens, 393_216);
+
+  const anthropicFields = buildModelParamFields(
+    "anthropic",
+    "anthropic",
+    resolveProviderPreset("anthropic").models[0],
+  );
+  assert.deepEqual(
+    anthropicFields.map((field) => field.key),
+    ["reasoningEffort", "maxOutputTokens"],
+  );
 });
 
 test("工厂按预设协议分发适配器", () => {

@@ -14,6 +14,7 @@ import type {
 import type {
   ChatMessage,
   ModelClient,
+  ModelParams,
   ModelRequestOptions,
   ModelResponse,
   TokenUsage,
@@ -143,6 +144,10 @@ export interface AnthropicOptions {
   apiKey?: string;
   model: string;
   maxTokens?: number;
+  /** 模型生成参数覆盖值 */
+  params?: ModelParams;
+  /** 可选：自定义 fetch 实现（如经代理转发） */
+  fetch?: typeof fetch;
   /** 调试日志回调：由宿主在开启调试开关时注入，用于输出实际发送的提示词 */
   debug?: (line: string) => void;
 }
@@ -166,6 +171,7 @@ export class AnthropicModelClient implements ModelClient {
     this.client = new Anthropic({
       apiKey: apiKey || "unused",
       baseURL: normalizeBaseUrl(options.baseUrl),
+      ...(options.fetch ? { fetch: options.fetch } : {}),
       // 本地代理网关通常无需鉴权，显式置空 Authorization 避免发送占位密钥
       ...(apiKey ? {} : { defaultHeaders: { Authorization: null } }),
     });
@@ -259,11 +265,22 @@ export class AnthropicModelClient implements ModelClient {
     const systemTexts = messages
       .filter((message) => message.role === "system" && message.content)
       .map((message) => message.content);
+    const p = this.options.params;
     const params: MessageCreateParamsBase = {
       model: this.options.model,
-      max_tokens: this.options.maxTokens ?? DEFAULT_MAX_TOKENS,
+      max_tokens:
+        (typeof p?.maxOutputTokens === "number" ? p.maxOutputTokens : undefined) ??
+        this.options.maxTokens ??
+        DEFAULT_MAX_TOKENS,
       messages: this.toMessages(messages),
     };
+    if (typeof p?.reasoningEffort === "string" && p.reasoningEffort) {
+      params.output_config = {
+        effort: p.reasoningEffort as NonNullable<
+          NonNullable<MessageCreateParamsBase["output_config"]>["effort"]
+        >,
+      };
+    }
     if (systemTexts.length > 0) {
       params.system = systemTexts.join("\n\n");
     }

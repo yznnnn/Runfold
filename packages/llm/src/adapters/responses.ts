@@ -3,6 +3,7 @@ import type { ResponseCreateParamsStreaming } from "openai/resources/responses/r
 import type {
   ChatMessage,
   ModelClient,
+  ModelParams,
   ModelRequestOptions,
   ModelResponse,
   TokenUsage,
@@ -282,6 +283,10 @@ export interface ResponsesModelOptions {
   apiKey?: string;
   /** 动态访问令牌提供者（如 SIWC OAuth token），优先于 apiKey */
   tokenProvider?: () => Promise<string>;
+  /** 模型生成参数覆盖值 */
+  params?: ModelParams;
+  /** 可选：自定义 fetch 实现（如经代理转发） */
+  fetch?: typeof fetch;
   /** 调试日志回调：由宿主在开启调试开关时注入，用于输出实际发送的提示词 */
   debug?: (line: string) => void;
 }
@@ -301,6 +306,7 @@ export class ResponsesModelClient implements ModelClient {
     return new OpenAI({
       apiKey: apiKey || "unused",
       baseURL: this.options.baseUrl.replace(/\/+$/, ""),
+      ...(this.options.fetch ? { fetch: this.options.fetch } : {}),
       // 本地网关或未配置鉴权时显式置空 Authorization，避免发送占位密钥
       ...(apiKey ? {} : { defaultHeaders: { Authorization: null } }),
     });
@@ -344,6 +350,18 @@ export class ResponsesModelClient implements ModelClient {
       store: false,
       stream: true,
     };
+    const params = this.options.params;
+    if (params) {
+      if (typeof params.reasoningEffort === "string" && params.reasoningEffort) {
+        body.reasoning = { effort: params.reasoningEffort };
+      }
+      if (typeof params.verbosity === "string" && params.verbosity) {
+        body.text = { verbosity: params.verbosity };
+      }
+      if (typeof params.serviceTier === "string" && params.serviceTier) {
+        body.service_tier = params.serviceTier;
+      }
+    }
     if (instructions) {
       body.instructions = instructions;
     }

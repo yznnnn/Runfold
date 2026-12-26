@@ -21,6 +21,8 @@ export class ProviderApiError extends Error {
 export interface ProviderApiOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** 可选：自定义 fetch 实现（如经代理转发），缺省使用全局 fetch */
+  fetchImpl?: typeof fetch;
 }
 
 export interface ProviderApiConfig {

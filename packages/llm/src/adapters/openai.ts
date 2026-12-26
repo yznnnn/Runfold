@@ -6,6 +6,7 @@ import type {
 import type {
   ChatMessage,
   ModelClient,
+  ModelParams,
   ModelRequestOptions,
   ModelResponse,
   TokenUsage,
@@ -202,6 +203,10 @@ export interface OpenAICompatibleOptions {
   apiKey?: string;
   model: string;
   compat?: OpenAICompatOptions;
+  /** 模型生成参数覆盖值（由模型配置保存） */
+  params?: ModelParams;
+  /** 可选：自定义 fetch 实现（如经代理转发） */
+  fetch?: typeof fetch;
   /** 调试日志回调：由宿主在开启调试开关时注入，用于输出实际发送的提示词 */
   debug?: (line: string) => void;
 }
@@ -219,6 +224,7 @@ export class OpenAICompatibleModelClient implements ModelClient {
     this.client = new OpenAI({
       apiKey: apiKey || "unused",
       baseURL: options.baseUrl.replace(/\/+$/, ""),
+      ...(options.fetch ? { fetch: options.fetch } : {}),
       // 本地模型网关通常无需鉴权，显式置空 Authorization 避免发送占位密钥
       ...(apiKey ? {} : { defaultHeaders: { Authorization: null } }),
     });
@@ -255,6 +261,21 @@ export class OpenAICompatibleModelClient implements ModelClient {
       messages: toOpenAIMessages(messages),
       stream,
     };
+    const params = this.options.params;
+    if (params) {
+      if (typeof params.temperature === "number") {
+        body.temperature = params.temperature;
+      }
+      if (typeof params.topP === "number") {
+        body.top_p = params.topP;
+      }
+      if (typeof params.maxOutputTokens === "number") {
+        body.max_tokens = params.maxOutputTokens;
+      }
+      if (typeof params.reasoningEffort === "string" && params.reasoningEffort) {
+        body.reasoning_effort = params.reasoningEffort;
+      }
+    }
     if (stream && this.options.compat?.streamUsage !== false) {
       body.stream_options = { include_usage: true };
     }

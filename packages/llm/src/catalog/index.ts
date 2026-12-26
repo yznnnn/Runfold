@@ -13,6 +13,8 @@ export type {
 } from "./types.ts";
 export { MODEL_CATALOG } from "./models.ts";
 export { PROVIDER_PRESETS } from "./providers.ts";
+export { buildModelParamFields, normalizeModelParams } from "./params.ts";
+export type { ModelParamField, ModelParamOption } from "./params.ts";
 
 export const DEFAULT_PROVIDER_ID = "mock";
 

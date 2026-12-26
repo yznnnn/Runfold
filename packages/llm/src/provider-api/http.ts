@@ -26,8 +26,9 @@ export async function requestProviderJson(
   const timeout = AbortSignal.timeout(options?.timeoutMs ?? DEFAULT_PROVIDER_API_TIMEOUT_MS);
   const signal = options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   let response: Response;
+  const fetchImpl = options?.fetchImpl ?? fetch;
   try {
-    response = await fetch(url, {
+    response = await fetchImpl(url, {
       method: "GET",
       headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" },
       signal,

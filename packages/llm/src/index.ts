@@ -10,6 +10,8 @@ export interface ModelCredential {
   apiKey?: string;
   /** 动态获取访问令牌的回调；SIWC 预设下优先于 apiKey */
   tokenProvider?: () => Promise<string>;
+  /** 可选：自定义 fetch 实现（如经代理转发） */
+  fetch?: typeof fetch;
 }
 
 function resolveCredential(credential?: string | ModelCredential): ModelCredential {
@@ -32,7 +34,14 @@ export function createModelClient(
     return new MockModelClient();
   }
   if (preset.protocol === "anthropic") {
-    return new AnthropicModelClient({ baseUrl, apiKey: resolved.apiKey, model, debug });
+    return new AnthropicModelClient({
+      baseUrl,
+      apiKey: resolved.apiKey,
+      model,
+      ...(config.params ? { params: config.params } : {}),
+      debug,
+      ...(resolved.fetch ? { fetch: resolved.fetch } : {}),
+    });
   }
   if (preset.protocol === "openai-responses") {
     return new ResponsesModelClient({
@@ -40,7 +49,9 @@ export function createModelClient(
       model,
       apiKey: resolved.apiKey,
       tokenProvider: resolved.tokenProvider,
+      ...(config.params ? { params: config.params } : {}),
       debug,
+      ...(resolved.fetch ? { fetch: resolved.fetch } : {}),
     });
   }
   return new OpenAICompatibleModelClient({
@@ -48,7 +59,9 @@ export function createModelClient(
     apiKey: resolved.apiKey,
     model,
     compat: preset.compat,
+    ...(config.params ? { params: config.params } : {}),
     debug,
+    ...(resolved.fetch ? { fetch: resolved.fetch } : {}),
   });
 }
 
@@ -60,10 +73,13 @@ export {
   DEFAULT_PROVIDER_ID,
   MODEL_CATALOG,
   PROVIDER_PRESETS,
+  buildModelParamFields,
   findProviderPreset,
   listProviderPresets,
+  normalizeModelParams,
   resolveProviderPreset,
 } from "./catalog/index.ts";
+export type { ModelParamField, ModelParamOption } from "./catalog/index.ts";
 export type {
   AuthMode,
   BalanceProviderId,
@@ -75,6 +91,7 @@ export type {
   QuotaProviderId,
 } from "./catalog/index.ts";
 export { ProviderApiError, fetchProviderModels, fetchProviderQuota } from "./provider-api/index.ts";
+export { createProxyFetch } from "./shared/proxy.ts";
 export type {
   ProviderApiConfig,
   ProviderApiErrorCode,

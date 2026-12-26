@@ -119,15 +119,28 @@ test("MiniMax 模型列表：仅 id 时与本地能力目录合并，未知模�
   assert.equal(legacy.reasoning, false);
 });
 
-test("SIWC 模型列表：解析 models[].slug 与 display_name，仅保留 visibility=list", async () => {
+test("SIWC 模型列表：解析全部模型与能力元数据（含 visibility=hide）", async () => {
   let captured;
   globalThis.fetch = async (url, init) => {
     captured = { url: String(url), headers: new Headers(init.headers) };
     return jsonResponse({
       models: [
-        { slug: "gpt-6.2-sol", display_name: "GPT-6.2 Sol", visibility: "list" },
+        {
+          slug: "gpt-6.2-sol",
+          display_name: "GPT-6.2 Sol",
+          visibility: "list",
+          context_window: 500_000,
+          input_modalities: ["text", "image"],
+          supported_reasoning_levels: [{ effort: "low" }, { effort: "high" }],
+        },
         { slug: "gpt-6.2-sol", display_name: "重复项", visibility: "list" },
-        { slug: "gpt-internal", display_name: "Internal", visibility: "hide" },
+        {
+          slug: "gpt-internal",
+          display_name: "Internal",
+          visibility: "hide",
+          context_window: 272_000,
+          input_modalities: ["text"],
+        },
         { slug: "gpt-6.1-mini", visibility: "list" },
       ],
     });
@@ -142,15 +155,22 @@ test("SIWC 模型列表：解析 models[].slug 与 display_name，仅保留 visi
   assert.equal(captured.headers.get("authorization"), "Bearer oauth-token");
   assert.deepEqual(
     models.map((model) => model.id),
-    ["gpt-6.2-sol", "gpt-6.1-mini"],
+    ["gpt-6.2-sol", "gpt-internal", "gpt-6.1-mini"],
   );
   const sol = models[0];
   assert.equal(sol.name, "GPT-6.2 Sol");
-  assert.equal(sol.contextWindow, 128_000);
+  assert.equal(sol.contextWindow, 500_000);
   assert.equal(sol.supportsVision, true);
   assert.equal(sol.supportsTools, true);
-  assert.equal(sol.reasoning, false);
-  assert.equal(models[1].name, undefined);
+  assert.equal(sol.reasoning, true);
+  assert.deepEqual(sol.reasoningEfforts, ["low", "high"]);
+  const hidden = models[1];
+  assert.equal(hidden.name, "Internal");
+  assert.equal(hidden.contextWindow, 272_000);
+  assert.equal(hidden.supportsVision, false);
+  assert.equal(hidden.reasoning, false);
+  assert.equal(models[2].name, undefined);
+  assert.equal(models[2].contextWindow, 128_000);
 });
 
 test("模型列表错误：缺少 Key、未支持来源与 HTTP 错误", async () => {

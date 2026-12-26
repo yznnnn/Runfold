@@ -10,6 +10,7 @@ export const MODEL_CATALOG = {
     {
       id: "gpt-4o-mini",
       contextWindow: 128_000,
+      maxOutputTokens: 16_384,
       supportsVision: true,
       supportsTools: true,
       reasoning: false,
@@ -21,6 +22,7 @@ export const MODEL_CATALOG = {
     {
       id: "claude-sonnet-4-5",
       contextWindow: 200_000,
+      maxOutputTokens: 64_000,
       supportsVision: true,
       supportsTools: true,
       reasoning: true,
@@ -34,6 +36,8 @@ export const MODEL_CATALOG = {
       supportsVision: true,
       supportsTools: true,
       reasoning: true,
+      reasoningEfforts: ["low", "high", "max"],
+      defaultReasoningEffort: "high",
     },
     {
       id: "deepseek-v4-pro",
@@ -42,9 +46,22 @@ export const MODEL_CATALOG = {
       supportsVision: false,
       supportsTools: true,
       reasoning: true,
+      reasoningEfforts: ["low", "high", "max"],
+      defaultReasoningEffort: "high",
     },
   ] as readonly ModelMetadata[],
   minimax: [
+    {
+      id: "DeepSeek-Flash",
+      name: "DeepSeek V4.1 Flash",
+      contextWindow: 1_048_576,
+      maxOutputTokens: 393_216,
+      supportsVision: true,
+      supportsTools: true,
+      reasoning: true,
+      reasoningEfforts: ["none", "low", "medium", "high", "xhigh", "max"],
+      defaultReasoningEffort: "high",
+    },
     {
       id: "MiniMax-M4",
       contextWindow: 1_000_000,
@@ -52,6 +69,8 @@ export const MODEL_CATALOG = {
       supportsVision: true,
       supportsTools: true,
       reasoning: true,
+      reasoningEfforts: ["low", "medium", "high", "xhigh", "max"],
+      defaultReasoningEffort: "high",
     },
     {
       id: "MiniMax-M3.1-Flash",
@@ -60,6 +79,8 @@ export const MODEL_CATALOG = {
       supportsVision: true,
       supportsTools: true,
       reasoning: true,
+      reasoningEfforts: ["low", "medium", "high", "xhigh", "max"],
+      defaultReasoningEffort: "max",
     },
     {
       id: "MiniMax-M3",
