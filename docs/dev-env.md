@@ -75,13 +75,14 @@ pwsh scripts/code-server.ps1
 # 构建与打包
 pnpm run typecheck     # TypeScript 类型检查
 pnpm run build         # 构建扩展与 Webview
-pnpm run package       # 构建并生成 dist/native-agent-poc.vsix
+pnpm run package       # 构建并生成 dist/native-agent-poc-<version>.vsix
 pnpm run install:ext   # 安装 VSIX 到 dev-env/code-server/data/extensions
+pnpm run version:patch # 提升扩展版本号（patch / minor / major），同步 CHANGELOG
 
 # 通过包装脚本调用 code-server CLI
 pwsh scripts/code-server.ps1 --version
 pwsh scripts/code-server.ps1 --list-extensions --show-versions
-pwsh scripts/code-server.ps1 --install-extension .\dist\native-agent-poc.vsix --force
+pwsh scripts/code-server.ps1 --install-extension .\dist\native-agent-poc-<version>.vsix --force
 ```
 
 ### 开发扩展后的更新流程

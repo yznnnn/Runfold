@@ -99,7 +99,7 @@ pnpm run package
 pnpm run install:ext
 ```
 
-`pnpm run install:ext` 会把 `dist/native-agent-poc.vsix` 安装到本地 code-server 的扩展目录。
+`pnpm run install:ext` 会把 `dist/native-agent-poc-<version>.vsix` 安装到本地 code-server 的扩展目录。
 
 ### 启动实验环境
 
@@ -158,8 +158,10 @@ pwsh scripts/code-server.ps1
 pnpm run typecheck     # TypeScript 类型检查
 pnpm run build         # 构建扩展与 Webview 到 packages/extension/dist
 pnpm run watch         # 监听构建
-pnpm run package       # 构建并打包 dist/native-agent-poc.vsix
-pnpm run install:ext   # 安装 VSIX 到本地 code-server
+pnpm run package       # 构建并打包 dist/native-agent-poc-<version>.vsix
+pnpm run install:ext   # 安装当前版本 VSIX 到本地 code-server
+pnpm run version:patch # 提升扩展版本号（patch / minor / major），同步 CHANGELOG
+pnpm run release:local # 本地发布前校验：check + test + package
 ```
 
 修改扩展代码后，重新执行 `pnpm run package && pnpm run install:ext`，然后重启 code-server（或刷新窗口）加载新版本。
@@ -169,7 +171,7 @@ code-server CLI 也可以直接通过脚本调用：
 ```powershell
 pwsh scripts/code-server.ps1 --version
 pwsh scripts/code-server.ps1 --list-extensions --show-versions
-pwsh scripts/code-server.ps1 --install-extension .\dist\native-agent-poc.vsix --force
+pwsh scripts/code-server.ps1 --install-extension .\dist\native-agent-poc-<version>.vsix --force
 ```
 
 ## 设计思路
