@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Brain } from "lucide-react";
 import { MarkdownView } from "../MarkdownView";
 import { formatDuration } from "../format";
@@ -17,7 +17,15 @@ export function AssistantStepView({
   showHeader: boolean;
   isActiveStep: boolean;
 }) {
-  const [open, setOpen] = useState(true);
+  // 执行中的步骤保持展开，执行结束（变为历史步骤）后自动收缩
+  const [open, setOpen] = useState(isActiveStep);
+  const wasActiveRef = useRef(isActiveStep);
+  useEffect(() => {
+    if (wasActiveRef.current && !isActiveStep) {
+      setOpen(false);
+    }
+    wasActiveRef.current = isActiveStep;
+  }, [isActiveStep]);
   const reasoningActive =
     isActiveStep && step.content.length === 0 && step.toolCalls.length === 0;
   const stepDurationMs =
