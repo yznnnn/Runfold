@@ -48,7 +48,14 @@ pnpm run install:ext
 pwsh scripts/code-server.ps1
 ```
 
-然后打开 http://127.0.0.1:8080/ ，在左侧 Activity Bar 点击 **Runfold** 图标打开 Agent 面板。
+然后打开 https://127.0.0.1:8080/ （或局域网 https://<本机IP>:8080/），使用 `dev-env/code-server/data/config.yaml` 中的密码登录，在左侧 Activity Bar 点击 **Runfold** 图标打开 Agent 面板。
+
+- 默认监听 `0.0.0.0:8080` 面向局域网开放，首次生成配置时自动启用密码认证；`data/tls/` 下存在 `cert.pem`/`key.pem` 时自动启用 HTTPS，缺失时会尝试用 `openssl` 生成包含本机 IP SAN 的自签名证书（浏览器首次访问需在警告页继续访问，或把证书加入受信任根证书；只有 HTTPS 或 localhost 下浏览器才允许使用麦克风等安全上下文 API）。
+- HTTPS 由 `scripts/https-proxy.mjs` 在对外端口终结 TLS，再把 HTTP/WebSocket 转发给仅监听 `127.0.0.1` 内部端口（默认对外端口 +10000）的 code-server，用于规避 code-server 4.151 在 Windows 下内置 TLS 代理导致扩展宿主 `write ENOTSUP` 无法启动的问题。
+- 浏览器所在电脑首次访问时需信任自签名证书（否则 Webview 的 Service Worker 会报 SSL 错误，插件页面本身也会打不开）：代理会在 code-server 登录页/主页面右下角注入不受 Webview 影响的证书横幅，并自动探测证书是否已受信任（通过注册探测用 Service Worker 是否因 SSL 错误失败判断）——未信任时显示、安装证书并重启浏览器后自动隐藏；也可直接打开 `${scheme}://<IP>:8080/__runfold/setup` 或 `${scheme}://<IP>:8080/__runfold/cert.cer` 下载 `runfold-dev-cert.cer`；安装完成后也可在 Runfold「设置 → 模型 → 局域网 HTTPS 证书」中重新下载。Windows 双击证书安装到「受信任的根证书颁发机构」，macOS 在钥匙串中设为始终信任，随后重启浏览器。
+- 从其他设备访问时需确保 Windows 防火墙放行 8080 端口入站；可将 `$env:CODE_SERVER_NODE` 指向已有放行规则的系统 `node.exe`，或在管理员终端执行：
+  `New-NetFirewallRule -DisplayName "Runfold code-server LAN" -Direction Inbound -Protocol TCP -LocalPort 8080 -RemoteAddress LocalSubnet -Action Allow`
+- 仅需本机访问时设置 `$env:CODE_SERVER_HOST = "127.0.0.1"` 后重启脚本。
 
 如果运行时、依赖和扩展已经就绪，之后只需要：
 
@@ -186,7 +193,7 @@ Get-Content dev-env\code-server\data\user-data\coder.json
 
 ## 注意事项
 
-- **仅本地使用**：启动脚本固定监听 `127.0.0.1` 且 `auth: none`，不要把它改到 `0.0.0.0` 后暴露到公网/共享网络。
+- **局域网开放范围**：启动脚本默认监听 `0.0.0.0` 并使用密码认证 + HTTPS（密码保存在 `dev-env/code-server/data/config.yaml`），仅适合在可信局域网内做测试，不要通过端口转发或路由器映射暴露到公网；需要恢复仅本机使用时设置 `$env:CODE_SERVER_HOST = "127.0.0.1"`。
 - **权限边界**：`write_file`、`edit_file`、`run_command` 需要审批；`run_command` 以运行 code-server 的用户权限执行，不要用它跑来源不明的命令。
 - **路径限制**：Agent 工具只允许访问工作区内的相对路径，`..` 或绝对路径会被拒绝。
 - **重置环境**：
