@@ -1,0 +1,127 @@
+import type * as vscode from "vscode";
+import {
+  buildDefaultSystemPrompt,
+  type AgentConfig,
+  type Capability,
+} from "@native-agent/agent-core";
+import type { AvailableSkillInfo, CapabilitiesSnapshot } from "@native-agent/protocol";
+import type { BrowserBridge } from "../browser/bridge";
+import type { ConfigStore } from "../config-store";
+import type { McpManager } from "../mcp/manager";
+import type { SkillManager } from "../skills/manager";
+import { assembleCapabilities, type CapabilityResolutionContext } from "../tools/index";
+import { buildToolInventory } from "../tools/inventory";
+
+export interface CapabilityServiceOptions {
+  environmentText: string;
+  configStore: ConfigStore;
+  browserBridge: BrowserBridge;
+  skillManager: SkillManager;
+  mcpManager: McpManager;
+  output: vscode.OutputChannel;
+  hasHistoryView(): boolean;
+  postSnapshot(snapshot: CapabilitiesSnapshot): void;
+  refreshRuntimes(): Promise<void>;
+  postAvailableSkills(skills: AvailableSkillInfo[]): void;
+}
+
+/**
+ * 能力装配与快照服务：负责能力解析上下文、系统提示词构建、
+ * 工具清单快照推送以及能力变化后对运行中会话的统一刷新。
+ */
+export class CapabilityService {
+  private snapshotSeq = 0;
+
+  constructor(private readonly options: CapabilityServiceOptions) {}
+
+  /** 构建统一能力解析上下文：运行时装配与工具清单共用，保证判断规则只有一份 */
+  createContext(
+    config: AgentConfig,
+    searchApiKey: string | undefined,
+    sessionId?: string,
+  ): CapabilityResolutionContext {
+    return {
+      config,
+      searchApiKey,
+      sessionId,
+      browserEnabled: this.options.browserBridge.isEnabled(),
+      browserManager: this.options.browserBridge.browserManager,
+      ensureBrowserPanel: (id) => this.options.browserBridge.ensureBrowserPanel(id),
+      skillManager: this.options.skillManager,
+      mcpManager: this.options.mcpManager,
+      log: (line) => {
+        this.options.output.appendLine(line);
+      },
+    };
+  }
+
+  /** 装配当前配置下启用的能力：按能力组顺序收集工具与提示词片段 */
+  buildCapabilities(
+    config: AgentConfig,
+    searchApiKey: string | undefined,
+    sessionId?: string,
+  ): Capability[] {
+    return assembleCapabilities(this.createContext(config, searchApiKey, sessionId));
+  }
+
+  buildSystemPrompt(config: AgentConfig, searchApiKey?: string): string {
+    return this.buildSystemPromptFromCapabilities(
+      this.buildCapabilities(config, searchApiKey),
+    );
+  }
+
+  buildSystemPromptFromCapabilities(capabilities: readonly Capability[]): string {
+    return buildDefaultSystemPrompt({
+      environment: this.options.environmentText,
+      capabilities,
+    });
+  }
+
+  /** 能力或配置变化：先刷新各会话工具与提示词，再广播最新清单 */
+  async notifyChanged(): Promise<void> {
+    await this.options.refreshRuntimes();
+    this.broadcast();
+  }
+
+  broadcast(): void {
+    void this.postSnapshot();
+  }
+
+  broadcastAvailableSkills(): void {
+    this.options.postAvailableSkills(this.options.skillManager.getPromptSkills());
+  }
+
+  private async postSnapshot(): Promise<void> {
+    if (!this.options.hasHistoryView()) {
+      return;
+    }
+    const seq = ++this.snapshotSeq;
+    const { config, searchApiKey } = await this.options.configStore.load();
+    if (seq !== this.snapshotSeq || !this.options.hasHistoryView()) {
+      return;
+    }
+    const browserRuntime = this.options.browserBridge.browserManager.describe();
+    const browserEnabled = this.options.browserBridge.isEnabled();
+    this.options.postSnapshot({
+      mcpServers: this.options.mcpManager.getSnapshot(),
+      mcpConfigJson: this.options.mcpManager.getCustomConfigJson(),
+      skills: this.options.skillManager.getSnapshot(),
+      skillDirs: this.options.skillManager.getDirectories(),
+      browser: {
+        enabled: browserEnabled,
+        available: browserRuntime.available,
+        ...(browserRuntime.browserName ? { browserName: browserRuntime.browserName } : {}),
+        ...(browserRuntime.executablePath
+          ? { executablePath: browserRuntime.executablePath }
+          : {}),
+        activeSessions: browserRuntime.activeSessions,
+        ...(browserRuntime.error ? { error: browserRuntime.error } : {}),
+      },
+      tools: buildToolInventory({
+        ...this.createContext(config, searchApiKey),
+        browserAvailable: browserRuntime.available,
+        ...(browserRuntime.error ? { browserError: browserRuntime.error } : {}),
+      }),
+    });
+  }
+}

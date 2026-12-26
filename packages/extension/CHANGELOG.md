@@ -26,6 +26,7 @@
 ### 变更
 
 - 能力解析收拢为单一事实来源：各能力组统一解析启用状态、原因与工具状态，工具注册表、系统提示词与设置页工具清单共用同一份结果
+- `ExtensionCoordinator` 回归组合根：模型来源管理、模型目录缓存、额度刷新、能力装配与 ChatGPT 订阅账号逻辑拆分到 `services/` 下独立服务
 - `settings.json` 与 `credentials.json` 升级为 `schemaVersion: 2` 多来源结构，旧版单来源配置与凭据自动迁移
 
 ### 修复
