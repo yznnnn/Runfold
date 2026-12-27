@@ -196,7 +196,12 @@ export class WorkspaceActions {
                 kind: "docx-selection",
                 path: resolved.path,
                 paraId: anchor.paraId,
+                story: anchor.story,
+                endParaId: anchor.endParaId,
                 paragraph: anchor.paragraph,
+                paragraphEnd: anchor.paragraphEnd,
+                charStart: anchor.charStart,
+                charEnd: anchor.charEnd,
                 quote: anchor.quote,
               }
             : {
@@ -209,6 +214,7 @@ export class WorkspaceActions {
                 storyId: anchor.storyId,
                 anchor: anchor.anchor,
                 focus: anchor.focus,
+                shapeName: anchor.shapeName,
                 quote: anchor.quote,
               };
       const context = normalizeContextItem(raw);
@@ -242,7 +248,12 @@ export class WorkspaceActions {
       return {
         format: "docx",
         paraId: context.paraId,
+        ...(context.story ? { story: context.story } : {}),
+        ...(context.endParaId ? { endParaId: context.endParaId } : {}),
         ...(context.paragraph ? { paragraph: context.paragraph } : {}),
+        ...(context.paragraphEnd ? { paragraphEnd: context.paragraphEnd } : {}),
+        ...(context.charStart !== undefined ? { charStart: context.charStart } : {}),
+        ...(context.charEnd !== undefined ? { charEnd: context.charEnd } : {}),
         ...(context.quote ? { quote: context.quote } : {}),
       };
     }
@@ -256,6 +267,7 @@ export class WorkspaceActions {
         ...(context.storyId ? { storyId: context.storyId } : {}),
         ...(context.anchor !== undefined ? { anchor: context.anchor } : {}),
         ...(context.focus !== undefined ? { focus: context.focus } : {}),
+        ...(context.shapeName ? { shapeName: context.shapeName } : {}),
         ...(context.quote ? { quote: context.quote } : {}),
       };
     }

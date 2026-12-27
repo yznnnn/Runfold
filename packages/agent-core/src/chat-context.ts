@@ -67,13 +67,25 @@ function isOfficeContextItem(item: ChatContextItem): item is OfficeContextItem {
   );
 }
 
+/** DOCX 选区段落标签（支持跨段范围） */
+function docxParagraphLabel(item: Extract<OfficeContextItem, { kind: "docx-selection" }>): string {
+  if (!item.paragraph) {
+    return "";
+  }
+  return item.paragraphEnd ? `第${item.paragraph}-${item.paragraphEnd}段` : `第${item.paragraph}段`;
+}
+
+function pptxTargetLabel(item: Extract<OfficeContextItem, { kind: "pptx-selection" }>): string {
+  return item.target === "text" ? "文本" : item.target === "shape" ? "形状" : item.target === "slide" ? "整页" : "";
+}
+
 /** Office 选区在 chip 与提示词中的短定位标签 */
 function officeAnchorLabel(item: OfficeContextItem): string {
   if (item.kind === "xlsx-range") {
     return `${item.sheet}!${item.range}`;
   }
   if (item.kind === "docx-selection") {
-    return item.paragraph ? `第${item.paragraph}段` : "文档选区";
+    return docxParagraphLabel(item) || "文档选区";
   }
   return `第${item.slide}页`;
 }
@@ -84,6 +96,40 @@ function quoteSuffix(quote: string | undefined, maxLength = 60): string {
     return "";
   }
   return `「${text.length > maxLength ? `${text.slice(0, maxLength)}…` : text}」`;
+}
+
+/** chip 上展示的 Office 选区细粒度标签，与选区粒度对应 */
+function officeChipLabel(item: Extract<OfficeContextItem, { kind: "xlsx-range" | "docx-selection" | "pptx-selection" }>): string {
+  if (item.kind === "xlsx-range") {
+    return `${item.sheet}!${item.range}`;
+  }
+  if (item.kind === "docx-selection") {
+    const base = docxParagraphLabel(item) || "文档选区";
+    return `${base}${quoteSuffix(item.quote, 12)}`;
+  }
+  const base = `第${item.slide}页`;
+  if (item.quote) {
+    return `${base} · ${quoteSuffix(item.quote, 12)}`;
+  }
+  if (item.shapeName) {
+    return `${base} · ${item.shapeName.length > 14 ? `${item.shapeName.slice(0, 14)}…` : item.shapeName}`;
+  }
+  const target = item.target === "text" ? "文本" : item.target === "shape" ? "形状" : "";
+  return target ? `${base} · ${target}` : base;
+}
+
+function docxPromptDetail(item: Extract<OfficeContextItem, { kind: "docx-selection" }>): string {
+  const range = item.paragraph
+    ? item.paragraphEnd
+      ? `${item.paragraph}-${item.paragraphEnd}`
+      : `${item.paragraph}`
+    : "";
+  const base = range ? ` 第 ${range} 段` : "";
+  const chars =
+    !item.paragraphEnd && item.charStart !== undefined && item.charEnd !== undefined
+      ? `（段内字符 ${item.charStart}-${item.charEnd}）`
+      : "";
+  return `${base}${chars}${quoteSuffix(item.quote)}`;
 }
 
 /** 校验并规范化来自 Webview 或会话日志的上下文引用；非法项会被丢弃 */
@@ -125,13 +171,35 @@ export function normalizeContextItem(raw: unknown): ChatContextItem | null {
     if (!paraId) {
       return null;
     }
+    const story = optionalText(raw.story, 100);
+    const endParaId = optionalText(raw.endParaId, 200);
     const paragraph = toPositiveInt(raw.paragraph);
+    const paragraphEndRaw = toPositiveInt(raw.paragraphEnd);
+    const paragraphEnd =
+      paragraphEndRaw !== undefined && paragraph !== undefined && paragraphEndRaw > paragraph
+        ? paragraphEndRaw
+        : undefined;
+    const charStartRaw = toNonNegativeInt(raw.charStart);
+    const charEndRaw = toNonNegativeInt(raw.charEnd);
+    const charStart =
+      charStartRaw !== undefined && charEndRaw !== undefined
+        ? Math.min(charStartRaw, charEndRaw)
+        : charStartRaw;
+    const charEnd =
+      charStartRaw !== undefined && charEndRaw !== undefined
+        ? Math.max(charStartRaw, charEndRaw)
+        : charEndRaw;
     const quote = optionalText(raw.quote, 500);
     return {
       kind: "docx-selection",
       path,
       paraId,
+      ...(story ? { story } : {}),
+      ...(endParaId ? { endParaId } : {}),
       ...(paragraph ? { paragraph } : {}),
+      ...(paragraphEnd ? { paragraphEnd } : {}),
+      ...(charStart !== undefined ? { charStart } : {}),
+      ...(charEnd !== undefined ? { charEnd } : {}),
       ...(quote ? { quote } : {}),
     };
   }
@@ -149,6 +217,7 @@ export function normalizeContextItem(raw: unknown): ChatContextItem | null {
     const storyId = optionalText(raw.storyId, 200);
     const anchor = toNonNegativeInt(raw.anchor);
     const focus = toNonNegativeInt(raw.focus);
+    const shapeName = optionalText(raw.shapeName, 120);
     const quote = optionalText(raw.quote, 500);
     return {
       kind: "pptx-selection",
@@ -160,6 +229,7 @@ export function normalizeContextItem(raw: unknown): ChatContextItem | null {
       ...(storyId ? { storyId } : {}),
       ...(anchor !== undefined ? { anchor } : {}),
       ...(focus !== undefined ? { focus } : {}),
+      ...(shapeName ? { shapeName } : {}),
       ...(quote ? { quote } : {}),
     };
   }
@@ -198,7 +268,7 @@ export function contextKey(item: ChatContextItem): string {
     return `xlsx-range:${item.path}:${item.sheet}!${item.range}`;
   }
   if (item.kind === "docx-selection") {
-    return `docx-selection:${item.path}:${item.paraId}:${item.quote ?? ""}`;
+    return `docx-selection:${item.path}:${item.story ?? ""}:${item.paraId}:${item.endParaId ?? ""}:${item.paragraphEnd ?? ""}:${item.charStart ?? ""}:${item.charEnd ?? ""}:${item.quote ?? ""}`;
   }
   return `pptx-selection:${item.path}:${item.slide}:${item.target ?? ""}:${item.slideId ?? ""}:${item.shapeId ?? ""}:${item.storyId ?? ""}:${item.anchor ?? ""}:${item.focus ?? ""}:${item.quote ?? ""}`;
 }
@@ -228,12 +298,28 @@ export function formatContextDescription(item: ChatContextItem): string {
     return `表格选区：${item.path} 工作表「${item.sheet}」区域 ${item.range}`;
   }
   if (item.kind === "docx-selection") {
-    const paragraph = item.paragraph ? ` 第 ${item.paragraph} 段` : "";
-    return `文档选区：${item.path}${paragraph}${quoteSuffix(item.quote, 40)}`;
+    const paragraph = item.paragraph ? ` 第 ${item.paragraph}${item.paragraphEnd ? `-${item.paragraphEnd}` : ""} 段` : "";
+    const chars =
+      !item.paragraphEnd && item.charStart !== undefined && item.charEnd !== undefined
+        ? ` 字符 ${item.charStart}-${item.charEnd}`
+        : "";
+    return `文档选区：${item.path}${paragraph}${chars}${quoteSuffix(item.quote, 40)}`;
   }
-  const target = item.target === "text" ? "文本" : item.target === "shape" ? "形状" : item.target === "slide" ? "整页" : "";
-  const targetLabel = target ? `（${target}）` : "";
-  return `幻灯片选区：${item.path} 第 ${item.slide} 页${targetLabel}${quoteSuffix(item.quote, 40)}`;
+  const details: string[] = [];
+  const target = pptxTargetLabel(item);
+  if (target) {
+    details.push(item.shapeName && item.target !== "slide" ? `${target}「${item.shapeName}」` : target);
+  }
+  if (
+    item.target === "text" &&
+    item.anchor !== undefined &&
+    item.focus !== undefined &&
+    item.anchor !== item.focus
+  ) {
+    details.push(`字符 ${Math.min(item.anchor, item.focus)}-${Math.max(item.anchor, item.focus)}`);
+  }
+  const detailText = details.length > 0 ? `（${details.join("，")}）` : "";
+  return `幻灯片选区：${item.path} 第 ${item.slide} 页${detailText}${quoteSuffix(item.quote, 40)}`;
 }
 
 /** 内联上下文 chip 的文本标记，同时用于输入区与用户消息内容的序列化 */
@@ -256,7 +342,7 @@ export function contextRangeLabel(item: ChatContextItem): string {
       : `${item.startLine}-${item.endLine}`;
   }
   if (isOfficeContextItem(item)) {
-    return officeAnchorLabel(item);
+    return officeChipLabel(item);
   }
   return "";
 }
@@ -367,18 +453,25 @@ export function formatContextPrompt(contexts: ChatContextItem[]): string {
       const preview = item.preview ? `；内容预览：${item.preview}` : "";
       target = `表格选区 \`${item.path}\` 工作表「${item.sheet}」区域 ${item.range}${preview}`;
     } else if (item.kind === "docx-selection") {
-      const paragraph = item.paragraph ? ` 第 ${item.paragraph} 段` : "";
-      target = `文档选区 \`${item.path}\`${paragraph}${quoteSuffix(item.quote)}`;
+      target = `文档选区 \`${item.path}\`${docxPromptDetail(item)}`;
     } else {
+      const targetKind = pptxTargetLabel(item) || "选中元素";
       const kind =
-        item.target === "text"
-          ? "文本选区"
-          : item.target === "shape"
-            ? `形状${item.shapeId ? ` ${item.shapeId}` : ""}`
-            : item.target === "slide"
-              ? "整页"
-              : "选中元素";
-      target = `幻灯片选区 \`${item.path}\` 第 ${item.slide} 页（${kind}）${quoteSuffix(item.quote)}`;
+        item.target === "shape" && item.shapeName
+          ? `形状「${item.shapeName}」`
+          : item.target === "shape" && item.shapeId
+            ? `形状 ${item.shapeId}`
+            : item.target === "text" && item.shapeName
+              ? `文本「${item.shapeName}」`
+              : targetKind;
+      const range =
+        item.target === "text" &&
+        item.anchor !== undefined &&
+        item.focus !== undefined &&
+        item.anchor !== item.focus
+          ? `，字符 ${Math.min(item.anchor, item.focus)}-${Math.max(item.anchor, item.focus)}`
+          : "";
+      target = `幻灯片选区 \`${item.path}\` 第 ${item.slide} 页（${kind}${range}）${quoteSuffix(item.quote)}`;
     }
     return `${index + 1}. ${target}`;
   });

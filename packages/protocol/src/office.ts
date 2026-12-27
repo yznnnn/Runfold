@@ -24,8 +24,18 @@ export type OfficeSelectionAnchor =
       format: "docx";
       /** 段落稳定 ID */
       paraId: string;
+      /** 段落所属 story（body / 表格单元格等，可选） */
+      story?: string;
+      /** 跨段选区的结束段落 ID（与 paraId 相同时可省略） */
+      endParaId?: string;
       /** 段落序号（从 1 开始，可选） */
       paragraph?: number;
+      /** 选区结束段落序号（从 1 开始，跨段选区时提供） */
+      paragraphEnd?: number;
+      /** 选中文本在起始段落内的起始字符偏移（0 开始，含） */
+      charStart?: number;
+      /** 选中文本在起始段落内的结束字符偏移（0 开始，不含） */
+      charEnd?: number;
       /** 选中文本摘录 */
       quote?: string;
     }
@@ -44,6 +54,8 @@ export type OfficeSelectionAnchor =
       /** 文本选区偏移（UTF-16，可选） */
       anchor?: number;
       focus?: number;
+      /** 形状名称（引擎 snapshot 中的可读名称，可选） */
+      shapeName?: string;
       /** 选中文本摘录 */
       quote?: string;
     };

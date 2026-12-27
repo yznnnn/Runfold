@@ -80,8 +80,18 @@ export interface DocxSelectionContextItem {
   path: string;
   /** 段落稳定 ID（引擎 paraId） */
   paraId: string;
+  /** 段落所属 story（body / 表格单元格等，可选） */
+  story?: string;
+  /** 跨段选区的结束段落 ID（与 paraId 相同时可省略） */
+  endParaId?: string;
   /** 段落序号（从 1 开始，可选） */
   paragraph?: number;
+  /** 选区结束段落序号（从 1 开始，跨段选区时提供） */
+  paragraphEnd?: number;
+  /** 选区起始字符偏移（0 开始，含；位于 paraId 段落内） */
+  charStart?: number;
+  /** 选区结束字符偏移（0 开始，不含；跨段选区时位于 endParaId 段落内） */
+  charEnd?: number;
   /** 选中的文本摘录 */
   quote?: string;
 }
@@ -104,6 +114,8 @@ export interface PptxSelectionContextItem {
   /** 文本选区偏移（UTF-16，可选） */
   anchor?: number;
   focus?: number;
+  /** 形状名称（引擎 snapshot 中的可读名称，可选） */
+  shapeName?: string;
   /** 选中的文本摘录 */
   quote?: string;
 }
