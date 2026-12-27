@@ -28,6 +28,46 @@ import {
   XLSX_SELECTION_PLUGINS,
 } from "./office-selection";
 
+interface PptxShapeNode {
+  id?: string;
+  name?: string;
+  title?: string;
+  children?: PptxShapeNode[];
+}
+
+function findPptxShape(shapes: PptxShapeNode[], id: string): PptxShapeNode | undefined {
+  for (const shape of shapes) {
+    if (shape.id === id) {
+      return shape;
+    }
+    if (Array.isArray(shape.children)) {
+      const found = findPptxShape(shape.children, id);
+      if (found) {
+        return found;
+      }
+    }
+  }
+  return undefined;
+}
+
+function findPptxShapeByName(shapes: PptxShapeNode[], name: string): PptxShapeNode | undefined {
+  for (const shape of shapes) {
+    const label = [shape.name, shape.title]
+      .map((value) => (typeof value === "string" ? value.trim() : ""))
+      .find(Boolean);
+    if (label === name) {
+      return shape;
+    }
+    if (Array.isArray(shape.children)) {
+      const found = findPptxShapeByName(shape.children, name);
+      if (found) {
+        return found;
+      }
+    }
+  }
+  return undefined;
+}
+
 interface OpenedDoc {
   path: string;
   fileName: string;
@@ -98,9 +138,25 @@ export function OfficeView() {
   const [docxHasSelection, setDocxHasSelection] = useState(false);
   /** XLSX/PPTX 的当前选区（由引擎插件 selection-change 同步） */
   const activeSelection = useSyncExternalStore(subscribeActiveSelection, getActiveSelection);
-  const handleDocxSelectionChange = useCallback((state: { hasSelection?: boolean } | null) => {
-    setDocxHasSelection(Boolean(state?.hasSelection));
-  }, []);
+  /** 最近一次 DOCX 选区状态，用于获取跨段范围与段落序号 */
+  const docxSelectionStateRef = useRef<{
+    hasSelection?: boolean;
+    startParagraphIndex?: number;
+    endParagraphIndex?: number;
+  } | null>(null);
+  const handleDocxSelectionChange = useCallback(
+    (
+      state: {
+        hasSelection?: boolean;
+        startParagraphIndex?: number;
+        endParagraphIndex?: number;
+      } | null,
+    ) => {
+      docxSelectionStateRef.current = state;
+      setDocxHasSelection(Boolean(state?.hasSelection));
+    },
+    [],
+  );
 
   const docRef = useRef<OpenedDoc | null>(null);
   const apiRef = useRef<any>(null);
@@ -252,8 +308,204 @@ export function OfficeView() {
     async (api: any, target: OfficeSelectionAnchor) => {
       try {
         if (target.format === "docx") {
+          const story = target.story ?? "body";
+          let mode: "full" | "partial" | false = false;
+          let validated = false;
+          const tryRange = async (
+            rangeStory: string,
+            startParaId: string,
+            startOffset: number,
+            endParaId: string,
+            endOffset: number,
+          ): Promise<boolean> => {
+            try {
+              return Boolean(
+                await api.scrollToRange?.({
+                  story: rangeStory,
+                  start: { paraId: startParaId, offset: startOffset },
+                  end: { paraId: endParaId, offset: endOffset },
+                  view: "accepted",
+                }),
+              );
+            } catch {
+              return false;
+            }
+          };
+          // 先按当前文档内容校验锚点：文本可能在添加上下文后被 Agent 编辑过，
+          // 直接用旧偏移会选错位置，因此优先按摘录重新定位。
+          try {
+            const read = await api.readParagraphs({ view: "accepted" });
+            if (read?.ok) {
+              const list = read.paragraphs as Array<{
+                story?: string;
+                paraId: string;
+                text?: string;
+              }>;
+              const startIdx = list.findIndex(
+                (item) =>
+                  item.paraId === target.paraId &&
+                  (!target.story || !item.story || item.story === target.story),
+              );
+              const startParagraph = startIdx >= 0 ? list[startIdx] : undefined;
+              const quote = typeof target.quote === "string" ? target.quote.trim() : "";
+              if (startParagraph && quote) {
+                validated = true;
+                const rangeStory = startParagraph.story || story;
+                const startText =
+                  typeof startParagraph.text === "string" ? startParagraph.text : "";
+                // 单段内完整命中（含段内换行）
+                const fullIndex = startText.indexOf(quote);
+                if (fullIndex >= 0) {
+                  if (
+                    await tryRange(
+                      rangeStory,
+                      target.paraId,
+                      fullIndex,
+                      target.paraId,
+                      fullIndex + quote.length,
+                    )
+                  ) {
+                    mode = "full";
+                  }
+                }
+                if (!mode) {
+                  const lines = quote.split(/\r?\n/);
+                  const firstLine = lines[0] ?? "";
+                  const lastLine = lines[lines.length - 1] ?? "";
+                  const isMulti =
+                    lines.length > 1 || Boolean(target.endParaId) || Boolean(target.paragraphEnd);
+                  let startOffset = -1;
+                  if (firstLine) {
+                    if (
+                      target.charStart !== undefined &&
+                      startText.startsWith(firstLine, target.charStart)
+                    ) {
+                      startOffset = target.charStart;
+                    } else {
+                      startOffset = startText.indexOf(firstLine);
+                    }
+                  }
+                  if (isMulti && firstLine && lastLine) {
+                    let endParaId: string | undefined;
+                    let endText = "";
+                    if (target.endParaId) {
+                      const candidate = list.find((item) => item.paraId === target.endParaId);
+                      if (
+                        candidate &&
+                        typeof candidate.text === "string" &&
+                        candidate.text.includes(lastLine)
+                      ) {
+                        endParaId = candidate.paraId;
+                        endText = candidate.text;
+                      }
+                    }
+                    if (!endParaId) {
+                      for (let i = startIdx + 1; i < list.length; i++) {
+                        const item = list[i];
+                        if (typeof item.text === "string" && item.text.includes(lastLine)) {
+                          endParaId = item.paraId;
+                          endText = item.text;
+                          break;
+                        }
+                      }
+                    }
+                    if (endParaId && endText && startOffset >= 0) {
+                      const lastIdx = endText.indexOf(lastLine);
+                      if (lastIdx >= 0) {
+                        if (
+                          await tryRange(
+                            story,
+                            target.paraId,
+                            startOffset,
+                            endParaId,
+                            lastIdx + lastLine.length,
+                          )
+                        ) {
+                          mode = "full";
+                        }
+                      }
+                    }
+                    if (!mode && startOffset >= 0) {
+                      // 结束片段已被改写：选中仍存在的起始片段，保证有明确选区反馈
+                      const partialEnd = startOffset + firstLine.length;
+                      if (
+                        partialEnd > startOffset &&
+                        (await tryRange(
+                          rangeStory,
+                          target.paraId,
+                          startOffset,
+                          target.paraId,
+                          partialEnd,
+                        ))
+                      ) {
+                        mode = "partial";
+                      }
+                    }
+                  } else if (!isMulti && firstLine && startOffset >= 0) {
+                    const endOffset = startOffset + firstLine.length;
+                    if (
+                      await tryRange(
+                        rangeStory,
+                        target.paraId,
+                        startOffset,
+                        target.paraId,
+                        endOffset,
+                      )
+                    ) {
+                      mode = "full";
+                    }
+                  }
+                }
+              }
+            }
+          } catch {
+            // 读取失败时继续走已保存偏移与段落兜底
+          }
+          if (mode === false && !validated) {
+            if (
+              target.charStart !== undefined &&
+              target.charEnd !== undefined &&
+              target.charEnd > target.charStart
+            ) {
+              if (
+                await tryRange(
+                  story,
+                  target.paraId,
+                  target.charStart,
+                  target.endParaId ?? target.paraId,
+                  target.charEnd,
+                )
+              ) {
+                mode = "partial";
+              }
+            }
+          }
+          if (mode !== false) {
+            setStatus(
+              mode === "partial"
+                ? "原选区部分内容已变更，已定位到可用片段"
+                : "已定位到原选区",
+            );
+            return;
+          }
           const located = Boolean(await api.scrollToParagraph?.(target.paraId));
-          setStatus(located ? "已定位到原选区" : "未找到原选区（内容可能已变更）");
+          if (located && target.quote) {
+            const firstLine =
+              target.quote.split(/\r?\n/).find((line) => line.trim()) ?? target.quote;
+            try {
+              // 兜底：段落定位后按选中摘录高亮匹配文本
+              await api.search?.(firstLine.trim());
+            } catch {
+              // 精确子串高亮失败不影响段落定位
+            }
+          }
+          setStatus(
+            located
+              ? target.quote
+                ? "原选区内容已变更，已定位到所在段落"
+                : "已定位到原选区"
+              : "未找到原选区（内容可能已变更）",
+          );
           return;
         }
         if (target.format === "xlsx") {
@@ -282,6 +534,67 @@ export function OfficeView() {
           });
         } catch {
           located = false;
+        }
+        if (!located && target.quote) {
+          // 会话内 ID 可能随文件重开失效：用摘录反查当前会话的 slideId / shapeId / storyId
+          try {
+            const found = await api.findText?.({ text: target.quote, limit: 1 });
+            if (found?.ok && found.matches?.length) {
+              const range = found.matches[0]?.range as
+                | {
+                    slideId?: string;
+                    shapeId?: string;
+                    storyId?: string;
+                    start?: number;
+                    end?: number;
+                  }
+                | undefined;
+              if (
+                range?.slideId &&
+                range.shapeId &&
+                range.storyId &&
+                typeof range.start === "number" &&
+                typeof range.end === "number"
+              ) {
+                located = await revealPptxSelection(api, {
+                  slide: target.slide,
+                  target: "text",
+                  slideId: range.slideId,
+                  shapeId: range.shapeId,
+                  storyId: range.storyId,
+                  anchor: range.start,
+                  focus: range.end,
+                });
+              }
+            }
+          } catch {
+            located = false;
+          }
+        }
+        if (!located && target.target === "shape" && target.shapeName) {
+          // 按页码 + 形状名称重新解析当前会话的形状 ID
+          try {
+            const access = await api.handleAsync();
+            const read = await access.readContent({});
+            if (read?.ok) {
+              const slides = (read.slides ?? []) as Array<{
+                id?: string;
+                shapes?: PptxShapeNode[];
+              }>;
+              const slide = slides[target.slide - 1];
+              const shape = slide && findPptxShapeByName(slide.shapes ?? [], target.shapeName);
+              if (slide?.id && shape?.id) {
+                located = await revealPptxSelection(api, {
+                  slide: target.slide,
+                  target: "shape",
+                  slideId: slide.id,
+                  shapeId: shape.id,
+                });
+              }
+            }
+          } catch {
+            located = false;
+          }
         }
         if (!located) {
           try {
@@ -636,6 +949,7 @@ export function OfficeView() {
         setReadyApi(null);
         resetActiveSelection();
         setDocxHasSelection(false);
+        docxSelectionStateRef.current = null;
         pendingRevealRef.current = event.reveal ?? null;
         proposalPreviewRef.current = new Map();
         readyRef.current = false;
@@ -762,28 +1076,132 @@ export function OfficeView() {
       let anchor: OfficeSelectionAnchor | null = null;
       if (current.format === "docx") {
         const info = await api.readSelectionInfo?.();
-        const selectedText = typeof info?.selectedText === "string" ? info.selectedText.trim() : "";
+        const rawSelected = typeof info?.selectedText === "string" ? info.selectedText : "";
+        const selectedText = rawSelected.trim();
         if (!info?.paraId || !selectedText) {
           setStatus("请先在文档中选中文本");
           return;
         }
         let paragraph: number | undefined;
+        let paragraphEnd: number | undefined;
+        const selectionState = docxSelectionStateRef.current;
+        const startIndex =
+          typeof selectionState?.startParagraphIndex === "number" &&
+          selectionState.startParagraphIndex >= 0
+            ? selectionState.startParagraphIndex
+            : undefined;
+        const endIndex =
+          typeof selectionState?.endParagraphIndex === "number" &&
+          selectionState.endParagraphIndex >= 0
+            ? selectionState.endParagraphIndex
+            : undefined;
+        if (startIndex !== undefined) {
+          paragraph = startIndex + 1;
+        }
+        if (startIndex !== undefined && endIndex !== undefined && endIndex > startIndex) {
+          paragraphEnd = endIndex + 1;
+        }
+        let story: string | undefined;
+        let endParaId: string | undefined;
+        let paragraphsList: Array<{ story?: string; paraId: string; text?: string }> = [];
         try {
           const read = await api.readParagraphs({ view: "accepted" });
           if (read?.ok) {
-            const list = read.paragraphs as Array<{ paraId: string }>;
-            const index = list.findIndex((item) => item.paraId === info.paraId);
-            if (index >= 0) {
-              paragraph = index + 1;
+            paragraphsList = read.paragraphs as Array<{
+              story?: string;
+              paraId: string;
+              text?: string;
+            }>;
+            const startIdx = paragraphsList.findIndex((item) => item.paraId === info.paraId);
+            if (startIdx >= 0) {
+              const startParagraph = paragraphsList[startIdx];
+              if (typeof startParagraph?.story === "string" && startParagraph.story) {
+                story = startParagraph.story;
+              }
+              if (paragraph === undefined) {
+                paragraph = startIdx + 1;
+              }
+              // 跨段选区：按摘录末行定位结束段落，记录 endParaId 与结束偏移
+              if (rawSelected.includes("\n")) {
+                const lines = rawSelected.split(/\r?\n/);
+                const lastLine = lines[lines.length - 1] ?? "";
+                if (lastLine) {
+                  let endIdx = -1;
+                  if (endIndex !== undefined && endIndex > startIdx && endIndex < paragraphsList.length) {
+                    const candidate = paragraphsList[endIndex];
+                    const candidateText = typeof candidate?.text === "string" ? candidate.text : "";
+                    if (candidateText.includes(lastLine)) {
+                      endIdx = endIndex;
+                    }
+                  }
+                  if (endIdx < 0) {
+                    endIdx = paragraphsList.findIndex(
+                      (item, index) =>
+                        index > startIdx &&
+                        typeof item.text === "string" &&
+                        item.text.includes(lastLine),
+                    );
+                  }
+                  if (endIdx >= 0) {
+                    endParaId = paragraphsList[endIdx]?.paraId;
+                    paragraphEnd = endIdx + 1;
+                  }
+                }
+              }
             }
           }
         } catch {
-          // 段落序号仅用于展示，读取失败时退化为按 paraId 引用
+          // 段落序号与 story 仅用于定位，读取失败时退化为按 paraId 引用
+        }
+        let charStart: number | undefined;
+        let charEnd: number | undefined;
+        const paragraphText = typeof info.paragraphText === "string" ? info.paragraphText : "";
+        const before = typeof info.before === "string" ? info.before : "";
+        if (!paragraphEnd && paragraphText) {
+          const directIndex = paragraphText.indexOf(rawSelected);
+          if (directIndex >= 0) {
+            charStart = directIndex;
+            charEnd = directIndex + rawSelected.length;
+          } else if (before && paragraphText.startsWith(before + rawSelected)) {
+            charStart = before.length;
+            charEnd = before.length + rawSelected.length;
+          }
+        } else if (paragraphEnd && paragraphText && rawSelected.includes("\n")) {
+          const lines = rawSelected.split(/\r?\n/);
+          const firstLine = lines[0] ?? "";
+          const lastLine = lines[lines.length - 1] ?? "";
+          if (firstLine) {
+            const firstIndex = paragraphText.indexOf(firstLine);
+            if (firstIndex >= 0) {
+              charStart = firstIndex;
+            } else if (before && paragraphText.startsWith(before + firstLine)) {
+              charStart = before.length;
+            }
+          }
+          if (lastLine) {
+            const endParagraph = endParaId
+              ? paragraphsList.find((item) => item.paraId === endParaId)
+              : undefined;
+            const endText = typeof endParagraph?.text === "string" ? endParagraph.text : "";
+            if (endText) {
+              const lastIndex = endText.indexOf(lastLine);
+              if (lastIndex >= 0) {
+                charEnd = lastIndex + lastLine.length;
+              }
+            } else {
+              charEnd = lastLine.length;
+            }
+          }
         }
         anchor = {
           format: "docx",
           paraId: info.paraId,
+          ...(story ? { story } : {}),
+          ...(endParaId ? { endParaId } : {}),
           ...(paragraph ? { paragraph } : {}),
+          ...(paragraphEnd ? { paragraphEnd } : {}),
+          ...(charStart !== undefined ? { charStart } : {}),
+          ...(charEnd !== undefined ? { charEnd } : {}),
           quote: selectedText.slice(0, 500),
         };
       } else if (current.format === "xlsx") {
@@ -812,24 +1230,47 @@ export function OfficeView() {
           return;
         }
         let quote: string | undefined;
-        if (
-          selection.target === "text" &&
-          selection.storyId &&
-          selection.anchor !== undefined &&
-          selection.focus !== undefined
-        ) {
-          try {
-            const access = await api.handleAsync();
-            const read = await access.readContent({ slideIds: [selection.slideId] });
-            if (read?.ok) {
+        let shapeName: string | undefined;
+        try {
+          const access = await api.handleAsync();
+          const read = await access.readContent(
+            selection.slideId ? { slideIds: [selection.slideId] } : undefined,
+          );
+          if (read?.ok) {
+            const slides = (read.slides ?? []) as Array<{
+              id?: string;
+              shapes?: PptxShapeNode[];
+            }>;
+            const slide =
+              slides.find((item) => item.id === selection.slideId) ?? slides[selection.slide - 1];
+            if (slide && selection.shapeId) {
+              const shape = findPptxShape(slide.shapes ?? [], selection.shapeId);
+              const label = [shape?.name, shape?.title]
+                .map((value) => (typeof value === "string" ? value.trim() : ""))
+                .find(Boolean);
+              if (label) {
+                shapeName = label.slice(0, 120);
+              }
+            }
+            if (
+              selection.target === "text" &&
+              selection.storyId &&
+              selection.anchor !== undefined &&
+              selection.focus !== undefined
+            ) {
               const stories = (read.stories ?? []) as Array<{
+                slideId?: string;
                 shapeId?: string;
                 storyId?: string;
                 text?: string;
               }>;
               const story =
                 stories.find((item) => item.storyId === selection.storyId) ??
-                stories.find((item) => item.shapeId === selection.shapeId);
+                stories.find(
+                  (item) =>
+                    item.shapeId === selection.shapeId &&
+                    (!item.slideId || !selection.slideId || item.slideId === selection.slideId),
+                );
               if (typeof story?.text === "string") {
                 const start = Math.min(selection.anchor, selection.focus);
                 const end = Math.max(selection.anchor, selection.focus);
@@ -839,9 +1280,9 @@ export function OfficeView() {
                 }
               }
             }
-          } catch {
-            // 文本摘录可选，读取失败时仅保留页码与形状锚点
           }
+        } catch {
+          // 文本摘录与形状名称可选，读取失败时仅保留页码与形状锚点
         }
         anchor = {
           format: "pptx",
@@ -852,6 +1293,7 @@ export function OfficeView() {
           ...(selection.storyId ? { storyId: selection.storyId } : {}),
           ...(selection.anchor !== undefined ? { anchor: selection.anchor } : {}),
           ...(selection.focus !== undefined ? { focus: selection.focus } : {}),
+          ...(shapeName ? { shapeName } : {}),
           ...(quote ? { quote } : {}),
         };
       }
