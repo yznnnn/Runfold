@@ -30,6 +30,7 @@
     "test:core": "node --experimental-transform-types --test packages/agent-core/test/loop.test.mjs packages/agent-core/test/context.test.mjs packages/agent-core/test/system-prompt.test.mjs",
     "test:llm": "node --experimental-transform-types --test packages/llm/test/llm.test.mjs packages/llm/test/anthropic.test.mjs packages/llm/test/responses.test.mjs packages/llm/test/catalog.test.mjs packages/llm/test/provider-api.test.mjs packages/llm/test/siwc.test.mjs",
     "test:webview": "node --experimental-transform-types --test packages/webview/test/session-state.test.mjs packages/webview/test/composer-segments.test.mjs",
+    "test:office": "pnpm run build && node --test --test-concurrency=1 packages/webview/test/office/office-core.test.mjs packages/webview/test/office/office-theme.test.mjs packages/webview/test/office/office-context-menu.test.mjs packages/webview/test/office/office-context-menu-advanced.test.mjs packages/webview/test/office/office-engine-overrides.test.mjs packages/webview/test/office/office-anchors.test.mjs",
     "test:markdown": "node --experimental-transform-types --test packages/webview/test/markdown-file-links.test.mjs",
     "test:toolkit": "node --experimental-transform-types --test packages/extension/test/toolkit.test.mjs",
     "test:reliability": "node --experimental-transform-types --test packages/extension/test/host-command.test.mjs packages/extension/test/context-budget.test.mjs packages/extension/test/turn-recorder.test.mjs packages/extension/test/message-router.test.mjs",
