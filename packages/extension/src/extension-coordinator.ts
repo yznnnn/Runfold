@@ -285,6 +285,7 @@ export class ExtensionCoordinator {
       ensureContextRuntime: () => this.sessionManager.ensureContextRuntime(),
       postContext: (runtime, contextItem) =>
         this.sessionManager.postContext(runtime, contextItem),
+      officeManager: this.officeManager,
     });
 
     this.htmlExporter = new HtmlExporter({
@@ -397,6 +398,10 @@ export class ExtensionCoordinator {
 
   async reviveSessionPanel(panel: vscode.WebviewPanel, sessionId: string): Promise<void> {
     await this.sessionManager.reviveSessionPanel(panel, sessionId);
+  }
+
+  registerOfficeCustomEditors(): vscode.Disposable[] {
+    return this.officeManager.registerCustomEditors();
   }
 
   reviveBrowserPanel(panel: vscode.WebviewPanel, sessionId: string): void {

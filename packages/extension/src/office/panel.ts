@@ -8,8 +8,19 @@ import type {
   OfficePanelEvent,
   OfficeProposalSummary,
 } from "@runfold/protocol";
+import { RunfoldPanel, type PanelDisposeReason } from "../panels/base.ts";
+import { renderWebviewHtml } from "../panels/html.ts";
 
-export const OFFICE_VIEW_TYPE = "runfold.office";
+/** 每种 Office 格式对应的自定义编辑器 viewType（与 package.json contributes.customEditors 一致） */
+export const OFFICE_VIEW_TYPES: Record<OfficeFormat, string> = {
+  docx: "runfold.office.docx",
+  xlsx: "runfold.office.xlsx",
+  pptx: "runfold.office.pptx",
+};
+
+export function officeViewType(format: OfficeFormat): string {
+  return OFFICE_VIEW_TYPES[format];
+}
 
 export interface OfficeOpenPayload {
   path: string;
@@ -25,17 +36,24 @@ interface PendingRpc {
   timer: NodeJS.Timeout;
 }
 
-interface PanelRecord {
-  panel: vscode.WebviewPanel;
-  path: string;
-  disposables: vscode.Disposable[];
-  webviewReady: boolean;
-  editorReady: boolean;
-  revision: number;
-  lastOpen?: OfficePanelEvent;
-  readyWaiters: Array<() => void>;
-  pending: Map<string, PendingRpc>;
-  suppressClose: boolean;
+interface OfficePanelStateUpdate {
+  ready?: boolean;
+  version?: string;
+  proposals?: OfficeProposalSummary[];
+  error?: string;
+}
+
+interface OfficePanelCallbacks {
+  onCollabFrame: (frame: Uint8Array) => void;
+  onSave: (data: Uint8Array, reason?: string) => void;
+  onState: (state: OfficePanelStateUpdate) => void;
+  onDisposed: (reason: PanelDisposeReason) => void;
+}
+
+interface OfficePanelViewOptions {
+  extensionUri: vscode.Uri;
+  html: (webview: vscode.Webview) => string;
+  callbacks: OfficePanelCallbacks;
 }
 
 export interface OfficePanelManagerOptions {
@@ -63,66 +81,65 @@ function fromBase64(text: string): Uint8Array {
   return new Uint8Array(Buffer.from(text, "base64"));
 }
 
-/**
- * Office 文档面板宿主：每个文件路径对应一个编辑器标签页。
- * 负责 Webview HTML（importmap / CSP）、消息收发、RPC 请求响应与协同帧转发。
- */
-export class OfficePanelManager {
-  private readonly panels = new Map<string, PanelRecord>();
-  private readonly pendingOpen = new Map<string, { payload: OfficeOpenPayload; revision: number }>();
-  private importMapCache: Record<string, string> | null = null;
-  private disposing = false;
+function officePanelTitle(fileName: string): string {
+  return `Office · ${fileName.slice(0, 48)}`;
+}
 
-  constructor(private readonly options: OfficePanelManagerOptions) {}
+/** Office 文档视图：维护打开负载重放、编辑器就绪等待与 RPC 请求表 */
+class OfficePanel extends RunfoldPanel<OfficePanelCommand> {
+  editorReady = false;
+  revision = 0;
+  lastOpen?: OfficePanelEvent;
+  private readonly pending = new Map<string, PendingRpc>();
+  private readonly readyWaiters: Array<() => void> = [];
+  private readonly callbacks: OfficePanelCallbacks;
 
-  open(payload: OfficeOpenPayload): void {
-    const existing = this.panels.get(payload.path);
-    if (existing) {
-      this.pushOpen(existing, payload);
-      existing.panel.reveal(existing.panel.viewColumn, true);
+  constructor(panel: vscode.WebviewPanel, options: OfficePanelViewOptions) {
+    super({ panel, extensionUri: options.extensionUri, html: options.html });
+    this.callbacks = options.callbacks;
+  }
+
+  pushOpen(payload: OfficeOpenPayload): void {
+    this.revision += 1;
+    this.editorReady = false;
+    const event: OfficePanelEvent = {
+      type: "office_open",
+      path: payload.path,
+      fileName: payload.fileName,
+      format: payload.format,
+      data: toBase64(payload.data),
+      revision: this.revision,
+      ...(payload.collab ? { collab: payload.collab } : {}),
+    };
+    this.lastOpen = event;
+    this.setTitle(officePanelTitle(payload.fileName));
+    if (this.isWebviewReady) {
+      this.postMessage(event);
+    }
+  }
+
+  writeCollabFrame(frame: Uint8Array): void {
+    if (!this.isWebviewReady) {
       return;
     }
-    this.pendingOpen.set(payload.path, { payload, revision: 1 });
-    const panel = vscode.window.createWebviewPanel(
-      OFFICE_VIEW_TYPE,
-      this.panelTitle(payload.fileName),
-      { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
-      {
-        enableScripts: true,
-        retainContextWhenHidden: true,
-        localResourceRoots: [vscode.Uri.joinPath(this.options.extensionUri, "dist")],
-      },
-    );
-    this.attachPanel(payload.path, panel);
-    const pending = this.pendingOpen.get(payload.path);
-    this.pendingOpen.delete(payload.path);
-    if (pending) {
-      this.pushOpen(this.panels.get(payload.path)!, pending.payload);
+    this.postMessage({
+      type: "office_collab",
+      frame: toBase64(frame),
+    } satisfies OfficePanelEvent);
+  }
+
+  async waitForReady(timeoutMs = 60000): Promise<void> {
+    if (this.isDisposed) {
+      throw new Error("Office 面板尚未打开");
     }
-  }
-
-  reload(payload: OfficeOpenPayload): void {
-    this.open(payload);
-  }
-
-  isOpen(filePath: string): boolean {
-    return this.panels.has(filePath);
-  }
-
-  /** 等待当前文档的编辑器就绪（onReady 并回传 office_state.ready） */
-  waitForReady(filePath: string, timeoutMs = 60000): Promise<void> {
-    const record = this.panels.get(filePath);
-    if (!record) {
-      return Promise.reject(new Error("Office 面板尚未打开"));
-    }
-    if (record.editorReady) {
-      return Promise.resolve();
+    if (this.editorReady) {
+      return;
     }
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        const index = record.readyWaiters.indexOf(waiter);
+        const index = this.readyWaiters.indexOf(waiter);
         if (index >= 0) {
-          record.readyWaiters.splice(index, 1);
+          this.readyWaiters.splice(index, 1);
         }
         reject(new Error("等待 Office 编辑器就绪超时"));
       }, timeoutMs);
@@ -130,25 +147,20 @@ export class OfficePanelManager {
         clearTimeout(timer);
         resolve();
       };
-      record.readyWaiters.push(waiter);
+      this.readyWaiters.push(waiter);
     });
   }
 
-  /** 向 Webview 编辑器发起 RPC 调用（L2 提案与状态操作） */
-  async rpc(filePath: string, method: string, params?: unknown, timeoutMs = 60000): Promise<any> {
-    const record = this.panels.get(filePath);
-    if (!record) {
-      throw new Error("Office 面板尚未打开");
-    }
-    await this.waitForReady(filePath);
+  async rpc(method: string, params?: unknown, timeoutMs = 60000): Promise<any> {
+    await this.waitForReady();
     const id = crypto.randomBytes(8).toString("hex");
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        record.pending.delete(id);
+        this.pending.delete(id);
         reject(new Error(`Office RPC 超时：${method}`));
       }, timeoutMs);
-      record.pending.set(id, { resolve, reject, timer });
-      void record.panel.webview.postMessage({
+      this.pending.set(id, { resolve, reject, timer });
+      this.postMessage({
         type: "office_rpc",
         id,
         method,
@@ -157,122 +169,24 @@ export class OfficePanelManager {
     });
   }
 
-  /** L3：宿主 headless peer → Webview 编辑器的协同帧 */
-  sendCollabFrame(filePath: string, frame: Uint8Array): void {
-    const record = this.panels.get(filePath);
-    if (!record || !record.webviewReady) {
-      return;
-    }
-    void record.panel.webview.postMessage({
-      type: "office_collab",
-      frame: toBase64(frame),
-    } satisfies OfficePanelEvent);
-  }
-
-  closePanel(filePath: string): void {
-    const record = this.panels.get(filePath);
-    if (!record) {
-      return;
-    }
-    record.suppressClose = true;
-    this.disposeRecord(filePath, record);
-    try {
-      record.panel.dispose();
-    } catch {
-      // 面板可能已被关闭
-    }
-  }
-
-  dispose(): void {
-    this.disposing = true;
-    for (const filePath of [...this.panels.keys()]) {
-      this.closePanel(filePath);
-    }
-  }
-
-  private panelTitle(fileName: string): string {
-    return `Office · ${fileName.slice(0, 48)}`;
-  }
-
-  private pushOpen(record: PanelRecord, payload: OfficeOpenPayload): void {
-    record.revision += 1;
-    record.editorReady = false;
-    const event: OfficePanelEvent = {
-      type: "office_open",
-      path: payload.path,
-      fileName: payload.fileName,
-      format: payload.format,
-      data: toBase64(payload.data),
-      revision: record.revision,
-      ...(payload.collab ? { collab: payload.collab } : {}),
-    };
-    record.lastOpen = event;
-    record.panel.title = this.panelTitle(payload.fileName);
-    if (record.webviewReady) {
-      void record.panel.webview.postMessage(event);
-    }
-  }
-
-  private attachPanel(filePath: string, panel: vscode.WebviewPanel): void {
-    const record: PanelRecord = {
-      panel,
-      path: filePath,
-      disposables: [],
-      webviewReady: false,
-      editorReady: false,
-      revision: 0,
-      readyWaiters: [],
-      pending: new Map(),
-      suppressClose: false,
-    };
-    panel.iconPath = {
-      light: vscode.Uri.joinPath(this.options.extensionUri, "assets", "runfold-light.svg"),
-      dark: vscode.Uri.joinPath(this.options.extensionUri, "assets", "runfold-dark.svg"),
-    };
-    panel.webview.options = {
-      enableScripts: true,
-      localResourceRoots: [vscode.Uri.joinPath(this.options.extensionUri, "dist")],
-    };
-    panel.webview.html = this.buildHtml(panel.webview, filePath);
-    record.disposables.push(
-      panel.webview.onDidReceiveMessage((message: OfficePanelCommand) => {
-        this.handleCommand(filePath, record, message);
-      }),
-    );
-    record.disposables.push(
-      panel.onDidDispose(() => {
-        if (this.panels.get(filePath) !== record) {
-          return;
-        }
-        const wasSuppressed = record.suppressClose;
-        this.disposeRecord(filePath, record);
-        if (!wasSuppressed && !this.disposing) {
-          this.options.log(`[office-panel] 用户关闭 Office 标签页 ${filePath}`);
-          this.options.onUserClose(filePath);
-        }
-      }),
-    );
-    this.panels.set(filePath, record);
-  }
-
-  private handleCommand(filePath: string, record: PanelRecord, message: OfficePanelCommand): void {
+  protected override handleMessage(message: OfficePanelCommand): void {
     if (!message || typeof message !== "object") {
       return;
     }
     switch (message.type) {
       case "office_ready": {
-        record.webviewReady = true;
-        if (record.lastOpen) {
-          void record.panel.webview.postMessage(record.lastOpen);
+        this.markWebviewReady();
+        if (this.lastOpen) {
+          this.postMessage(this.lastOpen);
         }
         break;
       }
       case "office_rpc_result": {
-        const pending = record.pending.get(message.id);
+        const pending = this.pending.get(message.id);
         if (!pending) {
           return;
         }
-        record.pending.delete(message.id);
+        this.pending.delete(message.id);
         clearTimeout(pending.timer);
         if (message.ok) {
           pending.resolve(message.result);
@@ -282,21 +196,21 @@ export class OfficePanelManager {
         break;
       }
       case "office_collab": {
-        this.options.onCollabFrame(filePath, fromBase64(message.frame));
+        this.callbacks.onCollabFrame(fromBase64(message.frame));
         break;
       }
       case "office_save": {
-        this.options.onSave(filePath, fromBase64(message.data), message.reason);
+        this.callbacks.onSave(fromBase64(message.data), message.reason);
         break;
       }
       case "office_state": {
         if (message.ready) {
-          record.editorReady = true;
-          for (const waiter of record.readyWaiters.splice(0)) {
+          this.editorReady = true;
+          for (const waiter of this.readyWaiters.splice(0)) {
             waiter();
           }
         }
-        this.options.onState(filePath, {
+        this.callbacks.onState({
           ready: message.ready,
           version: message.version,
           proposals: message.proposals,
@@ -307,24 +221,132 @@ export class OfficePanelManager {
     }
   }
 
-  private disposeRecord(filePath: string, record: PanelRecord): void {
-    for (const pending of record.pending.values()) {
+  protected override onPanelDisposed(_reason: PanelDisposeReason): void {
+    for (const pending of this.pending.values()) {
       clearTimeout(pending.timer);
       pending.reject(new Error("Office 面板已关闭"));
     }
-    record.pending.clear();
-    for (const waiter of record.readyWaiters.splice(0)) {
+    this.pending.clear();
+    for (const waiter of this.readyWaiters.splice(0)) {
       waiter();
     }
-    for (const disposable of record.disposables.splice(0)) {
-      try {
-        disposable.dispose();
-      } catch {
-        // 忽略释放异常
-      }
+    this.callbacks.onDisposed(_reason);
+  }
+}
+
+/**
+ * Office 文档面板宿主：每个文件路径对应一个编辑器标签页。
+ * 负责 Webview HTML（importmap / CSP）、消息收发、RPC 请求响应与协同帧转发。
+ */
+export class OfficePanelManager {
+  private readonly panels = new Map<string, OfficePanel>();
+  private importMapCache: Record<string, string> | null = null;
+  private disposing = false;
+
+  constructor(private readonly options: OfficePanelManagerOptions) {}
+
+  /** 由 CustomEditorProvider 在 resolveCustomEditor 时挂载 VS Code 提供的 WebviewPanel */
+  attach(filePath: string, panel: vscode.WebviewPanel): void {
+    const existing = this.panels.get(filePath);
+    if (existing?.panel === panel) {
+      return;
     }
-    if (this.panels.get(filePath) === record) {
+    if (existing) {
       this.panels.delete(filePath);
+      existing.close();
+    }
+    const view = this.createPanel(filePath, panel);
+    this.panels.set(filePath, view);
+  }
+
+  /** 推送打开/重载负载（不改变编辑器位置） */
+  pushOpen(filePath: string, payload: OfficeOpenPayload): void {
+    this.panels.get(filePath)?.pushOpen(payload);
+  }
+
+  /** 已有面板重载并聚焦（工具 open/edit/collab 流程使用） */
+  reload(filePath: string, payload: OfficeOpenPayload): void {
+    const view = this.panels.get(filePath);
+    if (!view) {
+      return;
+    }
+    view.pushOpen(payload);
+    view.reveal(undefined, true);
+  }
+
+  reveal(filePath: string, viewColumn?: vscode.ViewColumn, preserveFocus = false): void {
+    this.panels.get(filePath)?.reveal(viewColumn, preserveFocus);
+  }
+
+  isOpen(filePath: string): boolean {
+    return this.panels.has(filePath);
+  }
+
+  /** 等待当前文档的编辑器就绪（onReady 并回传 office_state.ready） */
+  waitForReady(filePath: string, timeoutMs = 60000): Promise<void> {
+    const panel = this.panels.get(filePath);
+    if (!panel) {
+      return Promise.reject(new Error("Office 面板尚未打开"));
+    }
+    return panel.waitForReady(timeoutMs);
+  }
+
+  /** 向 Webview 编辑器发起 RPC 调用（L2 提案与状态操作） */
+  async rpc(filePath: string, method: string, params?: unknown, timeoutMs = 60000): Promise<any> {
+    const panel = this.panels.get(filePath);
+    if (!panel) {
+      throw new Error("Office 面板尚未打开");
+    }
+    return panel.rpc(method, params, timeoutMs);
+  }
+
+  /** L3：宿主 headless peer → Webview 编辑器的协同帧 */
+  sendCollabFrame(filePath: string, frame: Uint8Array): void {
+    this.panels.get(filePath)?.writeCollabFrame(frame);
+  }
+
+  closePanel(filePath: string): void {
+    const panel = this.panels.get(filePath);
+    if (!panel) {
+      return;
+    }
+    this.panels.delete(filePath);
+    panel.close();
+  }
+
+  dispose(): void {
+    this.disposing = true;
+    for (const filePath of [...this.panels.keys()]) {
+      this.closePanel(filePath);
+    }
+  }
+
+  private createPanel(filePath: string, panel: vscode.WebviewPanel): OfficePanel {
+    return new OfficePanel(panel, {
+      extensionUri: this.options.extensionUri,
+      html: (webview) => this.buildHtml(webview, filePath),
+      callbacks: {
+        onCollabFrame: (frame) => this.options.onCollabFrame(filePath, frame),
+        onSave: (data, reason) => this.options.onSave(filePath, data, reason),
+        onState: (state) => this.options.onState(filePath, state),
+        onDisposed: (reason) => this.handlePanelDisposed(filePath, panel, reason),
+      },
+    });
+  }
+
+  private handlePanelDisposed(
+    filePath: string,
+    panel: vscode.WebviewPanel,
+    reason: PanelDisposeReason,
+  ): void {
+    const current = this.panels.get(filePath);
+    if (current?.panel !== panel) {
+      return;
+    }
+    this.panels.delete(filePath);
+    if (reason === "user" && !this.disposing) {
+      this.options.log(`[office-panel] 用户关闭 Office 标签页 ${filePath}`);
+      this.options.onUserClose(filePath);
     }
   }
 
@@ -347,42 +369,23 @@ export class OfficePanelManager {
   }
 
   private buildHtml(webview: vscode.Webview, filePath: string): string {
-    const nonce = crypto.randomBytes(16).toString("hex");
-    const distRoot = vscode.Uri.joinPath(this.options.extensionUri, "dist");
-    const asset = (relative: string) =>
-      webview.asWebviewUri(vscode.Uri.joinPath(distRoot, ...relative.split("/"))).toString();
-
-    const importMap: Record<string, string> = {};
-    for (const [specifier, relative] of Object.entries(this.loadImportMap())) {
-      const normalized = relative.startsWith("dist/") ? relative.slice("dist/".length) : relative;
-      importMap[specifier] = asset(normalized);
-    }
-    const csp = [
-      "default-src 'none'",
-      `img-src ${webview.cspSource} data: blob:`,
-      `style-src ${webview.cspSource} 'unsafe-inline'`,
-      `font-src ${webview.cspSource} data: blob:`,
-      `script-src 'nonce-${nonce}' 'wasm-unsafe-eval' ${webview.cspSource} blob:`,
-      `worker-src ${webview.cspSource} blob:`,
-      `connect-src ${webview.cspSource} data: blob:`,
-    ].join("; ");
     const safePath = filePath.replace(/[^A-Za-z0-9_.-]/g, "_");
-    const importMapJson = JSON.stringify({ imports: importMap }).replace(/</g, "\\u003c");
-    return `<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="${csp}" />
-  <link rel="stylesheet" href="${asset("office/vendor/docx-react-styles.css")}" />
-  <link rel="stylesheet" href="${asset("office/main.css")}" />
-  <title>Office</title>
-</head>
-<body>
-  <div id="root" data-view="office" data-path="${safePath}"></div>
-  <script type="importmap" nonce="${nonce}">${importMapJson}</script>
-  <script type="module" nonce="${nonce}" src="${asset("office/main.js")}"></script>
-</body>
-</html>`;
+    return renderWebviewHtml({
+      webview,
+      extensionUri: this.options.extensionUri,
+      view: "office",
+      title: "Office",
+      styles: ["office/vendor/docx-react-styles.css", "office/main.css"],
+      scripts: [{ file: "office/main.js", type: "module" }],
+      csp: {
+        "img-src": ["blob:"],
+        "font-src": [webview.cspSource, "data:", "blob:"],
+        "script-src": ["'wasm-unsafe-eval'", webview.cspSource, "blob:"],
+        "worker-src": [webview.cspSource, "blob:"],
+        "connect-src": [webview.cspSource, "data:", "blob:"],
+      },
+      data: { path: safePath },
+      importMap: this.loadImportMap(),
+    });
   }
 }

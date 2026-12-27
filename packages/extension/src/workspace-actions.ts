@@ -2,12 +2,14 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { normalizeContextItem, type ChatContextItem } from "@runfold/agent-core";
+import type { OfficeManager } from "./office/manager";
 import type { SessionRuntime } from "./session";
 
 export interface WorkspaceActionsOptions {
   output: vscode.OutputChannel;
   ensureContextRuntime(): Promise<SessionRuntime | null>;
   postContext(runtime: SessionRuntime, context: ChatContextItem): void;
+  officeManager: OfficeManager;
 }
 
 /**
@@ -76,6 +78,13 @@ export class WorkspaceActions {
         return;
       }
       const uri = vscode.Uri.joinPath(workspaceFolder.uri, ...context.path.split("/"));
+      if (/\.(docx|xlsx|pptx)$/i.test(context.path)) {
+        await this.options.officeManager.openUri(uri, {
+          viewColumn: this.resolveContextTargetColumn(runtime),
+          preserveFocus: false,
+        });
+        return;
+      }
       const document = await vscode.workspace.openTextDocument(uri);
       const editor = await vscode.window.showTextDocument(document, {
         viewColumn: this.resolveContextTargetColumn(runtime),

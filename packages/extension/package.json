@@ -57,6 +57,38 @@
         }
       ]
     },
+    "customEditors": [
+      {
+        "viewType": "runfold.office.docx",
+        "displayName": "Runfold Word 文档",
+        "selector": [
+          {
+            "filenamePattern": "*.docx"
+          }
+        ],
+        "priority": "default"
+      },
+      {
+        "viewType": "runfold.office.xlsx",
+        "displayName": "Runfold Excel 表格",
+        "selector": [
+          {
+            "filenamePattern": "*.xlsx"
+          }
+        ],
+        "priority": "default"
+      },
+      {
+        "viewType": "runfold.office.pptx",
+        "displayName": "Runfold 演示文稿",
+        "selector": [
+          {
+            "filenamePattern": "*.pptx"
+          }
+        ],
+        "priority": "default"
+      }
+    ],
     "commands": [
       {
         "command": "runfold.newSession",

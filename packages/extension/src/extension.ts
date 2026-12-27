@@ -1,9 +1,15 @@
 import * as vscode from "vscode";
 import { BROWSER_VIEW_TYPE } from "./browser/panel";
 import { ExtensionCoordinator } from "./extension-coordinator";
+import { registerRuntimeTabSerializer } from "./panels/runtime-tab.ts";
 import { SESSION_VIEW_TYPE } from "./session";
 import { isSafeFileId } from "./storage";
 import { HISTORY_VIEW_TYPE, WebviewViewProvider } from "./webview-view-host";
+
+function resolveRuntimeTabId(state: unknown): string | undefined {
+  const sessionId = (state as { sessionId?: unknown } | undefined)?.sessionId;
+  return typeof sessionId === "string" && isSafeFileId(sessionId) ? sessionId : undefined;
+}
 
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel("Runfold");
@@ -23,26 +29,17 @@ export function activate(context: vscode.ExtensionContext): void {
       webviewOptions,
     ),
     { dispose: () => coordinator.dispose() },
-    vscode.window.registerWebviewPanelSerializer(SESSION_VIEW_TYPE, {
-      deserializeWebviewPanel: async (panel, state) => {
-        const sessionId = (state as { sessionId?: unknown } | undefined)?.sessionId;
-        if (typeof sessionId !== "string" || !isSafeFileId(sessionId)) {
-          panel.dispose();
-          return;
-        }
-        await coordinator.reviveSessionPanel(panel, sessionId);
-      },
-    }),
-    vscode.window.registerWebviewPanelSerializer(BROWSER_VIEW_TYPE, {
-      deserializeWebviewPanel: async (panel, state) => {
-        const sessionId = (state as { sessionId?: unknown } | undefined)?.sessionId;
-        if (typeof sessionId !== "string" || !isSafeFileId(sessionId)) {
-          panel.dispose();
-          return;
-        }
-        coordinator.reviveBrowserPanel(panel, sessionId);
-      },
-    }),
+    ...coordinator.registerOfficeCustomEditors(),
+    registerRuntimeTabSerializer(
+      SESSION_VIEW_TYPE,
+      resolveRuntimeTabId,
+      (panel, sessionId) => coordinator.reviveSessionPanel(panel, sessionId),
+    ),
+    registerRuntimeTabSerializer(
+      BROWSER_VIEW_TYPE,
+      resolveRuntimeTabId,
+      (panel, sessionId) => coordinator.reviveBrowserPanel(panel, sessionId),
+    ),
     vscode.commands.registerCommand("runfold.newSession", () => {
       void coordinator.createNewSession();
     }),
