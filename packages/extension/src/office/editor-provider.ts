@@ -51,6 +51,7 @@ export class OfficeEditorProvider
   implements vscode.CustomEditorProvider<OfficeCustomDocument>, vscode.Disposable
 {
   private readonly documentsByPath = new Map<string, Set<OfficeDocument>>();
+  private readonly dirtyStates = new Map<OfficeCustomDocument, { dirty: boolean; version: number }>();
   private readonly changeEmitter = new vscode.EventEmitter<
     vscode.CustomDocumentContentChangeEvent<OfficeCustomDocument>
   >();
@@ -61,6 +62,7 @@ export class OfficeEditorProvider
   dispose(): void {
     this.changeEmitter.dispose();
     this.documentsByPath.clear();
+    this.dirtyStates.clear();
   }
 
   async openCustomDocument(
@@ -114,7 +116,9 @@ export class OfficeEditorProvider
     document: OfficeCustomDocument,
     _cancellation: vscode.CancellationToken,
   ): Promise<void> {
+    const versionBefore = this.dirtyStates.get(document)?.version ?? 0;
     await this.host.saveDocument(document);
+    this.finishDocumentSave(document, versionBefore);
   }
 
   async saveCustomDocumentAs(
@@ -122,7 +126,9 @@ export class OfficeEditorProvider
     destination: vscode.Uri,
     _cancellation: vscode.CancellationToken,
   ): Promise<void> {
+    const versionBefore = this.dirtyStates.get(document)?.version ?? 0;
     await this.host.saveDocument(document, destination);
+    this.finishDocumentSave(document, versionBefore);
   }
 
   async revertCustomDocument(
@@ -132,6 +138,7 @@ export class OfficeEditorProvider
     const bytes = await vscode.workspace.fs.readFile(document.uri);
     this.updateDocumentBytes(document.filePath, bytes);
     await this.host.revertDocument(document);
+    this.dirtyStates.delete(document);
   }
 
   async backupCustomDocument(
@@ -171,8 +178,41 @@ export class OfficeEditorProvider
     }
   }
 
+  /** 获取指定文件当前打开的自定义文档（用于保存/脏状态绑定到 VS Code 编辑器） */
+  findDocument(filePath: string): OfficeCustomDocument | undefined {
+    for (const document of this.documentsByPath.get(filePath) ?? []) {
+      return document;
+    }
+    return undefined;
+  }
+
+  /**
+   * Webview 报告尚未保存的修改：首次变脏时触发 onDidChangeCustomDocument，
+   * 让 VS Code 标签页显示脏状态并在关闭前提示保存。
+   */
+  markDocumentDirtyByPath(filePath: string): boolean {
+    const documents = this.documentsByPath.get(filePath);
+    if (!documents || documents.size === 0) {
+      return false;
+    }
+    let marked = false;
+    for (const document of documents) {
+      const state = this.dirtyStates.get(document) ?? { dirty: false, version: 0 };
+      state.version += 1;
+      const shouldFire = !state.dirty;
+      state.dirty = true;
+      this.dirtyStates.set(document, state);
+      if (shouldFire) {
+        this.changeEmitter.fire({ document });
+      }
+      marked = true;
+    }
+    return marked;
+  }
+
   /** @internal 由 OfficeDocument.dispose 调用，移除已释放文档引用 */
   forgetDocument(filePath: string, document: OfficeDocument): void {
+    this.dirtyStates.delete(document);
     const documents = this.documentsByPath.get(filePath);
     if (!documents) {
       return;
@@ -181,5 +221,26 @@ export class OfficeEditorProvider
     if (documents.size === 0) {
       this.documentsByPath.delete(filePath);
     }
+  }
+
+  private finishDocumentSave(document: OfficeCustomDocument, versionBefore: number): void {
+    const state = this.dirtyStates.get(document);
+    if (!state) {
+      return;
+    }
+    if (state.version === versionBefore) {
+      this.dirtyStates.delete(document);
+      return;
+    }
+    // 保存期间又收到新的修改：等 VS Code 完成本次保存清理后再重新标记脏状态
+    state.dirty = false;
+    setTimeout(() => {
+      const current = this.dirtyStates.get(document);
+      if (!current || current.dirty) {
+        return;
+      }
+      current.dirty = true;
+      this.changeEmitter.fire({ document });
+    }, 0);
   }
 }

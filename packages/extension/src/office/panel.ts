@@ -46,6 +46,7 @@ interface OfficePanelStateUpdate {
 interface OfficePanelCallbacks {
   onCollabFrame: (frame: Uint8Array) => void;
   onSave: (data: Uint8Array, reason?: string) => void;
+  onDirty: (dirty: boolean) => void;
   onState: (state: OfficePanelStateUpdate) => void;
   onDisposed: (reason: PanelDisposeReason) => void;
 }
@@ -61,6 +62,7 @@ export interface OfficePanelManagerOptions {
   log: (line: string) => void;
   onCollabFrame: (filePath: string, frame: Uint8Array) => void;
   onSave: (filePath: string, data: Uint8Array, reason?: string) => void;
+  onDirty: (filePath: string, dirty: boolean) => void;
   onState: (
     filePath: string,
     state: {
@@ -203,6 +205,10 @@ class OfficePanel extends RunfoldPanel<OfficePanelCommand> {
         this.callbacks.onSave(fromBase64(message.data), message.reason);
         break;
       }
+      case "office_dirty": {
+        this.callbacks.onDirty(message.dirty);
+        break;
+      }
       case "office_state": {
         if (message.ready) {
           this.editorReady = true;
@@ -282,6 +288,10 @@ export class OfficePanelManager {
     return this.panels.has(filePath);
   }
 
+  isReady(filePath: string): boolean {
+    return this.panels.get(filePath)?.editorReady ?? false;
+  }
+
   /** 等待当前文档的编辑器就绪（onReady 并回传 office_state.ready） */
   waitForReady(filePath: string, timeoutMs = 60000): Promise<void> {
     const panel = this.panels.get(filePath);
@@ -328,6 +338,7 @@ export class OfficePanelManager {
       callbacks: {
         onCollabFrame: (frame) => this.options.onCollabFrame(filePath, frame),
         onSave: (data, reason) => this.options.onSave(filePath, data, reason),
+        onDirty: (dirty) => this.options.onDirty(filePath, dirty),
         onState: (state) => this.options.onState(filePath, state),
         onDisposed: (reason) => this.handlePanelDisposed(filePath, panel, reason),
       },

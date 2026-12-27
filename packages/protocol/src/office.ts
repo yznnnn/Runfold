@@ -68,6 +68,11 @@ export type OfficePanelCommand =
       frame: string;
     }
   | {
+      /** 编辑器内容发生未保存修改，宿主据此向 VS Code 上报自定义文档脏状态 */
+      type: "office_dirty";
+      dirty: boolean;
+    }
+  | {
       /** 编辑器保存（用户保存或提案接受后持久化） */
       type: "office_save";
       data: string;

@@ -89,6 +89,11 @@ export class OfficeManager {
       onSave: (filePath, data, reason) => {
         void this.handlePanelSave(filePath, data, reason);
       },
+      onDirty: (filePath, dirty) => {
+        if (dirty) {
+          this.editorProvider.markDocumentDirtyByPath(filePath);
+        }
+      },
       onState: (filePath, state) => {
         const doc = this.docs.get(filePath);
         if (!doc) {
@@ -438,6 +443,12 @@ export class OfficeManager {
   ): Promise<void> {
     const targetUri = destination ?? document.uri;
     const targetPath = destination ? officeFilePathFromUri(destination) : document.filePath;
+    // VS Code 保存（Ctrl+S / 自动保存 / 关闭前保存）时向已打开的 Webview 获取最新序列化字节
+    const latest = await this.snapshotEditorBytes(document.filePath);
+    if (latest) {
+      document.bytes = latest;
+      this.editorProvider.updateDocumentBytes(document.filePath, latest);
+    }
     await vscode.workspace.fs.writeFile(targetUri, document.bytes);
     if (!destination) {
       this.editorProvider.updateDocumentBytes(targetPath, document.bytes);
@@ -450,7 +461,7 @@ export class OfficeManager {
       }
     }
     this.options.log(
-      `[office] 已写入 ${path.basename(targetPath)}（${document.bytes.length} 字节，原因：VS Code 保存）`,
+      `[office] 已写入 ${path.basename(targetPath)}（${document.bytes.length} 字节，原因：${destination ? "VS Code 另存为" : "VS Code 保存"}）`,
     );
   }
 
@@ -621,6 +632,9 @@ export class OfficeManager {
     data: Uint8Array,
     reason?: string,
   ): Promise<void> {
+    if (await this.saveThroughEditor(filePath, data, reason)) {
+      return;
+    }
     try {
       await fs.promises.writeFile(filePath, data);
       this.editorProvider.updateDocumentBytes(filePath, data);
@@ -637,6 +651,60 @@ export class OfficeManager {
     } catch (error) {
       this.options.log(`[office] 写入文件失败：${errorMessage(error)}`);
     }
+  }
+
+  /**
+   * Webview 触发的保存经由 VS Code 保存管线完成：
+   * 先更新文档字节并确保标记为脏，再调用 workspace.save 走 saveCustomDocument 持久化，
+   * 这样文件写入与 VS Code 脏状态清理保持一致。
+   */
+  private async saveThroughEditor(
+    filePath: string,
+    data: Uint8Array,
+    reason?: string,
+  ): Promise<boolean> {
+    const document = this.editorProvider.findDocument(filePath);
+    if (!document) {
+      return false;
+    }
+    this.editorProvider.updateDocumentBytes(filePath, data);
+    this.editorProvider.markDocumentDirtyByPath(filePath);
+    this.options.log(
+      `[office] 编辑器保存 ${path.basename(filePath)}（原因：${reason ?? "editor"}），交由 VS Code 持久化`,
+    );
+    try {
+      let saved = await vscode.workspace.save(document.uri);
+      if (!saved) {
+        // 等待 VS Code 处理完脏事件后重试一次
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        saved = await vscode.workspace.save(document.uri);
+      }
+      if (saved) {
+        return true;
+      }
+      this.options.log(
+        `[office] VS Code 保存未返回结果，回退直接写入 ${path.basename(filePath)}`,
+      );
+    } catch (error) {
+      this.options.log(`[office] VS Code 保存失败，回退直接写入：${errorMessage(error)}`);
+    }
+    return false;
+  }
+
+  /** 向已就绪的 Webview 编辑器请求当前内容的序列化字节 */
+  private async snapshotEditorBytes(filePath: string): Promise<Uint8Array | null> {
+    if (!this.panel.isOpen(filePath) || !this.panel.isReady(filePath)) {
+      return null;
+    }
+    try {
+      const result = await this.panel.rpc(filePath, "save", {}, 15000);
+      if (result && typeof result.data === "string") {
+        return new Uint8Array(Buffer.from(result.data, "base64"));
+      }
+    } catch (error) {
+      this.options.log(`[office] 获取编辑器最新内容失败：${errorMessage(error)}`);
+    }
+    return null;
   }
 
   private releaseDocument(filePath: string): void {

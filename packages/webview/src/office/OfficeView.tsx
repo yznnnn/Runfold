@@ -29,6 +29,38 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+async function readSavedBytes(result: any): Promise<Uint8Array | null> {
+  if (result instanceof ArrayBuffer) {
+    return new Uint8Array(result);
+  }
+  if (result instanceof Uint8Array) {
+    return result;
+  }
+  if (ArrayBuffer.isView(result)) {
+    return new Uint8Array(result.buffer, result.byteOffset, result.byteLength);
+  }
+  if (result && typeof result.arrayBuffer === "function") {
+    return new Uint8Array(await result.arrayBuffer());
+  }
+  return null;
+}
+
+async function readEditorVersion(api: any, format: OfficeFormat): Promise<string | undefined> {
+  try {
+    if (format === "docx") {
+      const read = await api.readParagraphs({ view: "accepted" });
+      return read?.ok ? read.version : undefined;
+    }
+    if (typeof api.version === "function") {
+      const value = await api.version();
+      return typeof value === "string" ? value : undefined;
+    }
+  } catch {
+    // 版本读取失败不影响编辑与保存
+  }
+  return undefined;
+}
+
 function parseA1(cell: string): { row: number; col: number } {
   const match = /^([A-Za-z]+)(\d+)$/.exec(cell.trim());
   if (!match) {
@@ -55,7 +87,37 @@ export function OfficeView() {
   const collabCleanupRef = useRef<(() => void) | null>(null);
   const proposalPreviewRef = useRef<Map<string, string>>(new Map());
   const proposalsRef = useRef<OfficeProposalSummary[]>([]);
+  /** 当前编辑器是否已就绪（避免初始加载阶段误上报脏状态） */
+  const readyRef = useRef(false);
+  /** 当前文档未保存修改是否已上报给宿主 */
+  const dirtyRef = useRef(false);
+  /** 最近一次干净版本的文档版本号，初始呈现不触发脏状态 */
+  const cleanVersionRef = useRef<string | null>(null);
+  /** 宿主/按钮请求序列化期间屏蔽编辑器的 onSave 回调，避免保存消息递归 */
+  const suppressEditorSaveCountRef = useRef(0);
   proposalsRef.current = proposals;
+
+  const markDirty = useCallback(() => {
+    if (!docRef.current || !readyRef.current || dirtyRef.current) {
+      return;
+    }
+    dirtyRef.current = true;
+    postOfficeCommand({ type: "office_dirty", dirty: true });
+  }, []);
+
+  const handleDocumentChange = useCallback(
+    (change?: { version?: string }) => {
+      if (!readyRef.current) {
+        return;
+      }
+      const version = change?.version;
+      if (version && cleanVersionRef.current && version === cleanVersionRef.current) {
+        return;
+      }
+      markDirty();
+    },
+    [markDirty],
+  );
 
   const reportError = useCallback((message: string) => {
     setError(message);
@@ -128,31 +190,38 @@ export function OfficeView() {
   );
 
   const handleEditorSave = useCallback((bytes: Uint8Array, reason = "editor") => {
+    dirtyRef.current = false;
+    cleanVersionRef.current = null;
     postOfficeCommand({ type: "office_save", data: bytesToBase64(bytes), reason });
     setStatus("已保存到文件");
+  }, []);
+
+  /** 序列化编辑器当前内容；屏蔽 onSave 回调避免宿主/按钮保存时重复发消息 */
+  const serializeEditorBytes = useCallback(async (api: any): Promise<Uint8Array | null> => {
+    suppressEditorSaveCountRef.current += 1;
+    try {
+      if (typeof api.flushPendingInput === "function") {
+        await api.flushPendingInput();
+      }
+      return await readSavedBytes(await api.save());
+    } finally {
+      setTimeout(() => {
+        suppressEditorSaveCountRef.current = Math.max(0, suppressEditorSaveCountRef.current - 1);
+      }, 0);
+    }
   }, []);
 
   /** 调用编辑器 ref.save() 并把返回的字节写回文件 */
   const saveEditorBytes = useCallback(
     async (api: any, reason: string) => {
-      const result = await api.save();
-      let bytes: Uint8Array | null = null;
-      if (result instanceof ArrayBuffer) {
-        bytes = new Uint8Array(result);
-      } else if (result instanceof Uint8Array) {
-        bytes = result;
-      } else if (ArrayBuffer.isView(result)) {
-        bytes = new Uint8Array(result.buffer, result.byteOffset, result.byteLength);
-      } else if (result && typeof result.arrayBuffer === "function") {
-        bytes = new Uint8Array(await result.arrayBuffer());
-      }
+      const bytes = await serializeEditorBytes(api);
       if (bytes) {
         handleEditorSave(bytes, reason);
         return true;
       }
       return false;
     },
-    [handleEditorSave],
+    [handleEditorSave, serializeEditorBytes],
   );
 
   const handleReady = useCallback(
@@ -163,17 +232,13 @@ export function OfficeView() {
       apiRef.current = api;
       setStatus("就绪");
       void (async () => {
-        let version: string | undefined;
-        try {
-          if (format === "docx") {
-            const read = await api.readParagraphs({ view: "accepted" });
-            version = read?.ok ? read.version : undefined;
-          } else if (typeof api.version === "function") {
-            version = await api.version();
-          }
-        } catch {
-          // 版本读取失败不影响编辑器使用
+        const version = await readEditorVersion(api, format);
+        if (docRef.current?.revision !== revision) {
+          return;
         }
+        cleanVersionRef.current = version ?? null;
+        dirtyRef.current = false;
+        readyRef.current = true;
         postState(proposalsRef.current, { ready: true, ...(version ? { version } : {}) });
       })();
     },
@@ -476,17 +541,7 @@ export function OfficeView() {
     if (!api || !current) {
       throw new Error("编辑器尚未就绪");
     }
-    let version: string | undefined;
-    try {
-      if (current.format === "docx") {
-        const read = await api.readParagraphs({ view: "accepted" });
-        version = read?.ok ? read.version : undefined;
-      } else if (typeof api.version === "function") {
-        version = await api.version();
-      }
-    } catch {
-      // 忽略版本读取失败
-    }
+    const version = await readEditorVersion(api, current.format);
     const list = await applyProposals();
     return { version, proposals: list };
   }, [applyProposals]);
@@ -499,6 +554,10 @@ export function OfficeView() {
         replicaRef.current = null;
         apiRef.current = null;
         proposalPreviewRef.current = new Map();
+        readyRef.current = false;
+        dirtyRef.current = false;
+        cleanVersionRef.current = null;
+        suppressEditorSaveCountRef.current = 0;
         const next: OpenedDoc = {
           path: event.path,
           fileName: event.fileName,
@@ -521,7 +580,18 @@ export function OfficeView() {
         void (async () => {
           try {
             let result: unknown;
-            if (method === "read_state") {
+            if (method === "save") {
+              const api = apiRef.current;
+              const current = docRef.current;
+              const bytes = await serializeEditorBytes(api);
+              if (!bytes) {
+                throw new Error("编辑器未返回可保存内容");
+              }
+              const version = current ? await readEditorVersion(api, current.format) : undefined;
+              dirtyRef.current = false;
+              cleanVersionRef.current = version ?? null;
+              result = { data: bytesToBase64(bytes) };
+            } else if (method === "read_state") {
               result = await rpcReadState();
             } else if (method === "propose") {
               result = await rpcPropose(params as { proposals?: OfficeProposalInput[] });
@@ -559,7 +629,7 @@ export function OfficeView() {
       collabCleanupRef.current?.();
       collabCleanupRef.current = null;
     };
-  }, [applyRemoteFrame, reportError, rpcDecision, rpcPropose, rpcReadState]);
+  }, [applyRemoteFrame, reportError, rpcDecision, rpcPropose, rpcReadState, serializeEditorBytes]);
 
   const manualSave = useCallback(async () => {
     const api = apiRef.current;
@@ -568,9 +638,6 @@ export function OfficeView() {
     }
     setBusy(true);
     try {
-      if (typeof api.flushPendingInput === "function") {
-        await api.flushPendingInput();
-      }
       const saved = await saveEditorBytes(api, "manual");
       if (saved) {
         setStatus("已保存到文件");
@@ -707,7 +774,13 @@ export function OfficeView() {
             downloadOnSave={false}
             collaboration={collabOptions as any}
             onReady={(api: any) => handleReady("docx", doc.revision, api)}
-            onSave={(buffer: ArrayBuffer) => handleEditorSave(new Uint8Array(buffer), "editor")}
+            onDocumentChange={handleDocumentChange}
+            onSave={(buffer: ArrayBuffer) => {
+              if (suppressEditorSaveCountRef.current > 0) {
+                return;
+              }
+              handleEditorSave(new Uint8Array(buffer), "editor");
+            }}
             onError={(err: Error) => reportError(`DOCX 错误：${err.message}`)}
           />
         ) : null}
@@ -720,7 +793,13 @@ export function OfficeView() {
             showSheetHeaders
             collaboration={collabOptions as any}
             onReady={(api: any) => handleReady("xlsx", doc.revision, api)}
-            onSave={(bytes: Uint8Array) => handleEditorSave(bytes, "editor")}
+            onDocumentChange={handleDocumentChange}
+            onSave={(bytes: Uint8Array) => {
+              if (suppressEditorSaveCountRef.current > 0) {
+                return;
+              }
+              handleEditorSave(bytes, "editor");
+            }}
             onError={(err: Error) => reportError(`XLSX 错误：${err.message}`)}
           />
         ) : null}
@@ -731,7 +810,13 @@ export function OfficeView() {
             fileName={doc.fileName}
             collaboration={collabOptions as any}
             onReady={(api: any) => handleReady("pptx", doc.revision, api)}
-            onSave={(bytes: Uint8Array) => handleEditorSave(bytes, "editor")}
+            onDocumentChange={handleDocumentChange}
+            onSave={(bytes: Uint8Array) => {
+              if (suppressEditorSaveCountRef.current > 0) {
+                return;
+              }
+              handleEditorSave(bytes, "editor");
+            }}
             onError={(err: Error) => reportError(`PPTX 错误：${err.message}`)}
           />
         ) : null}
