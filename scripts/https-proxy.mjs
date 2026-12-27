@@ -180,8 +180,15 @@ const server = https.createServer(
         headers,
       },
       (upstreamRes) => {
+        const responseHeaders = { ...upstreamRes.headers };
+        // code-server 在 Windows 上用 path.endsWith("/serviceWorker.js") 判断是否加
+        // Service-Worker-Allowed 头，路径分隔符为反斜杠导致漏加，Webview 的 Service Worker
+        // 无法注册（进而 Webview 内 Worker 跨域失败）。在代理层补齐该响应头。
+        if (pathname.endsWith("/serviceWorker.js")) {
+          responseHeaders["service-worker-allowed"] = "/";
+        }
         if (!injectBanner) {
-          res.writeHead(upstreamRes.statusCode || 502, upstreamRes.headers);
+          res.writeHead(upstreamRes.statusCode || 502, responseHeaders);
           upstreamRes.pipe(res);
           return;
         }
@@ -191,7 +198,6 @@ const server = https.createServer(
           const contentType = String(upstreamRes.headers["content-type"] || "");
           const encoding = String(upstreamRes.headers["content-encoding"] || "").toLowerCase();
           let body = decodeBody(Buffer.concat(chunks), encoding);
-          const responseHeaders = { ...upstreamRes.headers };
           delete responseHeaders["content-encoding"];
           delete responseHeaders["transfer-encoding"];
           const status = upstreamRes.statusCode || 502;
