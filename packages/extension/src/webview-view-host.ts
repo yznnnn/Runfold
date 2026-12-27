@@ -1,4 +1,3 @@
-import * as crypto from "node:crypto";
 import * as vscode from "vscode";
 import type { AgentConfig } from "@runfold/agent-core";
 import type {
@@ -15,6 +14,7 @@ import type {
 } from "@runfold/protocol";
 import { toPublicConfig, type ConfigStore } from "./config-store";
 import type { McpManager } from "./mcp/manager";
+import { renderWebviewHtml } from "./panels/html.ts";
 import type { SkillManager } from "./skills/manager";
 
 export const HISTORY_VIEW_TYPE = "runfold.history";
@@ -126,40 +126,16 @@ export class WebviewViewHost {
   }
 
   renderHtml(webview: vscode.Webview, kind: WebviewKind, sessionId?: string): string {
-    const nonce = crypto.randomBytes(16).toString("hex");
-    const scriptUri = webview.asWebviewUri(
-      vscode.Uri.joinPath(this.options.extensionUri, "dist", "webview.js"),
-    );
-    const styleUri = webview.asWebviewUri(
-      vscode.Uri.joinPath(this.options.extensionUri, "dist", "webview.css"),
-    );
-    const katexStyleUri = webview.asWebviewUri(
-      vscode.Uri.joinPath(this.options.extensionUri, "dist", "katex.min.css"),
-    );
-    const csp = [
-      "default-src 'none'",
-      `img-src ${webview.cspSource} data:`,
-      `style-src ${webview.cspSource} 'unsafe-inline'`,
-      `font-src ${webview.cspSource}`,
-      `script-src 'nonce-${nonce}'`,
-    ].join("; ");
-    const sessionAttr = sessionId ? ` data-session-id="${sessionId}"` : "";
-
-    return `<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="${csp}" />
-  <link rel="stylesheet" href="${katexStyleUri.toString()}" />
-  <link rel="stylesheet" href="${styleUri.toString()}" />
-  <title>Runfold</title>
-</head>
-<body>
-  <div id="root" data-view="${kind}"${sessionAttr}></div>
-  <script nonce="${nonce}" src="${scriptUri.toString()}"></script>
-</body>
-</html>`;
+    return renderWebviewHtml({
+      webview,
+      extensionUri: this.options.extensionUri,
+      view: kind,
+      title: "Runfold",
+      styles: ["katex.min.css", "webview.css"],
+      scripts: [{ file: "webview.js" }],
+      csp: { "font-src": [webview.cspSource] },
+      ...(sessionId ? { data: { "session-id": sessionId } } : {}),
+    });
   }
 
   private async onViewMessage(

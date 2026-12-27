@@ -1,5 +1,7 @@
 import * as vscode from "vscode";
 import type { SessionSummary } from "@runfold/agent-core";
+import { RunfoldPanel, type PanelDisposeReason } from "../../panels/base.ts";
+import { RuntimeTabHost } from "../../panels/runtime-tab.ts";
 import type { WebviewViewHost } from "../../webview-view-host";
 import { SESSION_VIEW_TYPE, type SessionRuntime } from "./session-runtime";
 
@@ -18,25 +20,62 @@ export interface SessionPanelHostOptions {
   callbacks: SessionPanelHostCallbacks;
 }
 
+interface SessionPanelViewOptions {
+  runtime: SessionRuntime;
+  extensionUri: vscode.Uri;
+  viewHost: WebviewViewHost;
+  callbacks: SessionPanelHostCallbacks;
+}
+
+/** 会话标签页视图：只把面板壳事件转发给 SessionManager，不持有会话业务状态 */
+class SessionPanel extends RunfoldPanel<unknown> {
+  private readonly runtime: SessionRuntime;
+  private readonly callbacks: SessionPanelHostCallbacks;
+
+  constructor(panel: vscode.WebviewPanel, options: SessionPanelViewOptions) {
+    super({
+      panel,
+      extensionUri: options.extensionUri,
+      html: (webview) => options.viewHost.renderHtml(webview, "session", options.runtime.sessionId),
+    });
+    this.runtime = options.runtime;
+    this.callbacks = options.callbacks;
+  }
+
+  protected override handleMessage(message: unknown): void {
+    this.callbacks.onMessage(this.runtime, message);
+  }
+
+  protected override handleViewStateChange(panel: vscode.WebviewPanel): void {
+    if (panel.active) {
+      this.callbacks.onActive(this.runtime);
+    }
+  }
+
+  protected override onPanelDisposed(_reason: PanelDisposeReason): void {
+    this.callbacks.onDispose(this.runtime, this.panel);
+  }
+}
+
 /**
  * 会话编辑器标签页宿主：负责 WebviewPanel 的创建、恢复挂载与标题同步，
  * 事件通过回调交回 SessionManager，不持有会话注册表与业务状态。
  */
 export class SessionPanelHost {
-  constructor(private readonly options: SessionPanelHostOptions) {}
+  private readonly tabs: RuntimeTabHost;
+
+  constructor(private readonly options: SessionPanelHostOptions) {
+    this.tabs = new RuntimeTabHost(options.extensionUri);
+  }
 
   /** 创建会话标签页并挂载运行时 */
   create(runtime: SessionRuntime): vscode.WebviewPanel {
-    const panel = vscode.window.createWebviewPanel(
-      SESSION_VIEW_TYPE,
-      "新会话",
-      { viewColumn: vscode.ViewColumn.Active, preserveFocus: false },
-      {
-        enableScripts: true,
-        localResourceRoots: [vscode.Uri.joinPath(this.options.extensionUri, "dist")],
-        retainContextWhenHidden: true,
-      },
-    );
+    const panel = this.tabs.create({
+      viewType: SESSION_VIEW_TYPE,
+      title: "新会话",
+      viewColumn: vscode.ViewColumn.Active,
+      preserveFocus: false,
+    });
     this.attach(runtime, panel);
     return panel;
   }
@@ -45,37 +84,18 @@ export class SessionPanelHost {
   attach(runtime: SessionRuntime, panel: vscode.WebviewPanel): void {
     runtime.panel = panel;
     runtime.webviewReady = false;
-    panel.webview.options = {
-      enableScripts: true,
-      localResourceRoots: [vscode.Uri.joinPath(this.options.extensionUri, "dist")],
-    };
-    // 标签页图标按 `<img>` 方式渲染，currentColor 会退化为黑色，需按深浅主题分别提供显式颜色
-    panel.iconPath = {
-      light: vscode.Uri.joinPath(this.options.extensionUri, "assets", "runfold-light.svg"),
-      dark: vscode.Uri.joinPath(this.options.extensionUri, "assets", "runfold-dark.svg"),
-    };
-    panel.webview.html = this.options.viewHost.renderHtml(
-      panel.webview,
-      "session",
-      runtime.sessionId,
-    );
-    runtime.panelDisposables = [
-      panel.webview.onDidReceiveMessage((message: unknown) => {
-        this.options.callbacks.onMessage(runtime, message);
-      }),
-      panel.onDidDispose(() => {
-        this.options.callbacks.onDispose(runtime, panel);
-      }),
-      panel.onDidChangeViewState((event) => {
-        if (event.webviewPanel.active) {
-          this.options.callbacks.onActive(runtime);
-        }
-      }),
-    ];
+    new SessionPanel(panel, {
+      runtime,
+      extensionUri: this.options.extensionUri,
+      viewHost: this.options.viewHost,
+      callbacks: this.options.callbacks,
+    });
   }
 
   reveal(runtime: SessionRuntime): void {
-    runtime.panel?.reveal(runtime.panel.viewColumn, false);
+    if (runtime.panel) {
+      this.tabs.reveal(runtime.panel, runtime.panel.viewColumn, false);
+    }
   }
 
   /** 同步各会话标签页标题为会话索引中的最新标题 */

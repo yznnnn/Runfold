@@ -24,7 +24,6 @@ export interface SessionRuntime {
   webviewReady: boolean;
   pendingContexts: ChatContextItem[];
   panel?: vscode.WebviewPanel;
-  panelDisposables: vscode.Disposable[];
 }
 
 export interface SessionRuntimeDeps {
@@ -81,6 +80,5 @@ export function createSessionRuntime(
     runSeq: 0,
     webviewReady: false,
     pendingContexts: [],
-    panelDisposables: [],
   };
 }

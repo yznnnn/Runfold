@@ -1,6 +1,8 @@
-import * as crypto from "node:crypto";
 import * as vscode from "vscode";
 import type { BrowserPanelCommand, BrowserPanelEvent } from "@runfold/protocol";
+import { RunfoldPanel, type PanelDisposeReason } from "../panels/base.ts";
+import { renderWebviewHtml } from "../panels/html.ts";
+import { RuntimeTabHost } from "../panels/runtime-tab.ts";
 
 export const BROWSER_VIEW_TYPE = "runfold.browser";
 
@@ -8,13 +10,19 @@ type StateEvent = Extract<BrowserPanelEvent, { type: "state" }>;
 type FrameEvent = Extract<BrowserPanelEvent, { type: "frame" }>;
 type ActionEvent = Extract<BrowserPanelEvent, { type: "action" }>;
 
-interface PanelRecord {
-  panel: vscode.WebviewPanel;
-  disposables: vscode.Disposable[];
-  ready: boolean;
-  visible: boolean;
-  streaming: boolean;
-  suppressClose: boolean;
+interface BrowserPanelCallbacks {
+  isDisposing: () => boolean;
+  onReady: (sessionId: string) => void;
+  onResize: (sessionId: string, width: number, height: number, dpr?: number) => void;
+  onVisibilityChange: (sessionId: string, visible: boolean) => void;
+  onCommand: (sessionId: string, command: BrowserPanelCommand) => void;
+  onDisposed: (sessionId: string, reason: PanelDisposeReason) => void;
+}
+
+interface BrowserPanelViewOptions {
+  extensionUri: vscode.Uri;
+  sessionId: string;
+  callbacks: BrowserPanelCallbacks;
 }
 
 export interface BrowserPanelManagerOptions {
@@ -29,35 +37,134 @@ export interface BrowserPanelManagerOptions {
   onCommand?: (sessionId: string, command: BrowserPanelCommand) => void;
 }
 
+function renderBrowserHtml(
+  webview: vscode.Webview,
+  extensionUri: vscode.Uri,
+  sessionId: string,
+): string {
+  const safeSessionId = sessionId.replace(/[^A-Za-z0-9_-]/g, "");
+  return renderWebviewHtml({
+    webview,
+    extensionUri,
+    view: "browser",
+    title: "浏览器",
+    styles: ["browser.css"],
+    scripts: [{ file: "browser.js" }],
+    data: { "session-id": safeSessionId },
+  });
+}
+
+/** 浏览器投影面板视图：维护就绪/可见/推流状态，消息与生命周期回调交给管理器 */
+class BrowserPanel extends RunfoldPanel<BrowserPanelCommand> {
+  visible: boolean;
+  private streaming = false;
+  private readonly sessionId: string;
+  private readonly callbacks: BrowserPanelCallbacks;
+
+  constructor(panel: vscode.WebviewPanel, options: BrowserPanelViewOptions) {
+    super({
+      panel,
+      extensionUri: options.extensionUri,
+      html: (webview) => renderBrowserHtml(webview, options.extensionUri, options.sessionId),
+    });
+    this.sessionId = options.sessionId;
+    this.callbacks = options.callbacks;
+    this.visible = panel.visible;
+  }
+
+  protected override handleMessage(message: BrowserPanelCommand): void {
+    if (!message || typeof message !== "object") {
+      return;
+    }
+    switch (message.type) {
+      case "ready": {
+        this.markWebviewReady();
+        this.callbacks.onReady(this.sessionId);
+        this.visible = this.panel.visible;
+        this.syncStreaming();
+        break;
+      }
+      case "frame_ack": {
+        // 低延迟模式下扩展已立即确认 CDP 帧，这里保留协议兼容
+        break;
+      }
+      case "resize": {
+        if (
+          typeof message.width === "number" &&
+          typeof message.height === "number" &&
+          Number.isFinite(message.width) &&
+          Number.isFinite(message.height) &&
+          message.width > 0 &&
+          message.height > 0
+        ) {
+          const dpr =
+            typeof message.dpr === "number" && Number.isFinite(message.dpr) && message.dpr > 0
+              ? message.dpr
+              : undefined;
+          this.callbacks.onResize(this.sessionId, message.width, message.height, dpr);
+        }
+        break;
+      }
+      default: {
+        this.callbacks.onCommand(this.sessionId, message);
+        break;
+      }
+    }
+  }
+
+  protected override handleViewStateChange(panel: vscode.WebviewPanel): void {
+    const visible = panel.visible;
+    if (this.visible !== visible) {
+      this.visible = visible;
+      this.syncStreaming();
+    }
+  }
+
+  protected override onPanelDisposed(reason: PanelDisposeReason): void {
+    this.visible = false;
+    this.resetWebviewReady();
+    this.syncStreaming();
+    this.callbacks.onDisposed(this.sessionId, reason);
+  }
+
+  private syncStreaming(): void {
+    const desired = this.isWebviewReady && this.visible && !this.callbacks.isDisposing();
+    if (this.streaming === desired) {
+      return;
+    }
+    this.streaming = desired;
+    this.callbacks.onVisibilityChange(this.sessionId, desired);
+  }
+}
+
 /**
  * 浏览器投影面板宿主：只依赖 sessionId、事件流与 Webview 协议，不依赖 Agent 会话。
  * 每个浏览器会话对应一个编辑器标签页；用户关闭标签页时通过回调通知上层关闭对应浏览器会话。
  */
 export class BrowserPanelManager {
-  private readonly panels = new Map<string, PanelRecord>();
+  private readonly panels = new Map<string, BrowserPanel>();
   private readonly stateCache = new Map<string, StateEvent>();
   private readonly frameCache = new Map<string, FrameEvent>();
   private readonly actionCache = new Map<string, ActionEvent>();
+  private readonly tabs: RuntimeTabHost;
   private disposing = false;
 
-  constructor(private readonly options: BrowserPanelManagerOptions) {}
+  constructor(private readonly options: BrowserPanelManagerOptions) {
+    this.tabs = new RuntimeTabHost(options.extensionUri);
+  }
 
   show(sessionId: string, viewColumn?: vscode.ViewColumn): void {
     const existing = this.panels.get(sessionId);
     if (existing) {
-      existing.panel.reveal(viewColumn ?? existing.panel.viewColumn, true);
+      existing.reveal(viewColumn, true);
       return;
     }
-    const panel = vscode.window.createWebviewPanel(
-      BROWSER_VIEW_TYPE,
-      "浏览器",
-      { viewColumn: viewColumn ?? vscode.ViewColumn.Beside, preserveFocus: true },
-      {
-        enableScripts: true,
-        retainContextWhenHidden: true,
-        localResourceRoots: [vscode.Uri.joinPath(this.options.extensionUri, "dist")],
-      },
-    );
+    const panel = this.tabs.create({
+      viewType: BROWSER_VIEW_TYPE,
+      title: "浏览器",
+      viewColumn: viewColumn ?? vscode.ViewColumn.Beside,
+      preserveFocus: true,
+    });
     this.attachPanel(sessionId, panel);
   }
 
@@ -65,7 +172,7 @@ export class BrowserPanelManager {
   revive(panel: vscode.WebviewPanel, sessionId: string): void {
     const existing = this.panels.get(sessionId);
     if (existing && existing.panel !== panel) {
-      panel.dispose();
+      this.tabs.dispose(panel);
       return;
     }
     if (!this.stateCache.has(sessionId)) {
@@ -98,11 +205,9 @@ export class BrowserPanelManager {
     }
     if (event.type === "state") {
       const title = event.title.trim();
-      record.panel.title = title ? `浏览器 · ${title.slice(0, 40)}` : "浏览器";
+      record.setTitle(title ? `浏览器 · ${title.slice(0, 40)}` : "浏览器");
     }
-    if (record.ready) {
-      void record.panel.webview.postMessage(event);
-    }
+    record.postMessageWhenReady(event);
   }
 
   closePanel(sessionId: string): void {
@@ -111,23 +216,7 @@ export class BrowserPanelManager {
     if (!record) {
       return;
     }
-    record.suppressClose = true;
-    record.visible = false;
-    record.ready = false;
-    this.syncStreaming(sessionId, record);
-    this.panels.delete(sessionId);
-    for (const disposable of record.disposables.splice(0)) {
-      try {
-        disposable.dispose();
-      } catch {
-        // 忽略释放异常
-      }
-    }
-    try {
-      record.panel.dispose();
-    } catch {
-      // 面板可能已被 VS Code 关闭
-    }
+    record.close();
   }
 
   closeAllPanels(): void {
@@ -145,127 +234,54 @@ export class BrowserPanelManager {
   }
 
   private attachPanel(sessionId: string, panel: vscode.WebviewPanel): void {
-    const record: PanelRecord = {
-      panel,
-      disposables: [],
-      ready: false,
-      visible: panel.visible,
-      streaming: false,
-      suppressClose: false,
-    };
-    panel.iconPath = {
-      light: vscode.Uri.joinPath(this.options.extensionUri, "assets", "runfold-light.svg"),
-      dark: vscode.Uri.joinPath(this.options.extensionUri, "assets", "runfold-dark.svg"),
-    };
-    panel.webview.options = {
-      enableScripts: true,
-      localResourceRoots: [vscode.Uri.joinPath(this.options.extensionUri, "dist")],
-    };
-    panel.webview.html = this.buildHtml(panel.webview, sessionId);
-    record.disposables.push(
-      panel.webview.onDidReceiveMessage((message: BrowserPanelCommand) => {
-        this.handleCommand(sessionId, record, message);
-      }),
-    );
-    record.disposables.push(
-      panel.onDidChangeViewState((event) => {
-        if (this.panels.get(sessionId) !== record) {
-          return;
-        }
-        const visible = event.webviewPanel.visible;
-        if (record.visible !== visible) {
-          record.visible = visible;
-          this.syncStreaming(sessionId, record);
-        }
-      }),
-    );
-    record.disposables.push(
-      panel.onDidDispose(() => {
-        if (this.panels.get(sessionId) !== record) {
-          return;
-        }
-        record.visible = false;
-        record.ready = false;
-        this.syncStreaming(sessionId, record);
-        this.panels.delete(sessionId);
-        this.clearCache(sessionId);
-        for (const disposable of record.disposables.splice(0)) {
-          try {
-            disposable.dispose();
-          } catch {
-            // 忽略释放异常
-          }
-        }
-        if (!record.suppressClose && !this.disposing) {
-          this.options.log(`[browser-panel] 用户关闭浏览器标签页 session=${sessionId}`);
-          this.options.onUserClose(sessionId);
-        }
-      }),
-    );
-    this.panels.set(sessionId, record);
+    const view = new BrowserPanel(panel, {
+      extensionUri: this.options.extensionUri,
+      sessionId,
+      callbacks: {
+        isDisposing: () => this.disposing,
+        onReady: (id) => this.flushCache(id),
+        onResize: (id, width, height, dpr) => this.options.onResize?.(id, width, height, dpr),
+        onVisibilityChange: (id, visible) => this.options.onVisibilityChange?.(id, visible),
+        onCommand: (id, command) => this.options.onCommand?.(id, command),
+        onDisposed: (id, reason) => this.handlePanelDisposed(id, panel, reason),
+      },
+    });
+    this.panels.set(sessionId, view);
   }
 
-  private handleCommand(sessionId: string, record: PanelRecord, message: BrowserPanelCommand): void {
-    if (!message || typeof message !== "object") {
+  private handlePanelDisposed(
+    sessionId: string,
+    panel: vscode.WebviewPanel,
+    reason: PanelDisposeReason,
+  ): void {
+    const current = this.panels.get(sessionId);
+    if (current?.panel !== panel) {
       return;
     }
-    switch (message.type) {
-      case "ready": {
-        record.ready = true;
-        this.flushCache(sessionId, record);
-        record.visible = record.panel.visible;
-        this.syncStreaming(sessionId, record);
-        break;
-      }
-      case "frame_ack": {
-        // 低延迟模式下扩展已立即确认 CDP 帧，这里保留协议兼容
-        break;
-      }
-      case "resize": {
-        if (
-          typeof message.width === "number" &&
-          typeof message.height === "number" &&
-          Number.isFinite(message.width) &&
-          Number.isFinite(message.height) &&
-          message.width > 0 &&
-          message.height > 0
-        ) {
-          const dpr =
-            typeof message.dpr === "number" && Number.isFinite(message.dpr) && message.dpr > 0
-              ? message.dpr
-              : undefined;
-          this.options.onResize?.(sessionId, message.width, message.height, dpr);
-        }
-        break;
-      }
-      default: {
-        this.options.onCommand?.(sessionId, message);
-        break;
-      }
+    this.panels.delete(sessionId);
+    this.clearCache(sessionId);
+    if (reason === "user" && !this.disposing) {
+      this.options.log(`[browser-panel] 用户关闭浏览器标签页 session=${sessionId}`);
+      this.options.onUserClose(sessionId);
     }
   }
 
-  private syncStreaming(sessionId: string, record: PanelRecord): void {
-    const desired = record.ready && record.visible && !this.disposing;
-    if (record.streaming === desired) {
+  private flushCache(sessionId: string): void {
+    const record = this.panels.get(sessionId);
+    if (!record) {
       return;
     }
-    record.streaming = desired;
-    this.options.onVisibilityChange?.(sessionId, desired);
-  }
-
-  private flushCache(sessionId: string, record: PanelRecord): void {
     const state = this.stateCache.get(sessionId);
     if (state) {
-      void record.panel.webview.postMessage(state);
+      record.postMessage(state);
     }
     const frame = this.frameCache.get(sessionId);
     if (frame) {
-      void record.panel.webview.postMessage(frame);
+      record.postMessage(frame);
     }
     const action = this.actionCache.get(sessionId);
     if (action) {
-      void record.panel.webview.postMessage(action);
+      record.postMessage(action);
     }
   }
 
@@ -273,36 +289,5 @@ export class BrowserPanelManager {
     this.stateCache.delete(sessionId);
     this.frameCache.delete(sessionId);
     this.actionCache.delete(sessionId);
-  }
-
-  private buildHtml(webview: vscode.Webview, sessionId: string): string {
-    const nonce = crypto.randomBytes(16).toString("hex");
-    const scriptUri = webview.asWebviewUri(
-      vscode.Uri.joinPath(this.options.extensionUri, "dist", "browser.js"),
-    );
-    const styleUri = webview.asWebviewUri(
-      vscode.Uri.joinPath(this.options.extensionUri, "dist", "browser.css"),
-    );
-    const csp = [
-      "default-src 'none'",
-      `img-src ${webview.cspSource} data:`,
-      `style-src ${webview.cspSource} 'unsafe-inline'`,
-      `script-src 'nonce-${nonce}'`,
-    ].join("; ");
-    const safeSessionId = sessionId.replace(/[^A-Za-z0-9_-]/g, "");
-    return `<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="${csp}" />
-  <link rel="stylesheet" href="${styleUri.toString()}" />
-  <title>浏览器</title>
-</head>
-<body>
-  <div id="root" data-view="browser" data-session-id="${safeSessionId}"></div>
-  <script nonce="${nonce}" src="${scriptUri.toString()}"></script>
-</body>
-</html>`;
   }
 }

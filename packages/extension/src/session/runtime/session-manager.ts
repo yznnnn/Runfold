@@ -220,9 +220,6 @@ export class SessionManager {
         const panel = runtime.panel;
         runtime.panel = undefined;
         this.runtimes.delete(sessionId);
-        for (const disposable of runtime.panelDisposables.splice(0)) {
-          disposable.dispose();
-        }
         panel?.dispose();
       }
       await this.options.closeBrowserSession(sessionId);
@@ -363,9 +360,6 @@ export class SessionManager {
     runtime.panel = undefined;
     runtime.webviewReady = false;
     runtime.pendingContexts = [];
-    for (const disposable of runtime.panelDisposables.splice(0)) {
-      disposable.dispose();
-    }
     runtime.abortController?.abort();
     this.interactions.rejectAllApprovals(runtime);
     this.interactions.rejectAllQuestions(runtime);
