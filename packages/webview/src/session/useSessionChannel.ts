@@ -4,6 +4,7 @@ import type {
   AvailableSkillInfo,
   ExtensionToWebviewMessage,
   ModelSourceInfo,
+  PermissionMode,
   PublicConfig,
   SessionDetails,
   SpeechStatusInfo,
@@ -29,6 +30,7 @@ export interface SessionChannel {
   availableSkills: AvailableSkillInfo[];
   sources: readonly ModelSourceInfo[];
   speech: SpeechStatusInfo | null;
+  permissionMode: PermissionMode;
   setDetails: Dispatch<SetStateAction<SessionDetails | null>>;
 }
 
@@ -43,6 +45,7 @@ export function useSessionChannel(options: SessionChannelOptions): SessionChanne
   const [availableSkills, setAvailableSkills] = useState<AvailableSkillInfo[]>([]);
   const [sources, setSources] = useState<readonly ModelSourceInfo[]>([]);
   const [speech, setSpeech] = useState<SpeechStatusInfo | null>(null);
+  const [permissionMode, setPermissionMode] = useState<PermissionMode>("conservative");
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
@@ -83,7 +86,12 @@ export function useSessionChannel(options: SessionChannelOptions): SessionChanne
           setAvailableSkills(message.skills ?? []);
           setSources(message.sources ?? []);
           setSpeech(message.speech ?? null);
+          setPermissionMode(message.permissionMode ?? "conservative");
           optionsRef.current.dispatch({ type: "sync_busy", busy: message.busy });
+          break;
+        }
+        case "permission_mode": {
+          setPermissionMode(message.mode);
           break;
         }
         case "available_skills": {
@@ -175,5 +183,14 @@ export function useSessionChannel(options: SessionChannelOptions): SessionChanne
     };
   }, []);
 
-  return { config, systemPrompt, details, availableSkills, sources, speech, setDetails };
+  return {
+    config,
+    systemPrompt,
+    details,
+    availableSkills,
+    sources,
+    speech,
+    permissionMode,
+    setDetails,
+  };
 }

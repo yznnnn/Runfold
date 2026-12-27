@@ -180,6 +180,16 @@ export class PromptRunner {
         });
       }
       const host = new VsCodeAgentHost(
+        (request, options) =>
+          sessionManager.authorize(runtime, request, {
+            config,
+            ...(apiKey ? { apiKey } : {}),
+            ...(options?.signal ? { signal: options.signal } : {}),
+            ...(this.options.siwcTokenProvider
+              ? { siwcTokenProvider: this.options.siwcTokenProvider }
+              : {}),
+            ...(this.options.modelFetch ? { modelFetch: this.options.modelFetch } : {}),
+          }),
         (request) => sessionManager.requestApproval(runtime, request),
         (request) => sessionManager.requestQuestion(runtime, request),
         output,
@@ -199,6 +209,7 @@ export class PromptRunner {
         `[run ${runId}] session=${sessionId} provider=${config.provider} model=${config.model} search=${config.searchProvider} vision=${config.supportsVision} images=${images.length} contexts=${contexts.length} prompt=${JSON.stringify(input.slice(0, 120))}`,
       );
       const modelInput = await expandSkillCommand(input, this.options.skillManager, output);
+      runtime.latestUserRequest = input;
       await runtime.session.send(
         buildUserPromptWithContext(modelInput, contexts),
         {

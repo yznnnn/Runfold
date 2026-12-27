@@ -126,6 +126,7 @@ function applyAgentEvent(state: UiState, event: AgentEvent): UiState {
             name: event.call.name,
             argsText: JSON.stringify(event.call.arguments, null, 2),
             status: "running",
+            ...(event.permission ? { permission: event.permission } : {}),
             startedAt: Date.now(),
           };
           const index = step.toolCalls.findIndex((tool) => tool.callId === event.call.id);

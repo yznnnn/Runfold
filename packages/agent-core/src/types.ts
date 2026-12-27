@@ -158,15 +158,58 @@ export interface ToolSpec {
   name: string;
   description: string;
   parameters: JsonSchema;
-  requiresApproval?: boolean;
 }
 
-export interface ApprovalRequest {
+/** 会话级权限挡位：保守（逐次确认）、AI 判断（由评审模型决定是否询问）、自由（全部放行） */
+export type PermissionMode = "conservative" | "ai" | "free";
+
+export type PermissionDecision = "allow" | "ask" | "deny";
+
+/** 权限判定来源：只读放行、挡位直接决定、AI 评审、失败回退或规则 */
+export type PermissionSource = "readonly" | "mode" | "judge" | "fallback" | "rule";
+
+export type ToolRiskLevel = "read" | "ask";
+
+export type ToolEffectKind =
+  | "read"
+  | "write"
+  | "exec"
+  | "network"
+  | "browser"
+  | "office"
+  | "mcp"
+  | "other";
+
+/** 工具的风险分级元数据：扩展侧权限模块据此决定是否进入询问/评审 */
+export interface ToolPermissionMeta {
+  risk: ToolRiskLevel;
+  kind: ToolEffectKind;
+}
+
+/** 宿主在工具执行前收到的权限判定请求 */
+export interface PermissionRequest {
   id: string;
   toolName: string;
   arguments: Record<string, unknown>;
   summary: string;
   preview?: string;
+}
+
+export interface PermissionResolution {
+  decision: PermissionDecision;
+  source: PermissionSource;
+  reason?: string;
+  /** AI 评审的耗时与 token 用量，用于日志与成本观察 */
+  meta?: {
+    elapsedMs?: number;
+    promptTokens?: number;
+    completionTokens?: number;
+  };
+}
+
+export interface ApprovalRequest extends PermissionRequest {
+  /** 触发本次询问的原因（如 AI 判断依据或回退说明） */
+  reason?: string;
 }
 
 export interface UserQuestionOption {
@@ -266,6 +309,8 @@ export interface AgentHost {
     options?: { timeoutMs?: number; signal?: AbortSignal },
   ): Promise<CommandResult>;
   searchFiles(options: SearchFilesOptions): Promise<SearchFilesResult>;
+  /** 执行前的权限判定；由运行层根据权限挡位、工具风险与 AI 评审给出 allow / ask / deny */
+  authorize(request: PermissionRequest, options?: { signal?: AbortSignal }): Promise<PermissionResolution>;
   approve(request: ApprovalRequest): Promise<boolean>;
   askUser(request: UserQuestionRequest): Promise<UserQuestionResponse>;
   log?(message: string): void;
@@ -295,7 +340,12 @@ export type AgentEvent =
   | { type: "reasoning_delta"; delta: string }
   | { type: "text_delta"; delta: string }
   | { type: "step_usage"; usage: TokenUsage }
-  | { type: "tool_start"; call: ToolCall }
+  | {
+      type: "tool_start";
+      call: ToolCall;
+      /** 自动放行时的判定来源与理由（如 AI 判断允许），供界面标注 */
+      permission?: { source: PermissionSource; reason?: string };
+    }
   | {
       type: "tool_result";
       callId: string;
@@ -333,6 +383,8 @@ export interface ApprovalDescription {
 
 export interface ToolDefinition {
   spec: ToolSpec;
+  /** 可选：风险分级元数据（未声明时由权限模块按未知工具保守处理） */
+  permission?: ToolPermissionMeta;
   execute(args: Record<string, unknown>, ctx: ToolContext): Promise<ToolExecutionResult>;
   /** 可选：生成审批卡片上的摘要与预览；未提供时循环使用通用兜底文案 */
   describeApproval?(args: Record<string, unknown>): ApprovalDescription;

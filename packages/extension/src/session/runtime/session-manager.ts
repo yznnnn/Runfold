@@ -5,11 +5,15 @@ import {
   type Capability,
   type ChatContextItem,
   type ImageAttachment,
+  type PermissionRequest,
+  type PermissionResolution,
   type UserQuestionRequest,
   type UserQuestionResponse,
 } from "@runfold/agent-core";
 import type { ModelSourceInfo, SpeechStatusInfo } from "@runfold/protocol";
 import type { ConfigStore } from "../../config-store";
+import { resolveToolPermission } from "../../permissions/policy";
+import { evaluatePermission } from "../../permissions/service";
 import type { SkillManager } from "../../skills/manager";
 import { isSafeFileId } from "../../storage";
 import type { WebviewViewHost } from "../../webview-view-host";
@@ -315,6 +319,42 @@ export class SessionManager {
 
   requestApproval(runtime: SessionRuntime, request: ApprovalRequest): Promise<boolean> {
     return this.interactions.requestApproval(runtime, request);
+  }
+
+  /** 工具执行前的权限判定：结合会话挡位、工具风险分级与运行时模型配置 */
+  authorize(
+    runtime: SessionRuntime,
+    request: PermissionRequest,
+    modelContext: {
+      config: AgentConfig;
+      apiKey?: string;
+      signal?: AbortSignal;
+      siwcTokenProvider?: () => Promise<string>;
+      modelFetch?: typeof fetch;
+    },
+  ): Promise<PermissionResolution> {
+    const tool = runtime.toolkit.get(request.toolName);
+    const permission = resolveToolPermission(
+      request.toolName,
+      request.arguments,
+      tool?.permission,
+    );
+    return evaluatePermission({
+      sessionId: runtime.sessionId,
+      mode: runtime.permissionMode,
+      request,
+      permission,
+      userRequest: runtime.latestUserRequest,
+      workspaceRoot: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "",
+      config: modelContext.config,
+      ...(modelContext.apiKey ? { apiKey: modelContext.apiKey } : {}),
+      ...(modelContext.signal ? { signal: modelContext.signal } : {}),
+      ...(modelContext.siwcTokenProvider
+        ? { siwcTokenProvider: modelContext.siwcTokenProvider }
+        : {}),
+      ...(modelContext.modelFetch ? { modelFetch: modelContext.modelFetch } : {}),
+      log: (line) => this.options.output.appendLine(line),
+    });
   }
 
   requestQuestion(

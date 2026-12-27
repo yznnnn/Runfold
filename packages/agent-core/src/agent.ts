@@ -3,7 +3,14 @@ import { buildToolImageMessageContent } from "./image.ts";
 import type { ModelClient } from "./llm/types.ts";
 import { DEFAULT_SYSTEM_PROMPT } from "./system-prompt.ts";
 import type { ToolRegistry } from "./tool-registry.ts";
-import type { AgentEvent, AgentHost, ChatMessage, ImageAttachment } from "./types.ts";
+import type {
+  AgentEvent,
+  AgentHost,
+  ChatMessage,
+  ImageAttachment,
+  PermissionResolution,
+  PermissionSource,
+} from "./types.ts";
 
 export interface AgentSessionOptions {
   toolRegistry: ToolRegistry;
@@ -232,6 +239,26 @@ export class AgentSession {
 
           const tool = this.toolRegistry.get(call.name);
           let result: { ok: boolean; content: string; images?: ImageAttachment[] };
+          let autoPermission: { source: PermissionSource; reason?: string } | undefined;
+
+          /** 未执行的调用（未知工具、权限拒绝、用户拒绝、判定失败）统一回传工具结果 */
+          const skipTool = (errorContent: string): void => {
+            onEvent({
+              type: "tool_result",
+              callId: call.id,
+              name: call.name,
+              ok: false,
+              content: errorContent,
+              arguments: call.arguments,
+            });
+            this.messages.push({
+              role: "tool",
+              toolCallId: call.id,
+              toolName: call.name,
+              content: errorContent,
+            });
+            trackRepeat(call, errorContent);
+          };
 
           if (!tool) {
             result = {
@@ -239,14 +266,42 @@ export class AgentSession {
               content: JSON.stringify({ error: `未知工具：${call.name}` }),
             };
           } else {
-            if (tool.spec.requiresApproval) {
-              const described = tool.describeApproval?.(call.arguments);
+            const described = tool.describeApproval?.(call.arguments);
+            const permissionRequest = {
+              id: call.id,
+              toolName: call.name,
+              arguments: call.arguments,
+              summary: described?.summary ?? `调用工具 ${call.name}`,
+              ...(described?.preview !== undefined ? { preview: described.preview } : {}),
+            };
+            let resolution: PermissionResolution;
+            try {
+              resolution = await host.authorize(
+                permissionRequest,
+                signal ? { signal } : undefined,
+              );
+            } catch (error) {
+              resolution = {
+                decision: "deny",
+                source: "fallback",
+                reason: `权限判定失败：${errorMessage(error)}`,
+              };
+            }
+            if (signal?.aborted) {
+              rollbackStep();
+              onEvent({ type: "aborted" });
+              return;
+            }
+
+            if (resolution.decision === "allow") {
+              autoPermission = {
+                source: resolution.source,
+                ...(resolution.reason ? { reason: resolution.reason } : {}),
+              };
+            } else if (resolution.decision === "ask") {
               const approved = await host.approve({
-                id: call.id,
-                toolName: call.name,
-                arguments: call.arguments,
-                summary: described?.summary ?? `调用工具 ${call.name}`,
-                ...(described?.preview !== undefined ? { preview: described.preview } : {}),
+                ...permissionRequest,
+                ...(resolution.reason ? { reason: resolution.reason } : {}),
               });
               if (signal?.aborted) {
                 rollbackStep();
@@ -254,30 +309,24 @@ export class AgentSession {
                 return;
               }
               if (!approved) {
-                result = {
-                  ok: false,
-                  content: JSON.stringify({ error: "用户拒绝了此操作。" }),
-                };
-                onEvent({
-                  type: "tool_result",
-                  callId: call.id,
-                  name: call.name,
-                  ok: false,
-                  content: result.content,
-                  arguments: call.arguments,
-                });
-                this.messages.push({
-                  role: "tool",
-                  toolCallId: call.id,
-                  toolName: call.name,
-                  content: result.content,
-                });
-                trackRepeat(call, result.content);
+                skipTool(JSON.stringify({ error: "用户拒绝了此操作。" }));
                 continue;
               }
+            } else {
+              skipTool(
+                JSON.stringify({
+                  error: "权限策略拒绝了此操作。",
+                  ...(resolution.reason ? { reason: resolution.reason } : {}),
+                }),
+              );
+              continue;
             }
 
-            onEvent({ type: "tool_start", call });
+            onEvent({
+              type: "tool_start",
+              call,
+              ...(autoPermission ? { permission: autoPermission } : {}),
+            });
             try {
               result = await tool.execute(call.arguments, {
                 host,

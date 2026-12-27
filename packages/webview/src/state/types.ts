@@ -3,6 +3,7 @@ import type {
   ApprovalRequest,
   ChatContextItem,
   ImageAttachment,
+  PermissionSource,
   SessionReplayEvent,
   TokenUsage,
   TurnMeta,
@@ -15,6 +16,8 @@ export interface UiToolCall {
   status: "running" | "done" | "error";
   result?: string;
   images?: ImageAttachment[];
+  /** 自动放行时的判定来源与理由（例如 AI 判断允许） */
+  permission?: { source: PermissionSource; reason?: string };
   startedAt?: number;
   endedAt?: number;
 }

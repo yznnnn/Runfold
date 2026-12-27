@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import type {
   AvailableSkillInfo,
   ModelSourceInfo,
+  PermissionMode,
   PublicConfig,
 } from "@runfold/protocol";
-import { Check, Info, Loader2, Mic, Square, ZoomIn } from "lucide-react";
+import { Check, Info, Loader2, Mic, Shield, Sparkles, Square, Zap, ZoomIn } from "lucide-react";
 import { MAX_ATTACHMENTS } from "../image";
 import { configModelLabel, formatParamSummary, imageMetaTitle } from "../format";
 import { formatTokenSpeed, type SessionUsageSummary, type UsageBreakdownLines } from "../usage";
@@ -33,6 +34,8 @@ export interface SessionComposerProps {
   onExport(): void;
   onOpenDetails(): void;
   onSubmit(): void;
+  permissionMode: PermissionMode;
+  onPermissionModeChange(mode: PermissionMode): void;
   voiceState: VoiceInputState;
   voiceElapsedMs: number;
   voiceReady: boolean;
@@ -42,6 +45,52 @@ export interface SessionComposerProps {
 function formatVoiceElapsed(ms: number): string {
   const totalSeconds = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, "0")}`;
+}
+
+const FREE_MODE_ACK_KEY = "runfold.permission.freeAck";
+
+interface PermissionModeOption {
+  id: PermissionMode;
+  label: string;
+  description: string;
+  Icon: typeof Shield;
+}
+
+const PERMISSION_MODE_OPTIONS: readonly PermissionModeOption[] = [
+  {
+    id: "conservative",
+    label: "保守",
+    description: "只读工具直接执行，其余操作逐次确认",
+    Icon: Shield,
+  },
+  {
+    id: "ai",
+    label: "AI 判断",
+    description: "由 AI 评审是否询问，存疑时转为人工确认",
+    Icon: Sparkles,
+  },
+  {
+    id: "free",
+    label: "自由",
+    description: "所有工具调用直接执行，不再询问",
+    Icon: Zap,
+  },
+];
+
+function hasAcknowledgedFreeMode(): boolean {
+  try {
+    return localStorage.getItem(FREE_MODE_ACK_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function acknowledgeFreeMode(): void {
+  try {
+    localStorage.setItem(FREE_MODE_ACK_KEY, "1");
+  } catch {
+    // localStorage 不可用时仅本次会话内确认
+  }
 }
 
 /** 会话输入区：附件、技能命令补全、contenteditable 输入框、工具按钮与会话统计 */
@@ -62,6 +111,8 @@ export function SessionComposer({
   onExport,
   onOpenDetails,
   onSubmit,
+  permissionMode,
+  onPermissionModeChange,
   voiceState,
   voiceElapsedMs,
   voiceReady,
@@ -70,6 +121,9 @@ export function SessionComposer({
   const { composerRef, fileInputRef, composingRef, ui, slashQuery } = composer;
   const [pickerOpen, setPickerOpen] = useState(false);
   const pickerRef = useRef<HTMLDivElement | null>(null);
+  const [modePickerOpen, setModePickerOpen] = useState(false);
+  const [pendingFreeConfirm, setPendingFreeConfirm] = useState(false);
+  const modePickerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!pickerOpen) {
@@ -92,6 +146,55 @@ export function SessionComposer({
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [pickerOpen]);
+
+  useEffect(() => {
+    if (!modePickerOpen) {
+      setPendingFreeConfirm(false);
+      return;
+    }
+    const onMouseDown = (event: MouseEvent) => {
+      if (!modePickerRef.current?.contains(event.target as Node)) {
+        setModePickerOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setModePickerOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [modePickerOpen]);
+
+  const selectPermissionMode = (mode: PermissionMode) => {
+    if (mode === permissionMode) {
+      setModePickerOpen(false);
+      setPendingFreeConfirm(false);
+      return;
+    }
+    if (mode === "free" && !hasAcknowledgedFreeMode()) {
+      setPendingFreeConfirm(true);
+      return;
+    }
+    setPendingFreeConfirm(false);
+    setModePickerOpen(false);
+    onPermissionModeChange(mode);
+  };
+
+  const confirmFreeMode = () => {
+    acknowledgeFreeMode();
+    setPendingFreeConfirm(false);
+    setModePickerOpen(false);
+    onPermissionModeChange("free");
+  };
+
+  const activePermissionOption =
+    PERMISSION_MODE_OPTIONS.find((option) => option.id === permissionMode) ??
+    PERMISSION_MODE_OPTIONS[0]!;
 
   const selectSource = (sourceId: string) => {
     vscode.postMessage({ type: "activate_source", id: sourceId });
@@ -471,6 +574,77 @@ export function SessionComposer({
                 )}
               </div>
             )}
+            <div className="composer-model-wrap" ref={modePickerRef}>
+              <button
+                type="button"
+                className={`composer-model composer-model-button permission-mode-button permission-mode-${permissionMode}`}
+                title={`当前权限挡位：${activePermissionOption.label}（${activePermissionOption.description}）`}
+                aria-haspopup="listbox"
+                aria-expanded={modePickerOpen}
+                onClick={() => setModePickerOpen((open) => !open)}
+              >
+                <activePermissionOption.Icon size={12} strokeWidth={1.8} aria-hidden="true" />
+                <span className="composer-model-text">{activePermissionOption.label}</span>
+                <svg
+                  className={`composer-model-chevron${modePickerOpen ? " open" : ""}`}
+                  viewBox="0 0 24 24"
+                  width="10"
+                  height="10"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  aria-hidden="true"
+                >
+                  <path d="M6 9l6 6 6-6" />
+                </svg>
+              </button>
+              {modePickerOpen && (
+                <div
+                  className="model-picker permission-mode-picker"
+                  role="listbox"
+                  aria-label="选择权限挡位"
+                >
+                  {PERMISSION_MODE_OPTIONS.map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      role="option"
+                      aria-selected={option.id === permissionMode}
+                      className={`model-picker-item permission-mode-item${option.id === permissionMode ? " selected" : ""}`}
+                      onClick={() => selectPermissionMode(option.id)}
+                    >
+                      <span className="model-picker-item-row">
+                        <option.Icon size={14} strokeWidth={1.8} aria-hidden="true" />
+                        <span className="model-picker-item-body">
+                          <span className="model-picker-item-name">{option.label}</span>
+                          <span className="permission-mode-desc">{option.description}</span>
+                        </span>
+                        {option.id === permissionMode && <Check size={13} aria-hidden="true" />}
+                      </span>
+                    </button>
+                  ))}
+                  {pendingFreeConfirm && (
+                    <div className="permission-mode-confirm">
+                      <div className="permission-mode-confirm-text">
+                        自由挡位下，文件写入、命令执行、浏览器操作等所有调用都会直接执行，不再询问。当前没有沙箱隔离，请确认是否启用。
+                      </div>
+                      <div className="permission-mode-confirm-actions">
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          onClick={() => setPendingFreeConfirm(false)}
+                        >
+                          取消
+                        </button>
+                        <button type="button" className="btn primary" onClick={confirmFreeMode}>
+                          确认启用
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
             {busy ? (
               <button
                 className="icon-button primary send-button busy"

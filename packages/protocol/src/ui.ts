@@ -6,6 +6,7 @@ import type {
   ChatContextItem,
   ImageAttachment,
   ModelParams,
+  PermissionMode,
   SearchProviderId,
   SessionReplayEvent,
   SessionSummary,
@@ -195,7 +196,10 @@ export interface CapabilityToolInfo {
   description: string;
   group: ToolGroupId;
   enabled: boolean;
-  requiresApproval?: boolean;
+  /** 风险分级：read 只读自动放行；ask 进入询问 / AI 判断 */
+  risk: "read" | "ask";
+  /** 效果类别（read / write / exec / network / browser / office / mcp / other） */
+  kind: string;
   /** 未启用或受限时的补充说明，例如开关未开、被 MCP 替代或浏览器不可用 */
   statusText?: string;
 }
@@ -231,6 +235,8 @@ export interface ProviderBalance {
 }
 
 /** 界面 → 扩展宿主消息 */
+export type { PermissionMode };
+
 export type WebviewToExtensionMessage =
   | { type: "init" }
   | {
@@ -241,6 +247,7 @@ export type WebviewToExtensionMessage =
     }
   | { type: "normalize_image_response"; requestId: string; image?: ImageAttachment; error?: string }
   | { type: "approval_response"; requestId: string; approved: boolean }
+  | { type: "set_permission_mode"; mode: PermissionMode }
   | { type: "answer_question"; requestId: string; response: UserQuestionResponse }
   | { type: "abort" }
   | { type: "new_session" }
@@ -291,7 +298,10 @@ export type ExtensionToWebviewMessage =
       siwc?: SiwcStatusInfo;
       sources?: readonly ModelSourceInfo[];
       speech?: SpeechStatusInfo;
+      /** 当前会话的权限挡位（仅会话面板下发） */
+      permissionMode?: PermissionMode;
     }
+  | { type: "permission_mode"; mode: PermissionMode }
   | { type: "speech_status"; speech: SpeechStatusInfo }
   | { type: "transcribe_result"; requestId: string; text?: string; error?: string }
   | { type: "https_certificate"; certificate: HttpsCertificateInfo }

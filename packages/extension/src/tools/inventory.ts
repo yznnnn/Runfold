@@ -1,4 +1,5 @@
 import type { CapabilityToolInfo } from "@runfold/protocol";
+import { resolveToolPermission } from "../permissions/policy.ts";
 import {
   resolveCapabilities,
   type CapabilityResolutionContext,
@@ -16,12 +17,14 @@ export function buildToolInventory(context: ToolInventoryContext): CapabilityToo
   const tools: CapabilityToolInfo[] = [];
   for (const resolved of resolveCapabilities(context)) {
     for (const tool of resolved.tools) {
+      const permission = resolveToolPermission(tool.spec.name, undefined, tool.permission);
       tools.push({
         name: tool.spec.name,
         description: tool.spec.description,
         group: resolved.id,
         enabled: tool.enabled,
-        ...(tool.spec.requiresApproval ? { requiresApproval: true } : {}),
+        risk: permission.risk,
+        kind: permission.kind,
         ...(tool.statusText ? { statusText: tool.statusText } : {}),
       });
     }

@@ -11,6 +11,7 @@ export function ApprovalCard({
     <div className="approval-card">
       <div className="approval-title">需要审批</div>
       <div className="approval-summary">{request.summary}</div>
+      {request.reason && <div className="approval-reason">{request.reason}</div>}
       <details className="tool-details">
         <summary>查看参数</summary>
         <pre>{JSON.stringify(request.arguments, null, 2)}</pre>

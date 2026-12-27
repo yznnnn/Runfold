@@ -102,18 +102,18 @@ test("createMcpToolDefinition 组装描述、审批策略与参数预览", () =>
   const def = createMcpToolDefinition("srv", true, tool, () => undefined);
   assert.equal(def.spec.name, "mcp__srv__search");
   assert.equal(def.spec.description, "[MCP srv] 搜索网页");
-  assert.equal(def.spec.requiresApproval, false);
+  assert.deepEqual(def.permission, { risk: "read", kind: "mcp" });
   assert.equal("$schema" in def.spec.parameters, false);
 
   const untrusted = createMcpToolDefinition("srv", false, tool, () => undefined);
-  assert.equal(untrusted.spec.requiresApproval, true);
+  assert.deepEqual(untrusted.permission, { risk: "ask", kind: "mcp" });
   const writable = createMcpToolDefinition(
     "srv",
     true,
     { ...tool, annotations: {} },
     () => undefined,
   );
-  assert.equal(writable.spec.requiresApproval, true);
+  assert.deepEqual(writable.permission, { risk: "ask", kind: "mcp" });
 
   const fallbackDesc = createMcpToolDefinition(
     "srv",

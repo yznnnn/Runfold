@@ -1,4 +1,4 @@
-import type { Capability, ToolSpec } from "@runfold/agent-core";
+import type { Capability, ToolPermissionMeta, ToolSpec } from "@runfold/agent-core";
 import type { CapabilityAssemblyContext } from "./registry.ts";
 import { resolveBrowserCapability } from "./browser/index.ts";
 import { resolveCoreCapability } from "./core/index.ts";
@@ -13,6 +13,8 @@ export type CapabilityId = "core" | "web" | "browser" | "office" | "skills" | "m
 export interface ResolvedToolStatus {
   spec: ToolSpec;
   enabled: boolean;
+  /** 工具定义自带的风险元数据（如 MCP 只读注解），缺省时由权限模块按工具名解析 */
+  permission?: ToolPermissionMeta;
   statusText?: string;
 }
 

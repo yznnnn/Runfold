@@ -22,7 +22,7 @@ export const readFileSpec: ToolSpec = {
 
 export const writeFileSpec: ToolSpec = {
   name: "write_file",
-  description: "创建或覆盖工作区内的文件，必须提供完整文件内容。此操作需要用户审批。",
+  description: "创建或覆盖工作区内的文件，必须提供完整文件内容。此操作可能按当前权限挡位需要用户确认。",
   parameters: {
     type: "object",
     properties: {
@@ -32,13 +32,12 @@ export const writeFileSpec: ToolSpec = {
     required: ["path", "content"],
     additionalProperties: false,
   },
-  requiresApproval: true,
 };
 
 export const editFileSpec: ToolSpec = {
   name: "edit_file",
   description:
-    "对工作区内的文件做精确文本替换。oldText 必须在文件中恰好匹配一次；未匹配或多处匹配都会报错且不做修改。此操作需要用户审批。",
+    "对工作区内的文件做精确文本替换。oldText 必须在文件中恰好匹配一次；未匹配或多处匹配都会报错且不做修改。此操作可能按当前权限挡位需要用户确认。",
   parameters: {
     type: "object",
     properties: {
@@ -49,13 +48,12 @@ export const editFileSpec: ToolSpec = {
     required: ["path", "oldText", "newText"],
     additionalProperties: false,
   },
-  requiresApproval: true,
 };
 
 export const runCommandSpec: ToolSpec = {
   name: "run_command",
   description:
-    "在工作区根目录执行 shell 命令并返回退出码与输出（Windows 为 cmd.exe，其他平台为 bash，具体见系统提示词的运行环境）。此操作需要用户审批。",
+    "在工作区根目录执行 shell 命令并返回退出码与输出（Windows 为 cmd.exe，其他平台为 bash，具体见系统提示词的运行环境）。此操作可能按当前权限挡位需要用户确认。",
   parameters: {
     type: "object",
     properties: {
@@ -65,7 +63,6 @@ export const runCommandSpec: ToolSpec = {
     required: ["command"],
     additionalProperties: false,
   },
-  requiresApproval: true,
 };
 
 export const searchFilesSpec: ToolSpec = {

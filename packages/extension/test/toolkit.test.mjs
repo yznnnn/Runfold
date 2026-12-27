@@ -245,7 +245,7 @@ test("browser / skills / mcp 能力组按启用条件返回能力或跳过", () 
   );
 });
 
-test("assembleCapabilities 按 core、web、browser、skills、mcp 顺序过滤并装配", () => {
+test("assembleCapabilities 按 core、web、browser、office、skills、mcp 顺序过滤并装配", () => {
   const skillCapability = { id: "skills", tools: [{ spec: { name: "load_skill" } }] };
   const mcpCapability = { id: "mcp", tools: [{ spec: { name: "mcp__x__y" } }] };
   const capabilities = assembleCapabilities(
@@ -257,13 +257,13 @@ test("assembleCapabilities 按 core、web、browser、skills、mcp 顺序过滤�
   );
   assert.deepEqual(
     capabilities.map((capability) => capability.id),
-    ["core", "web", "browser", "skills", "mcp"],
+    ["core", "web", "browser", "office", "skills", "mcp"],
   );
 
   const minimal = assembleCapabilities(createContext({ config: { searchProvider: "off" } }));
   assert.deepEqual(
     minimal.map((capability) => capability.id),
-    ["core"],
+    ["core", "office"],
   );
 });
 
@@ -288,8 +288,8 @@ test("buildToolInventory 汇总全部工具并标注未启用原因", () => {
           name: "mcp__websearch__search",
           description: "搜索",
           parameters: { type: "object", properties: {} },
-          requiresApproval: true,
         },
+        permission: { risk: "ask", kind: "mcp" },
       },
     ],
   };
@@ -308,14 +308,12 @@ test("buildToolInventory 汇总全部工具并标注未启用原因", () => {
   assert.equal(count("browser", true), 14);
   assert.equal(count("skills", true), 1);
   assert.equal(count("mcp", true), 1);
-  assert.equal(
-    enabled.find((tool) => tool.name === "write_file").requiresApproval,
-    true,
-  );
-  assert.equal(
-    enabled.find((tool) => tool.name === "mcp__websearch__search").requiresApproval,
-    true,
-  );
+  assert.equal(enabled.find((tool) => tool.name === "write_file").risk, "ask");
+  assert.equal(enabled.find((tool) => tool.name === "mcp__websearch__search").risk, "ask");
+  assert.equal(enabled.find((tool) => tool.name === "read_file").risk, "read");
+  assert.equal(enabled.find((tool) => tool.name === "browser_snapshot").risk, "read");
+  assert.equal(enabled.find((tool) => tool.name === "browser_click").risk, "ask");
+  assert.equal(enabled.find((tool) => tool.name === "office_proposals").risk, "ask");
 
   const disabled = buildToolInventory({
     config: { ...createContext().config, searchProvider: "off" },

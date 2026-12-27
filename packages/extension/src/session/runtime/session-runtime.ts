@@ -4,7 +4,9 @@ import {
   type AgentConfig,
   type Capability,
   type ChatContextItem,
+  type PermissionMode,
 } from "@runfold/agent-core";
+import { DEFAULT_PERMISSION_MODE } from "../../permissions/policy";
 import { CapabilityToolkit } from "../../tools/index";
 import type { LoadedSession } from "../store/session-store";
 import { resolveMaxOutputTokens } from "./context-budget";
@@ -23,6 +25,10 @@ export interface SessionRuntime {
   /** Webview 是否已完成初始化握手，未完成前上下文先暂存在 pendingContexts */
   webviewReady: boolean;
   pendingContexts: ChatContextItem[];
+  /** 会话级权限挡位，新会话从默认值（保守）开始，可在会话内切换 */
+  permissionMode: PermissionMode;
+  /** 用户本轮最新请求文本，供 AI 判断挡位核对授权 */
+  latestUserRequest: string;
   panel?: vscode.WebviewPanel;
 }
 
@@ -80,5 +86,7 @@ export function createSessionRuntime(
     runSeq: 0,
     webviewReady: false,
     pendingContexts: [],
+    permissionMode: DEFAULT_PERMISSION_MODE,
+    latestUserRequest: "",
   };
 }

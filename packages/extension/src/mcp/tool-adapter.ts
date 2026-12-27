@@ -126,13 +126,16 @@ export function createMcpToolDefinition(
   const exposedName = exposeToolName(serverName, tool.name);
   const readOnly = tool.annotations?.readOnlyHint === true;
   const description = `[MCP ${serverName}] ${tool.description || tool.name}`;
+  const canAutoAllow = trusted && readOnly;
   return {
     spec: {
       name: exposedName,
       description,
       parameters: normalizeInputSchema(tool.inputSchema),
-      requiresApproval: !(trusted && readOnly),
     },
+    permission: canAutoAllow
+      ? { risk: "read", kind: "mcp" }
+      : { risk: "ask", kind: "mcp" },
     describeApproval: (args) => {
       const preview = JSON.stringify(args ?? {}, null, 2);
       return {

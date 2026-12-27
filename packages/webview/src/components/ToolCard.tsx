@@ -23,6 +23,14 @@ export function ToolCard({ tool }: { tool: UiToolCall }) {
         <FoldChevron />
         <Wrench className="fold-icon" size={12} strokeWidth={1.75} aria-hidden="true" />
         <span className="fold-title">工具 - {tool.name}</span>
+        {tool.permission?.source === "judge" && (
+          <span
+            className="tool-ai-badge"
+            title={tool.permission.reason ? `AI 判断允许：${tool.permission.reason}` : "AI 判断允许"}
+          >
+            AI 判断允许
+          </span>
+        )}
         <span className="fold-meta">
           {durationMs !== undefined && (
             <span className="fold-duration">{formatDuration(durationMs)}</span>

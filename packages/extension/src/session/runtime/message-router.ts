@@ -7,6 +7,7 @@ import {
 import { listProviderPresets } from "@runfold/llm";
 import type { ModelSourceInfo, SpeechStatusInfo } from "@runfold/protocol";
 import { toPublicConfig, type ConfigStore } from "../../config-store.ts";
+import { isPermissionMode } from "../../permissions/policy.ts";
 import type { SkillManager } from "../../skills/manager";
 import { normalizeImages, normalizeQuestionResponse } from "../../webview-input.ts";
 import type { WebviewViewHost } from "../../webview-view-host";
@@ -83,6 +84,7 @@ export class SessionMessageRouter {
           skills: skillManager.getPromptSkills(),
           sources,
           speech,
+          permissionMode: runtime.permissionMode,
         });
         const loaded = await sessionStore.loadSession(runtime.sessionId);
         viewHost.postToRuntime(runtime, {
@@ -128,6 +130,21 @@ export class SessionMessageRouter {
           break;
         }
         this.options.interactions.resolveApproval(runtime, requestId, message.approved);
+        break;
+      }
+      case "set_permission_mode": {
+        if (!isPermissionMode(message.mode)) {
+          this.warn(
+            runtime,
+            `忽略无效的 set_permission_mode：mode=${JSON.stringify(message.mode)}`,
+          );
+          break;
+        }
+        runtime.permissionMode = message.mode;
+        this.options.log(
+          `[permission] session=${runtime.sessionId} mode switched to ${message.mode}`,
+        );
+        viewHost.postToRuntime(runtime, { type: "permission_mode", mode: message.mode });
         break;
       }
       case "answer_question": {

@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { buildContentFromSegments, type UserQuestionResponse } from "@runfold/agent-core";
+import type { PermissionMode } from "@runfold/protocol";
 import { ApprovalCard } from "../components/ApprovalCard";
 import { AskUserContext } from "../components/AskUserToolCard";
 import { CameraCapture } from "../components/CameraCapture";
@@ -104,6 +105,13 @@ export function SessionApp() {
     vscode.postMessage({ type: "approval_response", requestId, approved });
   };
 
+  const changePermissionMode = (mode: PermissionMode) => {
+    if (mode === channel.permissionMode) {
+      return;
+    }
+    vscode.postMessage({ type: "set_permission_mode", mode });
+  };
+
   const answerQuestion = (requestId: string, response: UserQuestionResponse) => {
     vscode.postMessage({ type: "answer_question", requestId, response });
   };
@@ -161,6 +169,8 @@ export function SessionApp() {
           onExport={exportConversation}
           onOpenDetails={openDetails}
           onSubmit={submit}
+          permissionMode={channel.permissionMode}
+          onPermissionModeChange={changePermissionMode}
           voiceState={voice.state}
           voiceElapsedMs={voice.elapsedMs}
           voiceReady={Boolean(channel.speech?.ready)}

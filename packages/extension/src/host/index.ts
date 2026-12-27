@@ -4,6 +4,8 @@ import type {
   ApprovalRequest,
   CommandResult,
   ImageAttachment,
+  PermissionRequest,
+  PermissionResolution,
   ReadImageResult,
   SearchFilesOptions,
   SearchFilesResult,
@@ -24,6 +26,10 @@ export { describeRuntimeEnvironment };
  */
 export class VsCodeAgentHost implements AgentHost {
   constructor(
+    private readonly authorizationHandler: (
+      request: PermissionRequest,
+      options?: { signal?: AbortSignal },
+    ) => Promise<PermissionResolution>,
     private readonly approvalHandler: (request: ApprovalRequest) => Promise<boolean>,
     private readonly questionHandler: (request: UserQuestionRequest) => Promise<UserQuestionResponse>,
     private readonly output: vscode.OutputChannel,
@@ -78,6 +84,13 @@ export class VsCodeAgentHost implements AgentHost {
 
   async searchFiles(options: SearchFilesOptions): Promise<SearchFilesResult> {
     return searchWorkspaceFiles(this.workspaceRoot, options);
+  }
+
+  authorize(
+    request: PermissionRequest,
+    options?: { signal?: AbortSignal },
+  ): Promise<PermissionResolution> {
+    return this.authorizationHandler(request, options);
   }
 
   approve(request: ApprovalRequest): Promise<boolean> {

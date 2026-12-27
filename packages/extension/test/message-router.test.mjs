@@ -11,9 +11,14 @@ function createRouter() {
     urls: [],
     transcriptions: [],
     logs: [],
+    posted: [],
   };
   const router = new SessionMessageRouter({
-    viewHost: { postToRuntime() {} },
+    viewHost: {
+      postToRuntime(_runtime, message) {
+        calls.posted.push(message);
+      },
+    },
     configStore: { load: async () => ({ config: {} }) },
     sessionStore: { loadSession: async () => null, getSessionDetails: async () => ({}) },
     skillManager: { getPromptSkills: () => [] },
@@ -120,4 +125,24 @@ test("消息路由严格校验审批与提问响应，无效输入不会生效",
   assert.deepEqual(calls.runs[0].images, []);
   assert.deepEqual(calls.runs[0].contexts, []);
   assert.ok(calls.logs.length >= 6);
+});
+
+test("权限挡位消息：只接受合法枚举并回发确认，无效值保持原挡位", async () => {
+  const { router, runtime, calls } = createRouter();
+  runtime.permissionMode = "conservative";
+  runtime.pendingContexts = [];
+
+  await router.handle(runtime, { type: "set_permission_mode", mode: "yolo" });
+  await router.handle(runtime, { type: "set_permission_mode", mode: 1 });
+  assert.equal(runtime.permissionMode, "conservative");
+  assert.equal(calls.posted.length, 0);
+
+  await router.handle(runtime, { type: "set_permission_mode", mode: "ai" });
+  assert.equal(runtime.permissionMode, "ai");
+  assert.deepEqual(calls.posted.at(-1), { type: "permission_mode", mode: "ai" });
+  assert.ok(calls.logs.some((line) => line.includes("mode switched to ai")));
+
+  await router.handle(runtime, { type: "init" });
+  const initMessage = calls.posted.find((message) => message.type === "init");
+  assert.equal(initMessage.permissionMode, "ai");
 });

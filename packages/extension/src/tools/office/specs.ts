@@ -72,7 +72,6 @@ export const officeEditSpec: ToolSpec = {
     required: ["path", "edits"],
     additionalProperties: false,
   },
-  requiresApproval: true,
 };
 
 export const officeProposeSpec: ToolSpec = {

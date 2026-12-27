@@ -12,7 +12,11 @@ export function resolveMcpCapability(context: CapabilityAssemblyContext): Resolv
     id: "mcp",
     enabled: true,
     capability,
-    tools: capability.tools.map((tool) => ({ spec: tool.spec, enabled: true })),
+    tools: capability.tools.map((tool) => ({
+      spec: tool.spec,
+      enabled: true,
+      ...(tool.permission ? { permission: tool.permission } : {}),
+    })),
   };
 }
 

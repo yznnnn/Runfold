@@ -5,7 +5,7 @@ export const OFFICE_CAPABILITY_PROMPT: CapabilityPrompt = {
   toolLines: [
     "- office_open：在 Office 面板中打开并渲染 docx / xlsx / pptx 文件，用户可同步观看；collab=true 开启实时协同。",
     "- office_read：读取 docx / xlsx / pptx 内容（段落 / 单元格 / 幻灯片文本）。",
-    "- office_edit：直接编辑并保存 docx / xlsx / pptx，面板自动重载显示结果（需审批）；实时协同模式下修改会直接同步到编辑器。",
+    "- office_edit：直接编辑并保存 docx / xlsx / pptx，面板自动重载显示结果（可能按权限挡位需要确认）；实时协同模式下修改会直接同步到编辑器。",
     "- office_propose：向面板中实时运行的编辑器提交修订提案（tracked changes / 变更预览），用户同步看到并可接受或拒绝。",
     "- office_proposals：列出、接受、拒绝或撤销当前文档的提案。",
     "- office_collab：启动 / 停止 / 查看 Office 实时协同（headless peer 与面板编辑器通过 Yrs CRDT 同步）。",

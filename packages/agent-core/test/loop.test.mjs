@@ -51,6 +51,7 @@ function scriptedModel(responses) {
 
 function createHost(overrides = {}) {
   const approvals = [];
+  const authorizations = [];
   const calls = { writeFile: [], runCommand: [] };
   const host = {
     workspaceRoot: "/workspace",
@@ -71,6 +72,10 @@ function createHost(overrides = {}) {
     async searchFiles() {
       return { files: [], matches: [], truncated: false };
     },
+    async authorize(request) {
+      authorizations.push(request);
+      return { decision: "allow", source: "readonly" };
+    },
     async approve(request) {
       approvals.push(request);
       return true;
@@ -80,20 +85,23 @@ function createHost(overrides = {}) {
     },
     ...overrides,
   };
-  return { host, approvals, calls };
+  return { host, approvals, authorizations, calls };
 }
 
-function customTool(name, { requiresApproval = false, execute, describeApproval } = {}) {
+function customTool(name, { execute, describeApproval } = {}) {
   return {
     spec: {
       name,
       description: name,
       parameters: { type: "object", properties: {} },
-      ...(requiresApproval ? { requiresApproval: true } : {}),
     },
     ...(describeApproval ? { describeApproval } : {}),
     execute: execute ?? (async () => ({ ok: true, content: `ran ${name}` })),
   };
+}
+
+function requireAsk(host) {
+  host.authorize = async () => ({ decision: "ask", source: "mode" });
 }
 
 test("纯文本回复：事件顺序与消息写入", async () => {
@@ -120,7 +128,6 @@ test("纯文本回复：事件顺序与消息写入", async () => {
 test("工具调用：审批通过后执行工具并在下一步结束", async () => {
   const executed = [];
   const writeTool = customTool("write_file", {
-    requiresApproval: true,
     describeApproval: (args) => ({
       summary: `写入文件：${args.path}（${String(args.content).length} 字符）`,
       preview: String(args.content),
@@ -140,6 +147,7 @@ test("工具调用：审批通过后执行工具并在下一步结束", async ()
     { text: "写好了" },
   ]);
   const { host, approvals } = createHost();
+  requireAsk(host);
   const session = createSession({ tools: [writeTool], systemPrompt: "SYS" });
   const events = [];
   await session.send("写个文件", { host, model, onEvent: (event) => events.push(event) });
@@ -181,7 +189,7 @@ test("工具调用：审批通过后执行工具并在下一步结束", async ()
 });
 
 test("审批拒绝：记录失败结果并继续循环", async () => {
-  const writeTool = customTool("write_file", { requiresApproval: true });
+  const writeTool = customTool("write_file");
   const model = scriptedModel([
     {
       text: "写入",
@@ -192,6 +200,7 @@ test("审批拒绝：记录失败结果并继续循环", async () => {
     { text: "好的，不写" },
   ]);
   const { host, approvals } = createHost();
+  requireAsk(host);
   host.approve = async (request) => {
     approvals.push(request);
     return false;
@@ -289,7 +298,7 @@ test("abort：预取消不调用模型；流式中取消以 aborted 结束", asy
 
 test("审批中取消：回滚当前步骤，内存上下文不残留未配对工具调用", async () => {
   const readTool = customTool("read_file");
-  const writeTool = customTool("write_file", { requiresApproval: true });
+  const writeTool = customTool("write_file");
   const controller = new AbortController();
   const model = scriptedModel([
     { toolCalls: [{ id: "c1", name: "read_file", arguments: {} }] },
@@ -302,6 +311,10 @@ test("审批中取消：回滚当前步骤，内存上下文不残留未配对�
     },
   ]);
   const { host } = createHost();
+  host.authorize = async (request) =>
+    request.toolName === "read_file"
+      ? { decision: "allow", source: "readonly" }
+      : { decision: "ask", source: "mode" };
   host.approve = async () => {
     controller.abort();
     return true;
@@ -460,10 +473,9 @@ test("工具返回图片时追加带图片说明的 user 消息", async () => {
 
 test("审批摘要：工具自带描述优先，未提供描述时回退通用文案", async () => {
   const runTool = customTool("run_command", {
-    requiresApproval: true,
     describeApproval: (args) => ({ summary: `执行命令：${args.command}` }),
   });
-  const custom = customTool("custom_approval_tool", { requiresApproval: true });
+  const custom = customTool("custom_approval_tool");
   const model = scriptedModel([
     { toolCalls: [{ id: "c1", name: "run_command", arguments: { command: "echo ok" } }] },
     {
@@ -474,6 +486,7 @@ test("审批摘要：工具自带描述优先，未提供描述时回退通用�
     { text: "结束" },
   ]);
   const { host, approvals } = createHost();
+  requireAsk(host);
   const session = createSession({ tools: [runTool, custom], systemPrompt: "SYS" });
   await session.send("跑一下", { host, model, onEvent: () => {} });
 
@@ -536,4 +549,95 @@ test("hydrate / setSystemPrompt / ToolRegistry 动态变化与会话状态同步
     ),
     true,
   );
+});
+
+test("自动允许：跳过审批并在 tool_start 标记判定来源与理由", async () => {
+  const writeTool = customTool("write_file", {
+    execute: async () => ({ ok: true, content: '{"written":true}' }),
+  });
+  const model = scriptedModel([
+    {
+      toolCalls: [{ id: "c1", name: "write_file", arguments: { path: "a.txt" } }],
+    },
+    { text: "完成" },
+  ]);
+  const { host, approvals, authorizations } = createHost();
+  host.authorize = async (request) => {
+    authorizations.push(request);
+    return { decision: "allow", source: "judge", reason: "工作区内的常规编辑" };
+  };
+  const session = createSession({ tools: [writeTool], systemPrompt: "SYS" });
+  const events = [];
+  await session.send("改下文件", { host, model, onEvent: (event) => events.push(event) });
+
+  assert.equal(authorizations.length, 1);
+  assert.equal(authorizations[0].toolName, "write_file");
+  assert.equal(approvals.length, 0);
+  const toolStart = events.find((event) => event.type === "tool_start");
+  assert.deepEqual(toolStart.permission, {
+    source: "judge",
+    reason: "工作区内的常规编辑",
+  });
+  const toolResult = events.find((event) => event.type === "tool_result");
+  assert.equal(toolResult.ok, true);
+});
+
+test("权限策略拒绝：不执行工具并把拒绝原因回传给模型", async () => {
+  const executed = [];
+  const dangerTool = customTool("danger", {
+    execute: async () => {
+      executed.push("should-not-run");
+      return { ok: true, content: "ran" };
+    },
+  });
+  const model = scriptedModel([
+    { toolCalls: [{ id: "c1", name: "danger", arguments: {} }] },
+    { text: "好吧" },
+  ]);
+  const { host, approvals } = createHost();
+  host.authorize = async () => ({
+    decision: "deny",
+    source: "rule",
+    reason: "危险命令",
+  });
+  const session = createSession({ tools: [dangerTool], systemPrompt: "SYS" });
+  const events = [];
+  await session.send("试试", { host, model, onEvent: (event) => events.push(event) });
+
+  assert.equal(executed.length, 0);
+  assert.equal(approvals.length, 0);
+  assert.equal(events.some((event) => event.type === "tool_start"), false);
+  const toolResult = events.find((event) => event.type === "tool_result");
+  assert.equal(toolResult.ok, false);
+  assert.deepEqual(JSON.parse(toolResult.content), {
+    error: "权限策略拒绝了此操作。",
+    reason: "危险命令",
+  });
+  assert.equal(session.messages.at(-2).role, "tool");
+});
+
+test("权限判定异常时按拒绝处理，不执行工具", async () => {
+  const executed = [];
+  const writeTool = customTool("write_file", {
+    execute: async () => {
+      executed.push("write");
+      return { ok: true, content: "ok" };
+    },
+  });
+  const model = scriptedModel([
+    { toolCalls: [{ id: "c1", name: "write_file", arguments: {} }] },
+    { text: "结束" },
+  ]);
+  const { host } = createHost();
+  host.authorize = async () => {
+    throw new Error("判定服务异常");
+  };
+  const session = createSession({ tools: [writeTool], systemPrompt: "SYS" });
+  const events = [];
+  await session.send("写文件", { host, model, onEvent: (event) => events.push(event) });
+
+  assert.equal(executed.length, 0);
+  const toolResult = events.find((event) => event.type === "tool_result");
+  assert.equal(toolResult.ok, false);
+  assert.match(toolResult.content, /权限判定失败/);
 });

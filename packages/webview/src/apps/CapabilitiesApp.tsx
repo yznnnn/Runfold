@@ -71,7 +71,7 @@ function ToolGroupList({
             <div className="tool-card-head">
               <code className="tool-name">{tool.name}</code>
               <span className="tool-badges">
-                {tool.requiresApproval && <span className="capability-badge">需审批</span>}
+                {tool.risk === "ask" && <span className="capability-badge">需确认</span>}
                 {!tool.enabled && <span className="capability-badge">未启用</span>}
               </span>
             </div>
