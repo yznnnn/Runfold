@@ -44,6 +44,15 @@
   color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.9)) !important;
 }
 
+/* XLSX 滚动容器：引擎将粘性定位层设为 0×0，内部 canvas 按视口尺寸绘制；
+ * 打开/重绘/布局切换期间旧 canvas 会暂时撑大滚动区域，导致 overflow:auto 的滚动条反复闪出。
+ * 让粘性层贴合视口并裁剪溢出，使 canvas 不再参与滚动尺寸计算。 */
+.office-editor [data-testid="xlsx-scroll"] > div:has(> canvas) {
+  width: 100% !important;
+  height: 100% !important;
+  overflow: hidden !important;
+}
+
 /* PPTX 残留引擎 chrome（缩略图栏底部按钮与讲者备注）贴合 VS Code 主题与紧凑风格 */
 .office-editor [data-testid="pptx-worker-editor"] aside[aria-label] + div {
   display: none !important;

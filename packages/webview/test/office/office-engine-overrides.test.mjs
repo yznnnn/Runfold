@@ -46,6 +46,57 @@ test("XLSX 公式栏覆盖规则命中引擎内部输入框并保持紧凑尺寸
   await context.close();
 });
 
+test("XLSX 粘性滚动层裁剪旧 canvas 溢出，不触发滚动条闪烁", async () => {
+  const { context, page, errors, failedResponses } = await harness.openFormat("xlsx", {
+    viewport: { width: 720, height: 420 },
+  });
+  assert.deepEqual(failedResponses, []);
+  assert.deepEqual(errors, []);
+  const info = await page.evaluate(() => {
+    const scroll = document.querySelector('[data-testid="xlsx-scroll"]');
+    const sticky = scroll?.querySelector(":scope > div:has(> canvas)");
+    const canvas = sticky?.querySelector(":scope > canvas");
+    if (!scroll || !sticky || !canvas) return { missing: true };
+    const computed = getComputedStyle(sticky);
+    const rect = sticky.getBoundingClientRect();
+    const before = {
+      cw: scroll.clientWidth,
+      ch: scroll.clientHeight,
+      sw: scroll.scrollWidth,
+      sh: scroll.scrollHeight,
+    };
+    const prevW = canvas.style.width;
+    const prevH = canvas.style.height;
+    // 模拟重绘/布局切换期间 canvas 仍保留旧视口尺寸
+    canvas.style.width = `${scroll.clientWidth + 200}px`;
+    canvas.style.height = `${scroll.clientHeight + 240}px`;
+    const inflated = {
+      sw: scroll.scrollWidth,
+      sh: scroll.scrollHeight,
+      cw: scroll.clientWidth,
+      ch: scroll.clientHeight,
+    };
+    canvas.style.width = prevW;
+    canvas.style.height = prevH;
+    return {
+      overflow: computed.overflow,
+      stickyWidth: rect.width,
+      stickyHeight: rect.height,
+      before,
+      inflated,
+    };
+  });
+  assert.equal(info.missing, undefined, "应命中 xlsx 粘性滚动层及其 canvas");
+  assert.equal(info.overflow, "hidden", "粘性层应裁剪超出视口的 canvas");
+  assert.equal(Math.round(info.stickyWidth), info.before.cw, "粘性层宽度应贴合滚动视口");
+  assert.equal(Math.round(info.stickyHeight), info.before.ch, "粘性层高度应贴合滚动视口");
+  assert.equal(info.inflated.sw, info.before.sw, "旧 canvas 尺寸不应撑大 scrollWidth");
+  assert.equal(info.inflated.sh, info.before.sh, "旧 canvas 尺寸不应撑大 scrollHeight");
+  assert.equal(info.inflated.cw, info.before.cw, "滚动条不应因旧 canvas 尺寸出现");
+  assert.equal(info.inflated.ch, info.before.ch, "横向滚动条不应因旧 canvas 尺寸出现");
+  await context.close();
+});
+
 test("PPTX 缩略图栏与演讲者备注覆盖规则命中引擎内部 chrome", async () => {
   const { context, page, errors, failedResponses } = await harness.openFormat("pptx");
   assert.deepEqual(failedResponses, []);
