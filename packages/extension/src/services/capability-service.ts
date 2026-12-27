@@ -8,6 +8,7 @@ import type { AvailableSkillInfo, CapabilitiesSnapshot } from "@runfold/protocol
 import type { BrowserBridge } from "../browser/bridge";
 import type { ConfigStore } from "../config-store";
 import type { McpManager } from "../mcp/manager";
+import type { OfficeManager } from "../office/manager";
 import type { SkillManager } from "../skills/manager";
 import { assembleCapabilities, type CapabilityResolutionContext } from "../tools/index";
 import { buildToolInventory } from "../tools/inventory";
@@ -16,6 +17,7 @@ export interface CapabilityServiceOptions {
   environmentText: string;
   configStore: ConfigStore;
   browserBridge: BrowserBridge;
+  officeManager: OfficeManager;
   skillManager: SkillManager;
   mcpManager: McpManager;
   output: vscode.OutputChannel;
@@ -47,6 +49,7 @@ export class CapabilityService {
       browserEnabled: this.options.browserBridge.isEnabled(),
       browserManager: this.options.browserBridge.browserManager,
       ensureBrowserPanel: (id) => this.options.browserBridge.ensureBrowserPanel(id),
+      officeManager: this.options.officeManager,
       skillManager: this.options.skillManager,
       mcpManager: this.options.mcpManager,
       log: (line) => {

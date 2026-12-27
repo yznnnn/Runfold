@@ -3,10 +3,11 @@ import type { CapabilityAssemblyContext } from "./registry.ts";
 import { resolveBrowserCapability } from "./browser/index.ts";
 import { resolveCoreCapability } from "./core/index.ts";
 import { resolveMcpCapability } from "./mcp/index.ts";
+import { resolveOfficeCapability } from "./office/index.ts";
 import { resolveSkillsCapability } from "./skills/index.ts";
 import { resolveWebCapability } from "./web/index.ts";
 
-export type CapabilityId = "core" | "web" | "browser" | "skills" | "mcp";
+export type CapabilityId = "core" | "web" | "browser" | "office" | "skills" | "mcp";
 
 /** 单个工具在本次解析结果中的启用状态与未启用原因 */
 export interface ResolvedToolStatus {
@@ -47,6 +48,7 @@ export function resolveCapabilities(context: CapabilityResolutionContext): Resol
     resolveCoreCapability(),
     resolveWebCapability(context),
     resolveBrowserCapability(context),
+    resolveOfficeCapability(context),
     resolveSkillsCapability(context),
     resolveMcpCapability(context),
   ];

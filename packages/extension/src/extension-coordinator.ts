@@ -8,6 +8,7 @@ import { HtmlExporter } from "./export-html";
 import { describeRuntimeEnvironment } from "./host";
 import { McpManager } from "./mcp/manager";
 import { describeProxyUrl, resolveNetworkProxy } from "./network-proxy";
+import { OfficeManager } from "./office/manager";
 import { CapabilityService } from "./services/capability-service";
 import { ModelCatalogService } from "./services/model-catalog-service";
 import { ModelSourceService } from "./services/model-source-service";
@@ -33,6 +34,7 @@ export class ExtensionCoordinator {
   private readonly mcpManager: McpManager;
   private readonly skillManager: SkillManager;
   private readonly browserBridge: BrowserBridge;
+  private readonly officeManager: OfficeManager;
   private readonly workspaceActions: WorkspaceActions;
   private readonly htmlExporter: HtmlExporter;
   /** 检测到代理时经代理转发的 fetch，供模型请求、SIWC OAuth 与模型列表复用 */
@@ -97,10 +99,16 @@ export class ExtensionCoordinator {
       },
     });
 
+    this.officeManager = new OfficeManager({
+      extensionUri: context.extensionUri,
+      log,
+    });
+
     this.capabilityService = new CapabilityService({
       environmentText,
       configStore: this.configStore,
       browserBridge: this.browserBridge,
+      officeManager: this.officeManager,
       skillManager: this.skillManager,
       mcpManager: this.mcpManager,
       output: this.output,
@@ -315,6 +323,7 @@ export class ExtensionCoordinator {
     this.speechService.dispose();
     void this.mcpManager.dispose();
     this.browserBridge.dispose();
+    this.officeManager.dispose();
   }
 
   /** 执行本地语音转写并把结果（或错误）回发给发起请求的会话面板 */

@@ -1,6 +1,7 @@
 import type { AgentConfig, Capability, ToolDefinition, ToolRegistry } from "@runfold/agent-core";
 import type { BrowserManager } from "../browser/manager";
 import type { McpManager } from "../mcp/manager";
+import type { OfficeManager } from "../office/manager";
 import type { SkillManager } from "../skills/manager";
 import { resolveCapabilities } from "./resolve.ts";
 
@@ -14,6 +15,7 @@ export interface CapabilityAssemblyContext {
   browserEnabled: boolean;
   browserManager: BrowserManager;
   ensureBrowserPanel: (sessionId: string) => Promise<void>;
+  officeManager: OfficeManager;
   skillManager: SkillManager;
   mcpManager: McpManager;
   log: (line: string) => void;

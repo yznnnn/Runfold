@@ -35,6 +35,7 @@ const TOOL_GROUPS: ReadonlyArray<{ id: ToolGroupId; label: string }> = [
   { id: "core", label: "核心工具" },
   { id: "web", label: "联网工具" },
   { id: "browser", label: "浏览器工具" },
+  { id: "office", label: "Office 文档工具" },
   { id: "skills", label: "技能工具" },
   { id: "mcp", label: "MCP 工具" },
 ];
