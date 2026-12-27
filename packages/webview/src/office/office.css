@@ -12,6 +12,7 @@ body,
 }
 
 .office-root {
+  container: office / inline-size;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -22,20 +23,18 @@ body,
 .office-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding: 6px 10px;
+  gap: 6px;
+  flex-wrap: nowrap;
+  padding: 3px 8px;
   border-bottom: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.3));
   background: var(--vscode-sideBar-background, rgba(128, 128, 128, 0.08));
   font-size: 12px;
   flex: 0 0 auto;
-}
-
-.office-file-name {
-  font-weight: 600;
+  overflow: hidden;
 }
 
 .office-badge {
+  flex: 0 0 auto;
   padding: 1px 6px;
   border-radius: 8px;
   background: rgba(128, 128, 128, 0.18);
@@ -49,25 +48,35 @@ body,
 }
 
 .office-status {
+  flex: 0 1 auto;
+  min-width: 0;
   color: var(--vscode-descriptionForeground, #6a737d);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 420px;
 }
 
 .office-status.error {
   color: var(--vscode-errorForeground, #c62828);
 }
 
+/* 面板较窄时隐藏普通状态，把空间让给工具栏；错误状态始终保留 */
+@container office (max-width: 560px) {
+  .office-status:not(.error) {
+    display: none;
+  }
+}
+
 .office-spacer {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .office-button {
+  flex: 0 0 auto;
   border: 1px solid var(--vscode-button-border, transparent);
   border-radius: 4px;
-  padding: 3px 10px;
+  padding: 2px 8px;
   font-size: 12px;
   cursor: pointer;
   background: var(--vscode-button-background, #0e639c);
@@ -91,6 +100,159 @@ body,
 .office-button:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+/* Runfold 自绘紧凑格式工具栏：与 VS Code 原生 chrome 保持一致 */
+.office-tools {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.office-tool {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.78;
+}
+
+.office-tool:hover:not(:disabled) {
+  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.18));
+  opacity: 1;
+}
+
+.office-tool:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+
+.office-tool.active {
+  background: color-mix(in srgb, var(--vscode-button-background, #0e639c) 18%, transparent);
+  opacity: 1;
+}
+
+.office-tool-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 14%, transparent);
+}
+
+.office-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.office-zoom-value {
+  min-width: 38px;
+  height: 22px;
+  padding: 0 4px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  opacity: 0.85;
+}
+
+.office-zoom-value:hover:not(:disabled) {
+  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.18));
+  opacity: 1;
+}
+
+.office-zoom-value:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* XLSX 仅保留引擎公式栏，压缩为 VS Code 风格输入框 */
+.office-formulabar {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.3));
+  background: var(--vscode-sideBar-background, rgba(128, 128, 128, 0.08));
+  box-sizing: border-box;
+}
+
+.office-formulabar [data-testid="xlsx-name-box"],
+.office-formulabar [data-testid="xlsx-formula-input"] {
+  height: 24px !important;
+  padding: 0 6px !important;
+  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.35)) !important;
+  border-radius: 4px !important;
+  background: var(--vscode-input-background, transparent) !important;
+  color: var(--vscode-input-foreground, inherit) !important;
+  font-family: var(--vscode-font-family, inherit) !important;
+  font-size: 12px !important;
+  font-weight: 400 !important;
+  outline: none !important;
+}
+
+.office-formulabar [data-testid="xlsx-name-box"] {
+  width: 56px !important;
+  text-align: center !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.office-formulabar [data-testid="xlsx-formula-input"]:focus,
+.office-formulabar [data-testid="xlsx-name-box"]:focus {
+  border-color: var(--vscode-focusBorder, #007fd4) !important;
+}
+
+.office-formulabar span[aria-hidden="true"] {
+  height: 24px !important;
+  width: 16px !important;
+  font-size: 11px !important;
+  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.9)) !important;
+}
+
+/* PPTX 残留引擎 chrome（缩略图栏底部按钮与讲者备注）贴合 VS Code 主题与紧凑风格 */
+[data-testid="pptx-worker-editor"] aside[aria-label] + div {
+  display: none !important;
+}
+
+[data-testid="pptx-worker-editor"] > div > div:has(> aside[aria-label]) {
+  background: var(--vscode-sideBar-background, rgb(238, 241, 245)) !important;
+  border-right-color: var(--vscode-panel-border, rgba(128, 128, 128, 0.3)) !important;
+}
+
+.office-editor label:has([data-testid="pptx-notes-textarea"]) {
+  gap: 2px !important;
+  padding: 4px 10px !important;
+  border-top: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.3)) !important;
+  background: var(--vscode-sideBar-background, rgba(128, 128, 128, 0.08)) !important;
+}
+
+.office-editor label:has([data-testid="pptx-notes-textarea"]) > span {
+  font-size: 10px !important;
+  font-weight: 600 !important;
+  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.9)) !important;
+  text-transform: none !important;
+  letter-spacing: normal !important;
+}
+
+.office-editor [data-testid="pptx-notes-textarea"] {
+  height: 36px !important;
+  padding: 4px 6px !important;
+  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.35)) !important;
+  border-radius: 4px !important;
+  background: var(--vscode-input-background, transparent) !important;
+  color: var(--vscode-input-foreground, inherit) !important;
+  font-family: var(--vscode-font-family, inherit) !important;
+  font-size: 12px !important;
+  resize: none !important;
 }
 
 .office-proposals {

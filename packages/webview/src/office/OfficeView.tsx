@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Save } from "lucide-react";
 import { DocxEditor } from "@betteroffice/docx-react";
-import { XlsxEditor } from "@betteroffice/xlsx-react";
+import { EditorToolbar, XlsxEditor } from "@betteroffice/xlsx-react";
 import { PptxEditor } from "@betteroffice/pptx-react";
 import type {
   OfficeCollabConfig,
@@ -15,6 +16,7 @@ import {
   onOfficePanelEvent,
   postOfficeCommand,
 } from "./officeApi";
+import { OfficeToolbar } from "./OfficeToolbar";
 
 interface OpenedDoc {
   path: string;
@@ -80,6 +82,8 @@ export function OfficeView() {
   const [proposals, setProposals] = useState<OfficeProposalSummary[]>([]);
   const [collabConnected, setCollabConnected] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** 编辑器就绪后暴露命令存储的 API，供自绘工具栏订阅与驱动 */
+  const [readyApi, setReadyApi] = useState<any>(null);
 
   const docRef = useRef<OpenedDoc | null>(null);
   const apiRef = useRef<any>(null);
@@ -230,6 +234,7 @@ export function OfficeView() {
         return;
       }
       apiRef.current = api;
+      setReadyApi(api);
       setStatus("就绪");
       void (async () => {
         const version = await readEditorVersion(api, format);
@@ -553,6 +558,7 @@ export function OfficeView() {
         collabCleanupRef.current = null;
         replicaRef.current = null;
         apiRef.current = null;
+        setReadyApi(null);
         proposalPreviewRef.current = new Map();
         readyRef.current = false;
         dirtyRef.current = false;
@@ -698,17 +704,24 @@ export function OfficeView() {
   return (
     <div className="office-root">
       <div className="office-bar">
-        <span className="office-file-name">{doc.fileName}</span>
-        <span className="office-badge">{doc.format}</span>
         {collab ? (
           <span className="office-badge collab">
             {collabConnected ? "实时协同已连接" : "实时协同连接中…"}
           </span>
         ) : null}
+        <OfficeToolbar format={doc.format} api={readyApi} onError={reportError} />
         <span className={`office-status${error ? " error" : ""}`}>{error ?? status}</span>
         <span className="office-spacer" />
-        <button className="office-button secondary" disabled={busy} onClick={() => void manualSave()}>
-          保存
+        <button
+          type="button"
+          className="office-tool office-save"
+          title="保存"
+          aria-label="保存"
+          disabled={busy}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => void manualSave()}
+        >
+          <Save size={14} />
         </button>
       </div>
       {proposalList.length > 0 ? (
@@ -771,6 +784,8 @@ export function OfficeView() {
             author="Runfold Agent"
             allowHostProposals
             showHostProposalsInSidebar
+            showToolbar={false}
+            showOutlineButton={false}
             downloadOnSave={false}
             collaboration={collabOptions as any}
             onReady={(api: any) => handleReady("docx", doc.revision, api)}
@@ -791,6 +806,11 @@ export function OfficeView() {
             fileName={doc.fileName}
             allowHostProposals
             showSheetHeaders
+            toolbar={
+              <div className="office-formulabar">
+                <EditorToolbar.FormulaBar />
+              </div>
+            }
             collaboration={collabOptions as any}
             onReady={(api: any) => handleReady("xlsx", doc.revision, api)}
             onDocumentChange={handleDocumentChange}
@@ -808,6 +828,7 @@ export function OfficeView() {
             key={editorKey}
             file={doc.bytes}
             fileName={doc.fileName}
+            showToolbar={false}
             collaboration={collabOptions as any}
             onReady={(api: any) => handleReady("pptx", doc.revision, api)}
             onDocumentChange={handleDocumentChange}
