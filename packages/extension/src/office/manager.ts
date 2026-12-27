@@ -6,6 +6,7 @@ import type {
   OfficeFormat,
   OfficeProposalInput,
   OfficeProposalSummary,
+  OfficeSelectionAnchor,
 } from "@runfold/protocol";
 import {
   OFFICE_VIEW_TYPES,
@@ -20,6 +21,8 @@ import { backfillXlsxChartCaches } from "./xlsx-chart-cache.ts";
 export interface OfficeManagerOptions {
   extensionUri: vscode.Uri;
   log: (line: string) => void;
+  /** 用户在 Office 编辑器中将当前选区添加到对话 */
+  onAddContext: (filePath: string, anchor: OfficeSelectionAnchor) => void;
 }
 
 export interface OfficeDocumentState {
@@ -76,6 +79,7 @@ export class OfficeManager {
   private readonly editorProvider: OfficeEditorProvider;
   private readonly docs = new Map<string, OfficeDocumentState>();
   private readonly peerSessions = new Set<string>();
+  private readonly pendingReveals = new Map<string, OfficeSelectionAnchor>();
   private readonly collabQueues = new Map<string, Promise<void>>();
   private peerPromise: Promise<any> | null = null;
 
@@ -108,6 +112,9 @@ export class OfficeManager {
         if (state.error) {
           this.options.log(`[office] ${path.basename(filePath)} 状态错误：${state.error}`);
         }
+      },
+      onAddContext: (filePath, anchor) => {
+        this.options.onAddContext(filePath, anchor);
       },
       onUserClose: (filePath) => {
         this.releaseDocument(filePath);
@@ -207,16 +214,26 @@ export class OfficeManager {
     };
   }
 
-  /** 从会话链接等 UI 入口打开 Office 文件（已打开时直接聚焦） */
+  /** 从会话链接等 UI 入口打开 Office 文件（已打开时直接聚焦，并可定位到指定选区） */
   async openUri(
     uri: vscode.Uri,
-    options: { viewColumn?: vscode.ViewColumn; preserveFocus?: boolean } = {},
+    options: {
+      viewColumn?: vscode.ViewColumn;
+      preserveFocus?: boolean;
+      reveal?: OfficeSelectionAnchor;
+    } = {},
   ): Promise<void> {
     const filePath = officeFilePathFromUri(uri);
     const format = detectOfficeFormat(filePath);
     if (this.panel.isOpen(filePath)) {
       this.panel.reveal(filePath, options.viewColumn, options.preserveFocus ?? false);
+      if (options.reveal) {
+        this.panel.revealSelection(filePath, options.reveal);
+      }
       return;
+    }
+    if (options.reveal) {
+      this.pendingReveals.set(filePath, options.reveal);
     }
     const showOptions: vscode.TextDocumentShowOptions = {
       preserveFocus: options.preserveFocus ?? false,
@@ -225,12 +242,17 @@ export class OfficeManager {
     if (options.viewColumn !== undefined) {
       showOptions.viewColumn = options.viewColumn;
     }
-    await vscode.commands.executeCommand(
-      "vscode.openWith",
-      uri,
-      officeViewType(format),
-      showOptions,
-    );
+    try {
+      await vscode.commands.executeCommand(
+        "vscode.openWith",
+        uri,
+        officeViewType(format),
+        showOptions,
+      );
+    } catch (error) {
+      this.pendingReveals.delete(filePath);
+      throw error;
+    }
   }
 
   /** L1：读取文档内容（headless 解析） */
@@ -430,6 +452,11 @@ export class OfficeManager {
     if (!this.panel.isOpen(filePath)) {
       this.releaseDocument(filePath);
       return;
+    }
+    const pendingReveal = this.pendingReveals.get(filePath);
+    if (pendingReveal) {
+      this.pendingReveals.delete(filePath);
+      payload = { ...payload, reveal: pendingReveal };
     }
     this.panel.pushOpen(filePath, payload);
     this.options.log(

@@ -1,6 +1,7 @@
 import type * as vscode from "vscode";
 import {
   buildUserPromptWithContext,
+  formatContextLabel,
   type AgentConfig,
   type AgentEvent,
   type Capability,
@@ -155,15 +156,7 @@ export class PromptRunner {
       }
       sessionManager.broadcastSessionList();
       if (shouldGenerateTitle) {
-        const titleSeed =
-          input ||
-          contexts
-            .map((context) =>
-              context.kind === "file"
-                ? context.path
-                : `${context.path}:${context.startLine}-${context.endLine}`,
-            )
-            .join("、");
+        const titleSeed = input || contexts.map((context) => formatContextLabel(context)).join("、");
         void this.titleGenerator.generate(sessionId, fallbackTitle, titleSeed, config, apiKey);
       }
 

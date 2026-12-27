@@ -9,6 +9,45 @@ export interface OfficeProposalSummary {
   preview?: string;
 }
 
+/** Office 选区锚点：由 Webview 采集，宿主结合文件路径生成会话上下文引用 */
+export type OfficeSelectionAnchor =
+  | {
+      format: "xlsx";
+      /** 工作表名称 */
+      sheet: string;
+      /** A1 区域，如 E8:G10 或单格 B2 */
+      range: string;
+      /** 可选内容预览 */
+      preview?: string;
+    }
+  | {
+      format: "docx";
+      /** 段落稳定 ID */
+      paraId: string;
+      /** 段落序号（从 1 开始，可选） */
+      paragraph?: number;
+      /** 选中文本摘录 */
+      quote?: string;
+    }
+  | {
+      format: "pptx";
+      /** 幻灯片页码（从 1 开始） */
+      slide: number;
+      /** 选中元素类型 */
+      target?: "slide" | "shape" | "text";
+      /** 幻灯片会话内 ID（用于定位回跳） */
+      slideId?: string;
+      /** 形状 ID（可选） */
+      shapeId?: string;
+      /** 文本 story ID（可选） */
+      storyId?: string;
+      /** 文本选区偏移（UTF-16，可选） */
+      anchor?: number;
+      focus?: number;
+      /** 选中文本摘录 */
+      quote?: string;
+    };
+
 /** 协同编辑（L3）初始化参数 */
 export interface OfficeCollabConfig {
   /** 编辑器（webview peer）使用的 Yrs clientId */
@@ -31,6 +70,8 @@ export type OfficePanelEvent =
       data: string;
       /** 打开/重载序号，用于 webview 侧区分新文档 */
       revision: number;
+      /** 打开后需要定位/高亮的选区锚点（可选） */
+      reveal?: OfficeSelectionAnchor;
       /** 提供时启用 L3 协同编辑 */
       collab?: OfficeCollabConfig;
     }
@@ -50,6 +91,11 @@ export type OfficePanelEvent =
       type: "office_collab_status";
       connected: boolean;
       error?: string;
+    }
+  | {
+      /** 对已打开的文档定位并高亮原选区 */
+      type: "office_reveal";
+      target: OfficeSelectionAnchor;
     };
 
 /** Webview → 宿主消息 */
@@ -86,6 +132,11 @@ export type OfficePanelCommand =
       dirty?: boolean;
       error?: string;
       proposals?: OfficeProposalSummary[];
+    }
+  | {
+      /** 将当前 Office 选区作为上下文引用添加到会话输入框 */
+      type: "office_add_context";
+      anchor: OfficeSelectionAnchor;
     };
 
 /** L2：Agent 提交给编辑器的一份提案（DOCX 按段落搜索替换 / XLSX 按单元格 / PPTX 按文本） */

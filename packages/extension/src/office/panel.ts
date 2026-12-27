@@ -7,6 +7,7 @@ import type {
   OfficePanelCommand,
   OfficePanelEvent,
   OfficeProposalSummary,
+  OfficeSelectionAnchor,
 } from "@runfold/protocol";
 import { RunfoldPanel, type PanelDisposeReason } from "../panels/base.ts";
 import { renderWebviewHtml } from "../panels/html.ts";
@@ -27,6 +28,7 @@ export interface OfficeOpenPayload {
   fileName: string;
   format: OfficeFormat;
   data: Uint8Array;
+  reveal?: OfficeSelectionAnchor;
   collab?: { clientId: number; initialUpdate: string; roomId: string };
 }
 
@@ -48,6 +50,7 @@ interface OfficePanelCallbacks {
   onSave: (data: Uint8Array, reason?: string) => void;
   onDirty: (dirty: boolean) => void;
   onState: (state: OfficePanelStateUpdate) => void;
+  onAddContext: (anchor: OfficeSelectionAnchor) => void;
   onDisposed: (reason: PanelDisposeReason) => void;
 }
 
@@ -72,6 +75,7 @@ export interface OfficePanelManagerOptions {
       error?: string;
     },
   ) => void;
+  onAddContext: (filePath: string, anchor: OfficeSelectionAnchor) => void;
   onUserClose: (filePath: string) => void;
 }
 
@@ -92,6 +96,7 @@ class OfficePanel extends RunfoldPanel<OfficePanelCommand> {
   editorReady = false;
   revision = 0;
   lastOpen?: OfficePanelEvent;
+  private pendingReveal?: OfficeSelectionAnchor;
   private readonly pending = new Map<string, PendingRpc>();
   private readonly readyWaiters: Array<() => void> = [];
   private readonly callbacks: OfficePanelCallbacks;
@@ -111,6 +116,7 @@ class OfficePanel extends RunfoldPanel<OfficePanelCommand> {
       format: payload.format,
       data: toBase64(payload.data),
       revision: this.revision,
+      ...(payload.reveal ? { reveal: payload.reveal } : {}),
       ...(payload.collab ? { collab: payload.collab } : {}),
     };
     this.lastOpen = event;
@@ -128,6 +134,15 @@ class OfficePanel extends RunfoldPanel<OfficePanelCommand> {
       type: "office_collab",
       frame: toBase64(frame),
     } satisfies OfficePanelEvent);
+  }
+
+  /** 请求 Webview 定位并高亮选区；Webview 未握手完成时暂存，就绪后再发送 */
+  revealSelection(target: OfficeSelectionAnchor): void {
+    if (this.isWebviewReady) {
+      this.postMessage({ type: "office_reveal", target } satisfies OfficePanelEvent);
+      return;
+    }
+    this.pendingReveal = target;
   }
 
   async waitForReady(timeoutMs = 60000): Promise<void> {
@@ -181,6 +196,11 @@ class OfficePanel extends RunfoldPanel<OfficePanelCommand> {
         if (this.lastOpen) {
           this.postMessage(this.lastOpen);
         }
+        if (this.pendingReveal) {
+          const target = this.pendingReveal;
+          this.pendingReveal = undefined;
+          this.postMessage({ type: "office_reveal", target } satisfies OfficePanelEvent);
+        }
         break;
       }
       case "office_rpc_result": {
@@ -222,6 +242,17 @@ class OfficePanel extends RunfoldPanel<OfficePanelCommand> {
           proposals: message.proposals,
           error: message.error,
         });
+        break;
+      }
+      case "office_add_context": {
+        const anchor = message.anchor;
+        if (
+          anchor &&
+          typeof anchor === "object" &&
+          (anchor.format === "docx" || anchor.format === "xlsx" || anchor.format === "pptx")
+        ) {
+          this.callbacks.onAddContext(anchor);
+        }
         break;
       }
     }
@@ -268,6 +299,11 @@ export class OfficePanelManager {
   /** 推送打开/重载负载（不改变编辑器位置） */
   pushOpen(filePath: string, payload: OfficeOpenPayload): void {
     this.panels.get(filePath)?.pushOpen(payload);
+  }
+
+  /** 对已打开的文档定位并高亮选区 */
+  revealSelection(filePath: string, target: OfficeSelectionAnchor): void {
+    this.panels.get(filePath)?.revealSelection(target);
   }
 
   /** 已有面板重载并聚焦（工具 open/edit/collab 流程使用） */
@@ -340,6 +376,7 @@ export class OfficePanelManager {
         onSave: (data, reason) => this.options.onSave(filePath, data, reason),
         onDirty: (dirty) => this.options.onDirty(filePath, dirty),
         onState: (state) => this.options.onState(filePath, state),
+        onAddContext: (anchor) => this.options.onAddContext(filePath, anchor),
         onDisposed: (reason) => this.handlePanelDisposed(filePath, panel, reason),
       },
     });

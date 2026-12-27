@@ -2,6 +2,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { normalizeContextItem, type ChatContextItem } from "@runfold/agent-core";
+import type { OfficeSelectionAnchor } from "@runfold/protocol";
 import type { OfficeManager } from "./office/manager";
 import type { SessionRuntime } from "./session";
 
@@ -79,9 +80,11 @@ export class WorkspaceActions {
       }
       const uri = vscode.Uri.joinPath(workspaceFolder.uri, ...context.path.split("/"));
       if (/\.(docx|xlsx|pptx)$/i.test(context.path)) {
+        const reveal = this.officeAnchorFromContext(context);
         await this.options.officeManager.openUri(uri, {
           viewColumn: this.resolveContextTargetColumn(runtime),
           preserveFocus: false,
+          ...(reveal ? { reveal } : {}),
         });
         return;
       }
@@ -169,6 +172,94 @@ export class WorkspaceActions {
       this.options.output.appendLine(`[context] 添加选区上下文失败：${message}`);
       vscode.window.showErrorMessage(`添加到对话失败：${message}`);
     }
+  }
+
+  /** 把 Office 编辑器中的选区锚点转换为会话上下文并投递到输入框 */
+  async addOfficeContext(filePath: string, anchor: OfficeSelectionAnchor): Promise<void> {
+    try {
+      const resolved = await this.resolveWorkspaceFileContext(vscode.Uri.file(filePath));
+      if ("error" in resolved) {
+        vscode.window.showWarningMessage(resolved.error);
+        return;
+      }
+      const raw =
+        anchor.format === "xlsx"
+          ? {
+              kind: "xlsx-range",
+              path: resolved.path,
+              sheet: anchor.sheet,
+              range: anchor.range,
+              preview: anchor.preview,
+            }
+          : anchor.format === "docx"
+            ? {
+                kind: "docx-selection",
+                path: resolved.path,
+                paraId: anchor.paraId,
+                paragraph: anchor.paragraph,
+                quote: anchor.quote,
+              }
+            : {
+                kind: "pptx-selection",
+                path: resolved.path,
+                slide: anchor.slide,
+                target: anchor.target,
+                slideId: anchor.slideId,
+                shapeId: anchor.shapeId,
+                storyId: anchor.storyId,
+                anchor: anchor.anchor,
+                focus: anchor.focus,
+                quote: anchor.quote,
+              };
+      const context = normalizeContextItem(raw);
+      if (!context) {
+        vscode.window.showWarningMessage("Office 选区信息无效，无法添加到对话");
+        return;
+      }
+      const runtime = await this.options.ensureContextRuntime();
+      if (!runtime) {
+        return;
+      }
+      this.options.postContext(runtime, context);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.options.output.appendLine(`[context] 添加 Office 选区上下文失败：${message}`);
+      vscode.window.showErrorMessage(`添加到对话失败：${message}`);
+    }
+  }
+
+  /** 从会话上下文中的 Office 锚点还原用于面板定位的 reveal 目标 */
+  private officeAnchorFromContext(context: ChatContextItem): OfficeSelectionAnchor | null {
+    if (context.kind === "xlsx-range") {
+      return {
+        format: "xlsx",
+        sheet: context.sheet,
+        range: context.range,
+        ...(context.preview ? { preview: context.preview } : {}),
+      };
+    }
+    if (context.kind === "docx-selection") {
+      return {
+        format: "docx",
+        paraId: context.paraId,
+        ...(context.paragraph ? { paragraph: context.paragraph } : {}),
+        ...(context.quote ? { quote: context.quote } : {}),
+      };
+    }
+    if (context.kind === "pptx-selection") {
+      return {
+        format: "pptx",
+        slide: context.slide,
+        ...(context.target ? { target: context.target } : {}),
+        ...(context.slideId ? { slideId: context.slideId } : {}),
+        ...(context.shapeId ? { shapeId: context.shapeId } : {}),
+        ...(context.storyId ? { storyId: context.storyId } : {}),
+        ...(context.anchor !== undefined ? { anchor: context.anchor } : {}),
+        ...(context.focus !== undefined ? { focus: context.focus } : {}),
+        ...(context.quote ? { quote: context.quote } : {}),
+      };
+    }
+    return null;
   }
 
   /** 把 URI 解析为工作区相对路径（/ 分隔）；不在工作区或不是文件时返回错误说明 */

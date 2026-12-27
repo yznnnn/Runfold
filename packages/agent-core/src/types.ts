@@ -60,7 +60,63 @@ export interface SelectionContextItem {
   endLine: number;
 }
 
-export type ChatContextItem = FileContextItem | SelectionContextItem;
+/** XLSX 表格选区上下文（工作表 + A1 区域） */
+export interface XlsxRangeContextItem {
+  kind: "xlsx-range";
+  /** 工作区相对路径，使用 / 分隔 */
+  path: string;
+  /** 工作表名称 */
+  sheet: string;
+  /** A1 区域，如 E8:G10 或单格 B2 */
+  range: string;
+  /** 可选的内容预览 */
+  preview?: string;
+}
+
+/** DOCX 文档选区上下文（段落锚点 + 选中文本摘录） */
+export interface DocxSelectionContextItem {
+  kind: "docx-selection";
+  /** 工作区相对路径，使用 / 分隔 */
+  path: string;
+  /** 段落稳定 ID（引擎 paraId） */
+  paraId: string;
+  /** 段落序号（从 1 开始，可选） */
+  paragraph?: number;
+  /** 选中的文本摘录 */
+  quote?: string;
+}
+
+/** PPTX 幻灯片选区上下文（页码 + 选中元素） */
+export interface PptxSelectionContextItem {
+  kind: "pptx-selection";
+  /** 工作区相对路径，使用 / 分隔 */
+  path: string;
+  /** 幻灯片页码（从 1 开始） */
+  slide: number;
+  /** 选中的元素类型 */
+  target?: "slide" | "shape" | "text";
+  /** 幻灯片会话内 ID（用于定位回跳） */
+  slideId?: string;
+  /** 形状 ID（可选） */
+  shapeId?: string;
+  /** 文本 story ID（可选） */
+  storyId?: string;
+  /** 文本选区偏移（UTF-16，可选） */
+  anchor?: number;
+  focus?: number;
+  /** 选中的文本摘录 */
+  quote?: string;
+}
+
+export type OfficeContextItem =
+  | XlsxRangeContextItem
+  | DocxSelectionContextItem
+  | PptxSelectionContextItem;
+
+export type ChatContextItem =
+  | FileContextItem
+  | SelectionContextItem
+  | OfficeContextItem;
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant" | "tool";

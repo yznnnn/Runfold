@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Save } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { MessageSquarePlus, Save } from "lucide-react";
 import { DocxEditor } from "@betteroffice/docx-react";
 import { EditorToolbar, XlsxEditor } from "@betteroffice/xlsx-react";
 import { PptxEditor } from "@betteroffice/pptx-react";
@@ -9,6 +9,7 @@ import type {
   OfficePanelEvent,
   OfficeProposalInput,
   OfficeProposalSummary,
+  OfficeSelectionAnchor,
 } from "@runfold/protocol";
 import {
   base64ToBytes,
@@ -17,6 +18,15 @@ import {
   postOfficeCommand,
 } from "./officeApi";
 import { OfficeToolbar } from "./OfficeToolbar";
+import {
+  getActiveSelection,
+  PPTX_SELECTION_PLUGINS,
+  resetActiveSelection,
+  revealPptxSelection,
+  revealXlsxSelection,
+  subscribeActiveSelection,
+  XLSX_SELECTION_PLUGINS,
+} from "./office-selection";
 
 interface OpenedDoc {
   path: string;
@@ -84,6 +94,13 @@ export function OfficeView() {
   const [busy, setBusy] = useState(false);
   /** 编辑器就绪后暴露命令存储的 API，供自绘工具栏订阅与驱动 */
   const [readyApi, setReadyApi] = useState<any>(null);
+  /** DOCX 是否有非空选区（由编辑器 onSelectionChange 同步） */
+  const [docxHasSelection, setDocxHasSelection] = useState(false);
+  /** XLSX/PPTX 的当前选区（由引擎插件 selection-change 同步） */
+  const activeSelection = useSyncExternalStore(subscribeActiveSelection, getActiveSelection);
+  const handleDocxSelectionChange = useCallback((state: { hasSelection?: boolean } | null) => {
+    setDocxHasSelection(Boolean(state?.hasSelection));
+  }, []);
 
   const docRef = useRef<OpenedDoc | null>(null);
   const apiRef = useRef<any>(null);
@@ -99,6 +116,8 @@ export function OfficeView() {
   const cleanVersionRef = useRef<string | null>(null);
   /** 宿主/按钮请求序列化期间屏蔽编辑器的 onSave 回调，避免保存消息递归 */
   const suppressEditorSaveCountRef = useRef(0);
+  /** 文档尚未就绪时暂存的定位回跳请求，就绪后执行 */
+  const pendingRevealRef = useRef<OfficeSelectionAnchor | null>(null);
   proposalsRef.current = proposals;
 
   const markDirty = useCallback(() => {
@@ -228,6 +247,57 @@ export function OfficeView() {
     [handleEditorSave, serializeEditorBytes],
   );
 
+  /** 定位并高亮上下文引用的原选区 */
+  const applyOfficeReveal = useCallback(
+    async (api: any, target: OfficeSelectionAnchor) => {
+      try {
+        if (target.format === "docx") {
+          const located = Boolean(await api.scrollToParagraph?.(target.paraId));
+          setStatus(located ? "已定位到原选区" : "未找到原选区（内容可能已变更）");
+          return;
+        }
+        if (target.format === "xlsx") {
+          let sheetId: string | undefined;
+          try {
+            const catalog = await api.readCells({ ranges: [] });
+            const sheets = (catalog?.sheets ?? []) as Array<{ sheetId?: string; name?: string }>;
+            sheetId = sheets.find((item) => item.name === target.sheet)?.sheetId;
+          } catch {
+            // 读取工作表目录失败时按未找到处理
+          }
+          const located = sheetId ? await revealXlsxSelection(api, sheetId, target.range) : false;
+          setStatus(located ? "已定位到原选区" : "未找到原选区（工作表或区域可能已变更）");
+          return;
+        }
+        let located = false;
+        try {
+          located = await revealPptxSelection(api, {
+            slide: target.slide,
+            target: target.target,
+            slideId: target.slideId,
+            shapeId: target.shapeId,
+            storyId: target.storyId,
+            anchor: target.anchor,
+            focus: target.focus,
+          });
+        } catch {
+          located = false;
+        }
+        if (!located) {
+          try {
+            located = Boolean(api.goToSlide?.(target.slide));
+          } catch {
+            located = false;
+          }
+        }
+        setStatus(located ? "已定位到原选区" : "未找到原选区（幻灯片可能已变更）");
+      } catch (e) {
+        reportError(`定位选区失败：${errorMessage(e)}`);
+      }
+    },
+    [reportError],
+  );
+
   const handleReady = useCallback(
     (format: OfficeFormat, revision: number, api: any) => {
       if (docRef.current?.revision !== revision) {
@@ -245,9 +315,14 @@ export function OfficeView() {
         dirtyRef.current = false;
         readyRef.current = true;
         postState(proposalsRef.current, { ready: true, ...(version ? { version } : {}) });
+        const pendingReveal = pendingRevealRef.current;
+        if (pendingReveal) {
+          pendingRevealRef.current = null;
+          void applyOfficeReveal(api, pendingReveal);
+        }
       })();
     },
-    [postState],
+    [applyOfficeReveal, postState],
   );
 
   const handleReplica = useCallback((replica: any) => {
@@ -559,6 +634,9 @@ export function OfficeView() {
         replicaRef.current = null;
         apiRef.current = null;
         setReadyApi(null);
+        resetActiveSelection();
+        setDocxHasSelection(false);
+        pendingRevealRef.current = event.reveal ?? null;
         proposalPreviewRef.current = new Map();
         readyRef.current = false;
         dirtyRef.current = false;
@@ -627,6 +705,16 @@ export function OfficeView() {
         if (event.error) {
           reportError(event.error);
         }
+        return;
+      }
+      if (event.type === "office_reveal") {
+        const api = apiRef.current;
+        const current = docRef.current;
+        if (api && current && readyRef.current && current.format === event.target.format) {
+          void applyOfficeReveal(api, event.target);
+        } else {
+          pendingRevealRef.current = event.target;
+        }
       }
     });
     postOfficeCommand({ type: "office_ready" });
@@ -635,7 +723,15 @@ export function OfficeView() {
       collabCleanupRef.current?.();
       collabCleanupRef.current = null;
     };
-  }, [applyRemoteFrame, reportError, rpcDecision, rpcPropose, rpcReadState, serializeEditorBytes]);
+  }, [
+    applyOfficeReveal,
+    applyRemoteFrame,
+    reportError,
+    rpcDecision,
+    rpcPropose,
+    rpcReadState,
+    serializeEditorBytes,
+  ]);
 
   const manualSave = useCallback(async () => {
     const api = apiRef.current;
@@ -652,6 +748,117 @@ export function OfficeView() {
       reportError(`保存失败：${errorMessage(e)}`);
     } finally {
       setBusy(false);
+    }
+  }, [reportError]);
+
+  /** 把当前 Office 选区作为上下文引用发送到会话输入框 */
+  const addSelectionToChat = useCallback(async () => {
+    const api = apiRef.current;
+    const current = docRef.current;
+    if (!api || !current) {
+      return;
+    }
+    try {
+      let anchor: OfficeSelectionAnchor | null = null;
+      if (current.format === "docx") {
+        const info = await api.readSelectionInfo?.();
+        const selectedText = typeof info?.selectedText === "string" ? info.selectedText.trim() : "";
+        if (!info?.paraId || !selectedText) {
+          setStatus("请先在文档中选中文本");
+          return;
+        }
+        let paragraph: number | undefined;
+        try {
+          const read = await api.readParagraphs({ view: "accepted" });
+          if (read?.ok) {
+            const list = read.paragraphs as Array<{ paraId: string }>;
+            const index = list.findIndex((item) => item.paraId === info.paraId);
+            if (index >= 0) {
+              paragraph = index + 1;
+            }
+          }
+        } catch {
+          // 段落序号仅用于展示，读取失败时退化为按 paraId 引用
+        }
+        anchor = {
+          format: "docx",
+          paraId: info.paraId,
+          ...(paragraph ? { paragraph } : {}),
+          quote: selectedText.slice(0, 500),
+        };
+      } else if (current.format === "xlsx") {
+        const selection = getActiveSelection();
+        if (!selection || selection.format !== "xlsx") {
+          setStatus("请先选中单元格区域");
+          return;
+        }
+        let sheet = `Sheet${selection.sheetIndex + 1}`;
+        try {
+          const catalog = await api.readCells({ ranges: [] });
+          const sheets = (catalog?.sheets ?? []) as Array<{ sheetId?: string; name?: string }>;
+          const found =
+            sheets.find((item) => item.sheetId === selection.sheetId) ?? sheets[selection.sheetIndex];
+          if (found?.name) {
+            sheet = found.name;
+          }
+        } catch {
+          // 读取工作表目录失败时使用回退名称
+        }
+        anchor = { format: "xlsx", sheet, range: selection.range };
+      } else {
+        const selection = getActiveSelection();
+        if (!selection || selection.format !== "pptx") {
+          setStatus("请先选中幻灯片元素");
+          return;
+        }
+        let quote: string | undefined;
+        if (
+          selection.target === "text" &&
+          selection.storyId &&
+          selection.anchor !== undefined &&
+          selection.focus !== undefined
+        ) {
+          try {
+            const access = await api.handleAsync();
+            const read = await access.readContent({ slideIds: [selection.slideId] });
+            if (read?.ok) {
+              const stories = (read.stories ?? []) as Array<{
+                shapeId?: string;
+                storyId?: string;
+                text?: string;
+              }>;
+              const story =
+                stories.find((item) => item.storyId === selection.storyId) ??
+                stories.find((item) => item.shapeId === selection.shapeId);
+              if (typeof story?.text === "string") {
+                const start = Math.min(selection.anchor, selection.focus);
+                const end = Math.max(selection.anchor, selection.focus);
+                const text = story.text.slice(start, end).trim();
+                if (text) {
+                  quote = text.slice(0, 500);
+                }
+              }
+            }
+          } catch {
+            // 文本摘录可选，读取失败时仅保留页码与形状锚点
+          }
+        }
+        anchor = {
+          format: "pptx",
+          slide: selection.slide,
+          target: selection.target,
+          ...(selection.slideId ? { slideId: selection.slideId } : {}),
+          ...(selection.shapeId ? { shapeId: selection.shapeId } : {}),
+          ...(selection.storyId ? { storyId: selection.storyId } : {}),
+          ...(selection.anchor !== undefined ? { anchor: selection.anchor } : {}),
+          ...(selection.focus !== undefined ? { focus: selection.focus } : {}),
+          ...(quote ? { quote } : {}),
+        };
+      }
+      postOfficeCommand({ type: "office_add_context", anchor });
+      setStatus("已将选区添加到对话");
+    } catch (e) {
+      reportError(`添加选区失败：${errorMessage(e)}`);
     }
   }, [reportError]);
 
@@ -700,6 +907,9 @@ export function OfficeView() {
   const collab = doc.collab;
   const editorKey = `${doc.path}:${doc.revision}`;
   const proposalList = proposals.filter((item) => item.state === "proposed");
+  const canAddSelection =
+    Boolean(readyApi) &&
+    (doc.format === "docx" ? docxHasSelection : activeSelection?.format === doc.format);
 
   return (
     <div className="office-root">
@@ -712,6 +922,17 @@ export function OfficeView() {
         <OfficeToolbar format={doc.format} api={readyApi} onError={reportError} />
         <span className={`office-status${error ? " error" : ""}`}>{error ?? status}</span>
         <span className="office-spacer" />
+        <button
+          type="button"
+          className="office-tool office-add-context"
+          title="添加选区到对话"
+          aria-label="添加选区到对话"
+          disabled={!canAddSelection}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => void addSelectionToChat()}
+        >
+          <MessageSquarePlus size={14} />
+        </button>
         <button
           type="button"
           className="office-tool office-save"
@@ -789,6 +1010,7 @@ export function OfficeView() {
             downloadOnSave={false}
             collaboration={collabOptions as any}
             onReady={(api: any) => handleReady("docx", doc.revision, api)}
+            onSelectionChange={handleDocxSelectionChange}
             onDocumentChange={handleDocumentChange}
             onSave={(buffer: ArrayBuffer) => {
               if (suppressEditorSaveCountRef.current > 0) {
@@ -812,6 +1034,7 @@ export function OfficeView() {
               </div>
             }
             collaboration={collabOptions as any}
+            plugins={XLSX_SELECTION_PLUGINS}
             onReady={(api: any) => handleReady("xlsx", doc.revision, api)}
             onDocumentChange={handleDocumentChange}
             onSave={(bytes: Uint8Array) => {
@@ -830,6 +1053,7 @@ export function OfficeView() {
             fileName={doc.fileName}
             showToolbar={false}
             collaboration={collabOptions as any}
+            plugins={PPTX_SELECTION_PLUGINS}
             onReady={(api: any) => handleReady("pptx", doc.revision, api)}
             onDocumentChange={handleDocumentChange}
             onSave={(bytes: Uint8Array) => {

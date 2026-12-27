@@ -203,7 +203,7 @@ export function SessionComposer({
           aria-multiline="true"
           aria-label="输入任务"
           data-empty={ui.empty ? "true" : "false"}
-          data-placeholder="描述任务，可粘贴或拖入图片；右键文件或选中行可添加为上下文，用 #1 指代第 1 张图"
+          data-placeholder="描述任务，可粘贴或拖入图片；右键文件或选中行、Office 中选中元素可添加为上下文，用 #1 指代第 1 张图"
           spellCheck={false}
           onInput={() => composer.syncFromDom()}
           onPaste={(event) => {

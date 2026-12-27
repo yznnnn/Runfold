@@ -102,6 +102,9 @@ export class ExtensionCoordinator {
     this.officeManager = new OfficeManager({
       extensionUri: context.extensionUri,
       log,
+      onAddContext: (filePath, anchor) => {
+        void this.workspaceActions.addOfficeContext(filePath, anchor);
+      },
     });
 
     this.capabilityService = new CapabilityService({
