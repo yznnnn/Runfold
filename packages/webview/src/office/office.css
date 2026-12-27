@@ -178,83 +178,6 @@ body,
   cursor: default;
 }
 
-/* XLSX 仅保留引擎公式栏，压缩为 VS Code 风格输入框 */
-.office-formulabar {
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.3));
-  background: var(--vscode-sideBar-background, rgba(128, 128, 128, 0.08));
-  box-sizing: border-box;
-}
-
-.office-formulabar [data-testid="xlsx-name-box"],
-.office-formulabar [data-testid="xlsx-formula-input"] {
-  height: 24px !important;
-  padding: 0 6px !important;
-  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.35)) !important;
-  border-radius: 4px !important;
-  background: var(--vscode-input-background, transparent) !important;
-  color: var(--vscode-input-foreground, inherit) !important;
-  font-family: var(--vscode-font-family, inherit) !important;
-  font-size: 12px !important;
-  font-weight: 400 !important;
-  outline: none !important;
-}
-
-.office-formulabar [data-testid="xlsx-name-box"] {
-  width: 56px !important;
-  text-align: center !important;
-  font-variant-numeric: tabular-nums;
-}
-
-.office-formulabar [data-testid="xlsx-formula-input"]:focus,
-.office-formulabar [data-testid="xlsx-name-box"]:focus {
-  border-color: var(--vscode-focusBorder, #007fd4) !important;
-}
-
-.office-formulabar span[aria-hidden="true"] {
-  height: 24px !important;
-  width: 16px !important;
-  font-size: 11px !important;
-  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.9)) !important;
-}
-
-/* PPTX 残留引擎 chrome（缩略图栏底部按钮与讲者备注）贴合 VS Code 主题与紧凑风格 */
-[data-testid="pptx-worker-editor"] aside[aria-label] + div {
-  display: none !important;
-}
-
-[data-testid="pptx-worker-editor"] > div > div:has(> aside[aria-label]) {
-  background: var(--vscode-sideBar-background, rgb(238, 241, 245)) !important;
-  border-right-color: var(--vscode-panel-border, rgba(128, 128, 128, 0.3)) !important;
-}
-
-.office-editor label:has([data-testid="pptx-notes-textarea"]) {
-  gap: 2px !important;
-  padding: 4px 10px !important;
-  border-top: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.3)) !important;
-  background: var(--vscode-sideBar-background, rgba(128, 128, 128, 0.08)) !important;
-}
-
-.office-editor label:has([data-testid="pptx-notes-textarea"]) > span {
-  font-size: 10px !important;
-  font-weight: 600 !important;
-  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.9)) !important;
-  text-transform: none !important;
-  letter-spacing: normal !important;
-}
-
-.office-editor [data-testid="pptx-notes-textarea"] {
-  height: 36px !important;
-  padding: 4px 6px !important;
-  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.35)) !important;
-  border-radius: 4px !important;
-  background: var(--vscode-input-background, transparent) !important;
-  color: var(--vscode-input-foreground, inherit) !important;
-  font-family: var(--vscode-font-family, inherit) !important;
-  font-size: 12px !important;
-  resize: none !important;
-}
-
 .office-proposals {
   display: flex;
   flex-direction: column;
@@ -303,6 +226,159 @@ body,
 .office-editor > * {
   width: 100%;
   height: 100%;
+}
+
+/* Runfold 自绘右键菜单：与 VS Code 原生菜单风格一致的紧凑中文菜单 */
+.office-context-menu {
+  position: fixed;
+  z-index: 10000;
+  min-width: 168px;
+  max-width: 280px;
+  /* 不能裁剪：子菜单以绝对定位挂在菜单项右侧 */
+  overflow: visible;
+  padding: 4px;
+  border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, rgba(128, 128, 128, 0.35)));
+  border-radius: 6px;
+  background: var(--vscode-menu-background, var(--vscode-editorWidget-background, #ffffff));
+  color: var(--vscode-menu-foreground, var(--vscode-editorWidget-foreground, #1f2328));
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.18));
+  font-family: var(--vscode-font-family, "Segoe UI", "Microsoft YaHei", sans-serif);
+  font-size: 12px;
+  line-height: 16px;
+  user-select: none;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.office-context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 4px;
+  color: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.office-context-menu-item.active:not(.disabled) {
+  background: var(
+    --vscode-menu-selectionBackground,
+    var(--vscode-list-activeSelectionBackground, #0e639c)
+  );
+  color: var(
+    --vscode-menu-selectionForeground,
+    var(--vscode-list-activeSelectionForeground, #ffffff)
+  );
+}
+
+.office-context-menu-item.disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.office-context-menu-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+}
+
+.office-context-menu-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.office-context-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--vscode-menu-separatorBackground, rgba(128, 128, 128, 0.22));
+}
+
+.office-context-submenu-host {
+  position: relative;
+}
+
+.office-context-menu-arrow {
+  flex: 0 0 auto;
+  opacity: 0.7;
+}
+
+.office-context-submenu {
+  position: absolute;
+  z-index: 10001;
+  top: -4px;
+  left: calc(100% + 2px);
+  min-width: 148px;
+  max-width: 240px;
+  padding: 4px;
+  border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, rgba(128, 128, 128, 0.35)));
+  border-radius: 6px;
+  background: var(--vscode-menu-background, var(--vscode-editorWidget-background, #ffffff));
+  color: var(--vscode-menu-foreground, var(--vscode-editorWidget-foreground, #1f2328));
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.18));
+  box-sizing: border-box;
+}
+
+.office-context-submenu.flip-left {
+  right: calc(100% + 2px);
+  left: auto;
+}
+
+.office-context-submenu.flip-up {
+  top: auto;
+  bottom: -4px;
+}
+
+.office-context-submenu .office-context-menu-item {
+  padding: 0 10px;
+}
+
+.office-context-comment {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 240px;
+  padding: 6px;
+  box-sizing: border-box;
+}
+
+.office-context-comment-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.95));
+}
+
+.office-context-comment-input {
+  width: 100%;
+  min-height: 56px;
+  padding: 6px 8px;
+  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.35));
+  border-radius: 4px;
+  background: var(--vscode-input-background, transparent);
+  color: var(--vscode-input-foreground, inherit);
+  font-family: var(--vscode-font-family, inherit);
+  font-size: 12px;
+  line-height: 17px;
+  resize: vertical;
+  outline: none;
+  box-sizing: border-box;
+  user-select: text;
+}
+
+.office-context-comment-input:focus {
+  border-color: var(--vscode-focusBorder, #007fd4);
+}
+
+.office-context-comment-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 .office-placeholder {

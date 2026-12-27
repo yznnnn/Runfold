@@ -1,0 +1,82 @@
+/*
+ * BetterOffice 0.7.1 内部 chrome 覆盖集中区。
+ * 这里只放官方未开放样式接口、必须按引擎内部 DOM/测试 id 覆盖的规则；
+ * 升级 @betteroffice/* 版本后请优先跑 pnpm run test:office 验证这些选择器仍然命中。
+ */
+
+/* XLSX 仅保留引擎公式栏（EditorToolbar.FormulaBar），压缩为 VS Code 风格输入框 */
+.office-formulabar {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.3));
+  background: var(--vscode-sideBar-background, rgba(128, 128, 128, 0.08));
+  box-sizing: border-box;
+}
+
+.office-formulabar [data-testid="xlsx-name-box"],
+.office-formulabar [data-testid="xlsx-formula-input"] {
+  height: 24px !important;
+  padding: 0 6px !important;
+  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.35)) !important;
+  border-radius: 4px !important;
+  background: var(--vscode-input-background, transparent) !important;
+  color: var(--vscode-input-foreground, inherit) !important;
+  font-family: var(--vscode-font-family, inherit) !important;
+  font-size: 12px !important;
+  font-weight: 400 !important;
+  outline: none !important;
+}
+
+.office-formulabar [data-testid="xlsx-name-box"] {
+  width: 56px !important;
+  text-align: center !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.office-formulabar [data-testid="xlsx-formula-input"]:focus,
+.office-formulabar [data-testid="xlsx-name-box"]:focus {
+  border-color: var(--vscode-focusBorder, #007fd4) !important;
+}
+
+.office-formulabar span[aria-hidden="true"] {
+  height: 24px !important;
+  width: 16px !important;
+  font-size: 11px !important;
+  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.9)) !important;
+}
+
+/* PPTX 残留引擎 chrome（缩略图栏底部按钮与讲者备注）贴合 VS Code 主题与紧凑风格 */
+.office-editor [data-testid="pptx-worker-editor"] aside[aria-label] + div {
+  display: none !important;
+}
+
+.office-editor [data-testid="pptx-worker-editor"] > div > div:has(> aside[aria-label]) {
+  background: var(--vscode-sideBar-background, rgb(238, 241, 245)) !important;
+  border-right-color: var(--vscode-panel-border, rgba(128, 128, 128, 0.3)) !important;
+}
+
+.office-editor label:has([data-testid="pptx-notes-textarea"]) {
+  gap: 2px !important;
+  padding: 4px 10px !important;
+  border-top: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.3)) !important;
+  background: var(--vscode-sideBar-background, rgba(128, 128, 128, 0.08)) !important;
+}
+
+.office-editor label:has([data-testid="pptx-notes-textarea"]) > span {
+  font-size: 10px !important;
+  font-weight: 600 !important;
+  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.9)) !important;
+  text-transform: none !important;
+  letter-spacing: normal !important;
+}
+
+.office-editor [data-testid="pptx-notes-textarea"] {
+  height: 36px !important;
+  padding: 4px 6px !important;
+  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.35)) !important;
+  border-radius: 4px !important;
+  background: var(--vscode-input-background, transparent) !important;
+  color: var(--vscode-input-foreground, inherit) !important;
+  font-family: var(--vscode-font-family, inherit) !important;
+  font-size: 12px !important;
+  resize: none !important;
+}
