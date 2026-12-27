@@ -165,6 +165,7 @@ interface XlsxRevealRequest {
 }
 
 let pendingXlsxReveal: XlsxRevealRequest | null = null;
+let pendingXlsxPoint: { clientX: number; clientY: number } | null = null;
 
 function columnIndex(letters: string): number {
   let index = 0;
@@ -224,6 +225,54 @@ const xlsxSelectionPlugin: XlsxPlugin = defineXlsxPlugin<Record<string, never>>(
         return { ok: false, failure: result.failure };
       },
     },
+    {
+      id: "select-at-point",
+      label: "选中指针所在单元格",
+      mutatesDocument: false,
+      async execute(context) {
+        const request = pendingXlsxPoint;
+        pendingXlsxPoint = null;
+        if (!request) {
+          return { ok: true, status: "noop" as const };
+        }
+        const hit = context.geometry?.getPositionAtPoint?.(request.clientX, request.clientY) ?? null;
+        if (!hit) {
+          return { ok: true, status: "noop" as const };
+        }
+        const current = context.snapshot.selection as unknown as XlsxSelectionLike | null;
+        if (current?.cells && current.sheetId === hit.sheetId) {
+          const anchor = current.cells.anchor;
+          const focus = current.cells.focus;
+          const rowMin = Math.min(anchor.row, focus.row);
+          const rowMax = Math.max(anchor.row, focus.row);
+          const colMin = Math.min(anchor.col, focus.col);
+          const colMax = Math.max(anchor.col, focus.col);
+          if (
+            hit.row >= rowMin &&
+            hit.row <= rowMax &&
+            hit.col >= colMin &&
+            hit.col <= colMax
+          ) {
+            // 右键点在当前选区内时保持多格选区，与表格软件行为一致
+            return { ok: true, status: "executed" as const };
+          }
+        }
+        const result = await context.navigation.selectCells(
+          {
+            sheetId: hit.sheetId,
+            selection: {
+              anchor: { row: hit.row, col: hit.col },
+              focus: { row: hit.row, col: hit.col },
+            },
+          },
+          { expectVersion: context.snapshot.version, focus: true },
+        );
+        if (result.ok) {
+          return { ok: true, status: "executed" as const };
+        }
+        return { ok: false, failure: result.failure };
+      },
+    },
   ],
 });
 
@@ -263,7 +312,33 @@ type PptxRevealRequest =
       focus: number;
     };
 
+/** 通过官方插件几何命中测试，把选区移动到右键点击的单元格；点在当前选区内时保持选区 */
+export async function selectXlsxCellAtPoint(
+  api: unknown,
+  clientX: number,
+  clientY: number,
+): Promise<boolean> {
+  const commands = (
+    api as { commands?: { execute?: (id: string, args: null) => Promise<unknown> } } | null
+  )?.commands;
+  if (!commands?.execute) {
+    return false;
+  }
+  pendingXlsxPoint = { clientX, clientY };
+  try {
+    const result = await commands.execute("plugin:runfold-selection/select-at-point", null);
+    return Boolean(result && (result as { ok?: boolean }).ok);
+  } catch {
+    return false;
+  } finally {
+    pendingXlsxPoint = null;
+  }
+}
+
 let pendingPptxReveal: PptxRevealRequest | null = null;
+let pendingPptxPoint: { clientX: number; clientY: number } | null = null;
+/** 插件命中测试是否找到了文本/形状（独立于底座是否接受选区变更） */
+let pendingPptxPointHit = false;
 
 const pptxSelectionPlugin: PptxPlugin = definePptxPlugin<Record<string, never>>({
   id: "runfold-selection",
@@ -314,8 +389,99 @@ const pptxSelectionPlugin: PptxPlugin = definePptxPlugin<Record<string, never>>(
         return { ok: false, failure: result.failure };
       },
     },
+    {
+      id: "select-at-point",
+      label: "选中指针所在元素",
+      mutatesDocument: false,
+      async execute(context) {
+        const request = pendingPptxPoint;
+        pendingPptxPoint = null;
+        pendingPptxPointHit = false;
+        if (!request) {
+          return { ok: true, status: "noop" as const };
+        }
+        const hit = context.geometry?.getPositionAtPoint(request.clientX, request.clientY) ?? null;
+        if (!hit) {
+          return { ok: true, status: "noop" as const };
+        }
+        pendingPptxPointHit = true;
+        const current = context.snapshot.selection as unknown as PptxSelectionLike | null;
+        const options = { expectVersion: context.snapshot.version, focus: true };
+        if (hit.kind === "text") {
+          if (
+            current &&
+            current.slideId === hit.slideId &&
+            current.target.kind === "text" &&
+            current.target.shapeId === hit.shapeId &&
+            current.target.storyId === hit.storyId
+          ) {
+            const low = Math.min(current.target.anchor, current.target.focus);
+            const high = Math.max(current.target.anchor, current.target.focus);
+            if (current.target.anchor !== current.target.focus && hit.position >= low && hit.position <= high) {
+              // 右键点在已有文本选区内时保留原选区
+              return { ok: true, status: "executed" as const };
+            }
+          }
+          const result = await context.navigation.selectText(
+            {
+              slideId: hit.slideId,
+              shapeId: hit.shapeId,
+              storyId: hit.storyId,
+              anchor: hit.position,
+              focus: hit.position,
+            },
+            options,
+          );
+          if (result.ok) {
+            return { ok: true, status: "executed" as const };
+          }
+          return { ok: false, failure: result.failure };
+        }
+        if (
+          current &&
+          current.slideId === hit.slideId &&
+          current.target.kind === "shape" &&
+          current.target.shapeId === hit.shapeId
+        ) {
+          return { ok: true, status: "executed" as const };
+        }
+        const result = await context.navigation.selectShape(
+          { slideId: hit.slideId, shapeId: hit.shapeId },
+          options,
+        );
+        if (result.ok) {
+          return { ok: true, status: "executed" as const };
+        }
+        return { ok: false, failure: result.failure };
+      },
+    },
   ],
 });
+
+/** 通过官方插件几何命中测试，把选区移动到右键点击的文本或形状 */
+export async function selectPptxElementAtPoint(
+  api: unknown,
+  clientX: number,
+  clientY: number,
+): Promise<boolean> {
+  const commands = (
+    api as { commands?: { execute?: (id: string, args: null) => Promise<unknown> } } | null
+  )?.commands;
+  if (!commands?.execute) {
+    return false;
+  }
+  pendingPptxPoint = { clientX, clientY };
+  pendingPptxPointHit = false;
+  try {
+    await commands.execute("plugin:runfold-selection/select-at-point", null);
+    return pendingPptxPointHit;
+  } catch {
+    return false;
+  } finally {
+    pendingPptxPoint = null;
+    pendingPptxPointHit = false;
+  }
+}
 
 export interface PptxRevealTarget {
   slide: number;
