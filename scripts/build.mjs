@@ -58,6 +58,232 @@ function copySherpaOnnx() {
 }
 copySherpaOnnx();
 
+/**
+ * BetterOffice 的浏览器编辑器以原生 ESM 运行，内部通过 new Worker(new URL("./xxxWorker.mjs", import.meta.url))
+ * 与 WASM 相对路径加载资源，因此不能打进单文件：原样复制到 dist/node_modules/@betteroffice，
+ * 由 webview 的 importmap 映射到这些文件，同时供扩展宿主的 headless peer 动态 import。
+ */
+const docxReactDir = resolvePackageDir(webviewRequire, "@betteroffice/docx-react");
+const xlsxReactDir = resolvePackageDir(webviewRequire, "@betteroffice/xlsx-react");
+const pptxReactDir = resolvePackageDir(webviewRequire, "@betteroffice/pptx-react");
+const fontsDir = resolvePackageDir(webviewRequire, "@betteroffice/fonts");
+const fontsCjkDir = resolvePackageDir(webviewRequire, "@betteroffice/fonts-cjk");
+const docxReactRequire = createRequire(path.join(docxReactDir, "package.json"));
+const xlsxReactRequire = createRequire(path.join(xlsxReactDir, "package.json"));
+const pptxReactRequire = createRequire(path.join(pptxReactDir, "package.json"));
+const fontsRequire = createRequire(path.join(fontsDir, "package.json"));
+const betterOfficeDirs = new Map([
+  ["@betteroffice/docx-react", docxReactDir],
+  ["@betteroffice/xlsx-react", xlsxReactDir],
+  ["@betteroffice/pptx-react", pptxReactDir],
+  ["@betteroffice/docx", resolvePackageDir(docxReactRequire, "@betteroffice/docx")],
+  ["@betteroffice/xlsx", resolvePackageDir(xlsxReactRequire, "@betteroffice/xlsx")],
+  ["@betteroffice/pptx", resolvePackageDir(pptxReactRequire, "@betteroffice/pptx")],
+  ["@betteroffice/docx-i18n", resolvePackageDir(docxReactRequire, "@betteroffice/docx-i18n")],
+  ["@betteroffice/xlsx-i18n", resolvePackageDir(xlsxReactRequire, "@betteroffice/xlsx-i18n")],
+  ["@betteroffice/pptx-i18n", resolvePackageDir(pptxReactRequire, "@betteroffice/pptx-i18n")],
+  ["@betteroffice/fonts", fontsDir],
+  ["@betteroffice/fonts-latin", resolvePackageDir(fontsRequire, "@betteroffice/fonts-latin")],
+  ["@betteroffice/fonts-cjk", fontsCjkDir],
+]);
+
+function copyBetterOfficePackages() {
+  for (const [name, source] of betterOfficeDirs) {
+    const target = path.join(distDir, "node_modules", ...name.split("/"));
+    fs.cpSync(source, target, { recursive: true });
+  }
+}
+copyBetterOfficePackages();
+
+/** 根据各包 package.json 的 exports 生成浏览器 importmap（路径相对扩展根目录） */
+function buildOfficeImportMap() {
+  const map = {};
+  for (const [name, dir] of betterOfficeDirs) {
+    const pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+    const exportsField = pkg.exports ?? {};
+    for (const [key, value] of Object.entries(exportsField)) {
+      if (key === "./package.json") continue;
+      const target =
+        typeof value === "string"
+          ? value
+          : (value?.import ?? value?.default ?? value?.module ?? value?.types);
+      if (typeof target !== "string" || !/\.(m?js)$/.test(target)) continue;
+      const specifier = key === "." ? name : `${name}/${key.replace(/^\.\//, "")}`;
+      map[specifier] = `dist/node_modules/${name}/${target.replace(/^\.\//, "")}`;
+    }
+  }
+  Object.assign(map, {
+    react: "dist/office/vendor/react-all.mjs",
+    "react-dom": "dist/office/vendor/react-dom.mjs",
+    "react-dom/client": "dist/office/vendor/react-dom-client.mjs",
+    "react/jsx-runtime": "dist/office/vendor/react-jsx-runtime.mjs",
+    "react/jsx-dev-runtime": "dist/office/vendor/react-jsx-runtime.mjs",
+    "@radix-ui/react-select": "dist/office/vendor/radix-select.mjs",
+    clsx: "dist/office/vendor/clsx.mjs",
+    sonner: "dist/office/vendor/sonner.mjs",
+  });
+  return map;
+}
+
+const RESERVED_WORDS = new Set([
+  "default", "class", "function", "var", "let", "const", "return", "if", "else", "for", "while",
+  "do", "switch", "case", "break", "continue", "new", "delete", "typeof", "instanceof", "in",
+  "of", "void", "this", "super", "extends", "import", "export", "yield", "await", "async",
+  "static", "try", "catch", "finally", "throw", "debugger", "with", "enum", "null", "true", "false",
+]);
+
+/** 生成指定模块的具名导出语句（跳过保留字与重复名） */
+function namedExportLines(moduleObject, localName, usedNames, aliasPrefix = "") {
+  const lines = [];
+  for (const key of Object.keys(moduleObject)) {
+    if (!/^[A-Za-z_$][\w$]*$/.test(key) || RESERVED_WORDS.has(key) || usedNames.has(key)) {
+      continue;
+    }
+    usedNames.add(key);
+    lines.push(`export const ${key} = ${localName}[${JSON.stringify(key)}];`);
+  }
+  return lines;
+}
+
+/**
+ * React 全家桶打进同一个 ESM（react-all.mjs），保证 React 单实例：
+ * 其余 react-dom / react-dom/client / react/jsx-runtime 的 shim 都从 react-all.mjs 转出，
+ * 避免 CJS 子路径被 external 后形成自引用循环或重复实例。
+ */
+function buildReactAllEntry() {
+  const react = webviewRequire("react");
+  const names = Object.keys(react).filter(
+    (key) => /^[A-Za-z_$][\w$]*$/.test(key) && !RESERVED_WORDS.has(key),
+  );
+  const lines = [
+    'import React from "react";',
+    'import ReactDOM from "react-dom";',
+    'import ReactDOMClient from "react-dom/client";',
+    'import JsxRuntime from "react/jsx-runtime";',
+    "export default React;",
+  ];
+  for (const name of names) {
+    lines.push(`export const ${name} = React[${JSON.stringify(name)}];`);
+  }
+  lines.push("export const __ReactDOM = ReactDOM;");
+  lines.push("export const __ReactDOMClient = ReactDOMClient;");
+  lines.push("export const __JsxRuntime = JsxRuntime;");
+  return lines.join("\n");
+}
+
+function writeReactShims() {
+  const reactDom = webviewRequire("react-dom");
+  const used = new Set(["default"]);
+  const domLines = [
+    'import { __ReactDOM } from "./react-all.mjs";',
+    "export default __ReactDOM;",
+    ...namedExportLines(reactDom, "__ReactDOM", used),
+  ];
+  fs.writeFileSync(path.join(officeVendorDir, "react-dom.mjs"), domLines.join("\n"));
+  fs.writeFileSync(
+    path.join(officeVendorDir, "react-dom-client.mjs"),
+    [
+      'import { __ReactDOMClient } from "./react-all.mjs";',
+      "export const createRoot = __ReactDOMClient.createRoot;",
+      "export const hydrateRoot = __ReactDOMClient.hydrateRoot;",
+      "export default __ReactDOMClient;",
+    ].join("\n"),
+  );
+  fs.writeFileSync(
+    path.join(officeVendorDir, "react-jsx-runtime.mjs"),
+    [
+      'import { __JsxRuntime } from "./react-all.mjs";',
+      "export const Fragment = __JsxRuntime.Fragment;",
+      "export const jsx = __JsxRuntime.jsx;",
+      "export const jsxs = __JsxRuntime.jsxs;",
+      "export default __JsxRuntime;",
+    ].join("\n"),
+  );
+}
+
+const OFFICE_ENTRY_DIR = path.join(root, "packages/webview/src/office");
+const officeVendorDir = path.join(distDir, "office", "vendor");
+fs.mkdirSync(officeVendorDir, { recursive: true });
+fs.mkdirSync(path.join(OFFICE_ENTRY_DIR), { recursive: true });
+
+const VENDOR_EXTERNALS = ["react", "react-dom", "react/jsx-runtime", "react/jsx-dev-runtime"];
+
+/** BetterOffice React 包依赖的第三方库：打成单文件 ESM 并通过 importmap 提供 */
+const thirdPartyVendorBuilds = [
+  {
+    outfile: "radix-select.mjs",
+    contents: 'export * from "@radix-ui/react-select";',
+    resolveDir: docxReactDir,
+  },
+  {
+    outfile: "clsx.mjs",
+    contents: 'export { default } from "clsx";\nexport * from "clsx";',
+    resolveDir: docxReactDir,
+  },
+  {
+    outfile: "sonner.mjs",
+    contents: 'export * from "sonner";',
+    resolveDir: docxReactDir,
+  },
+];
+
+/** @type {import("esbuild").BuildOptions[]} */
+const officeVendorBuilds = [
+  {
+    stdin: {
+      contents: buildReactAllEntry(),
+      resolveDir: path.join(root, "packages/webview"),
+      loader: "js",
+    },
+    bundle: true,
+    platform: "browser",
+    format: "esm",
+    target: "es2022",
+    define: { "process.env.NODE_ENV": '"production"' },
+    minify: true,
+    outfile: path.join(officeVendorDir, "react-all.mjs"),
+    logLevel: "warning",
+  },
+  ...thirdPartyVendorBuilds.map((item) => ({
+    stdin: { contents: item.contents, resolveDir: item.resolveDir, loader: "js" },
+    bundle: true,
+    platform: "browser",
+    format: "esm",
+    target: "es2022",
+    external: VENDOR_EXTERNALS,
+    define: { "process.env.NODE_ENV": '"production"' },
+    minify: true,
+    outfile: path.join(officeVendorDir, item.outfile),
+    logLevel: "warning",
+  })),
+];
+
+function copyOfficeStyles() {
+  const source = path.join(docxReactDir, "dist", "styles.css");
+  fs.copyFileSync(source, path.join(officeVendorDir, "docx-react-styles.css"));
+}
+
+async function buildOfficeAssets() {
+  fs.writeFileSync(
+    path.join(distDir, "office", "importmap.json"),
+    JSON.stringify(buildOfficeImportMap(), null, 2),
+  );
+  copyOfficeStyles();
+  writeReactShims();
+  await Promise.all(officeVendorBuilds.map((options) => esbuild.build(options)));
+}
+if (!watch) {
+  await buildOfficeAssets();
+} else {
+  copyOfficeStyles();
+  writeReactShims();
+  fs.writeFileSync(
+    path.join(distDir, "office", "importmap.json"),
+    JSON.stringify(buildOfficeImportMap(), null, 2),
+  );
+  await Promise.all(officeVendorBuilds.map((options) => esbuild.build(options)));
+}
+
 /** @type {import("esbuild").BuildOptions} */
 const extensionOptions = {
   entryPoints: [path.join(root, "packages/extension/src/extension.ts")],
@@ -67,6 +293,19 @@ const extensionOptions = {
   target: "node20",
   external: ["vscode", "playwright-core"],
   outfile: path.join(distDir, "extension.js"),
+  sourcemap: true,
+  logLevel: "info",
+};
+
+/** @type {import("esbuild").BuildOptions} */
+const officePeerOptions = {
+  entryPoints: [path.join(root, "packages/extension/src/office/peer.ts")],
+  bundle: true,
+  platform: "node",
+  format: "esm",
+  target: "node20",
+  external: ["@betteroffice/*"],
+  outfile: path.join(distDir, "office-peer.mjs"),
   sourcemap: true,
   logLevel: "info",
 };
@@ -124,23 +363,50 @@ const browserViewOptions = {
   logLevel: "info",
 };
 
+/** Office 面板入口：ESM 输出，React 与 BetterOffice 由 importmap 映射到 vendor 文件 */
+/** @type {import("esbuild").BuildOptions} */
+const officeViewOptions = {
+  entryPoints: [path.join(OFFICE_ENTRY_DIR, "main.tsx")],
+  bundle: true,
+  platform: "browser",
+  format: "esm",
+  target: "es2022",
+  jsx: "automatic",
+  external: [
+    "react",
+    "react-dom",
+    "react-dom/client",
+    "react/jsx-runtime",
+    "react/jsx-dev-runtime",
+    "@betteroffice/*",
+  ],
+  outfile: path.join(distDir, "office", "main.js"),
+  sourcemap: false,
+  minify: false,
+  logLevel: "info",
+};
+
 if (watch) {
   const contexts = await Promise.all([
     esbuild.context(extensionOptions),
+    esbuild.context(officePeerOptions),
     esbuild.context(serverOptions),
     esbuild.context(speechWorkerOptions),
     esbuild.context(webviewOptions),
     esbuild.context(browserViewOptions),
+    esbuild.context(officeViewOptions),
   ]);
   await Promise.all(contexts.map((ctx) => ctx.watch()));
   console.log("[build] watching...");
 } else {
   await Promise.all([
     esbuild.build(extensionOptions),
+    esbuild.build(officePeerOptions),
     esbuild.build(serverOptions),
     esbuild.build(speechWorkerOptions),
     esbuild.build(webviewOptions),
     esbuild.build(browserViewOptions),
+    esbuild.build(officeViewOptions),
   ]);
   console.log("[build] done");
 }

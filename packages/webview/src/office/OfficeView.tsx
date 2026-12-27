@@ -1,0 +1,741 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DocxEditor } from "@betteroffice/docx-react";
+import { XlsxEditor } from "@betteroffice/xlsx-react";
+import { PptxEditor } from "@betteroffice/pptx-react";
+import type {
+  OfficeCollabConfig,
+  OfficeFormat,
+  OfficePanelEvent,
+  OfficeProposalInput,
+  OfficeProposalSummary,
+} from "@runfold/protocol";
+import {
+  base64ToBytes,
+  bytesToBase64,
+  onOfficePanelEvent,
+  postOfficeCommand,
+} from "./officeApi";
+
+interface OpenedDoc {
+  path: string;
+  fileName: string;
+  format: OfficeFormat;
+  bytes: Uint8Array;
+  revision: number;
+  collab?: OfficeCollabConfig;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function parseA1(cell: string): { row: number; col: number } {
+  const match = /^([A-Za-z]+)(\d+)$/.exec(cell.trim());
+  if (!match) {
+    throw new Error(`无法解析单元格地址：${cell}`);
+  }
+  let col = 0;
+  for (const ch of match[1].toUpperCase()) {
+    col = col * 26 + (ch.charCodeAt(0) - 64);
+  }
+  return { row: Number(match[2]) - 1, col: col - 1 };
+}
+
+export function OfficeView() {
+  const [doc, setDoc] = useState<OpenedDoc | null>(null);
+  const [status, setStatus] = useState("等待文档…");
+  const [error, setError] = useState<string | null>(null);
+  const [proposals, setProposals] = useState<OfficeProposalSummary[]>([]);
+  const [collabConnected, setCollabConnected] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const docRef = useRef<OpenedDoc | null>(null);
+  const apiRef = useRef<any>(null);
+  const replicaRef = useRef<any>(null);
+  const collabCleanupRef = useRef<(() => void) | null>(null);
+  const proposalPreviewRef = useRef<Map<string, string>>(new Map());
+  const proposalsRef = useRef<OfficeProposalSummary[]>([]);
+  proposalsRef.current = proposals;
+
+  const reportError = useCallback((message: string) => {
+    setError(message);
+    setStatus(message);
+  }, []);
+
+  const postState = useCallback(
+    (nextProposals: OfficeProposalSummary[], extra?: { ready?: boolean; version?: string }) => {
+      postOfficeCommand({
+        type: "office_state",
+        proposals: nextProposals,
+        ...(extra?.ready !== undefined ? { ready: extra.ready } : {}),
+        ...(extra?.version ? { version: extra.version } : {}),
+      });
+    },
+    [],
+  );
+
+  /** 统一的提案列表采集（按当前格式） */
+  const collectProposals = useCallback(async (): Promise<OfficeProposalSummary[]> => {
+    const api = apiRef.current;
+    const current = docRef.current;
+    if (!api || !current) {
+      return [];
+    }
+    if (current.format === "docx") {
+      const snapshot = await api.getProposals();
+      return (snapshot.proposals ?? []).map((item: any) => ({
+        id: String(item.id),
+        state: item.state ?? "proposed",
+        preview: proposalPreviewRef.current.get(item.id) ?? String(item.id),
+      }));
+    }
+    if (current.format === "xlsx") {
+      const result = await api.readProposals();
+      return (result?.proposals ?? []).map((item: any) => ({
+        id: String(item.id),
+        state: "proposed",
+        preview:
+          (item.cells ?? [])
+            .map((cell: any) => `${cell.a1}: ${cell.oldText} → ${cell.newText}`)
+            .join("; ") ||
+          item.note ||
+          String(item.id),
+      }));
+    }
+    const access = await api.handleAsync();
+    const list = await access.listProposals();
+    return (list ?? []).map((item: any) => ({
+      id: String(item.id),
+      state: "proposed",
+      preview:
+        (item.changes ?? [])
+          .map((change: any) => change.summary ?? change.kind ?? "")
+          .filter(Boolean)
+          .join("; ") ||
+        item.note ||
+        String(item.id),
+    }));
+  }, []);
+
+  const applyProposals = useCallback(
+    async (next?: OfficeProposalSummary[]) => {
+      const list = next ?? (await collectProposals());
+      setProposals(list);
+      postState(list);
+      return list;
+    },
+    [collectProposals, postState],
+  );
+
+  const handleEditorSave = useCallback((bytes: Uint8Array, reason = "editor") => {
+    postOfficeCommand({ type: "office_save", data: bytesToBase64(bytes), reason });
+    setStatus("已保存到文件");
+  }, []);
+
+  /** 调用编辑器 ref.save() 并把返回的字节写回文件 */
+  const saveEditorBytes = useCallback(
+    async (api: any, reason: string) => {
+      const result = await api.save();
+      let bytes: Uint8Array | null = null;
+      if (result instanceof ArrayBuffer) {
+        bytes = new Uint8Array(result);
+      } else if (result instanceof Uint8Array) {
+        bytes = result;
+      } else if (ArrayBuffer.isView(result)) {
+        bytes = new Uint8Array(result.buffer, result.byteOffset, result.byteLength);
+      } else if (result && typeof result.arrayBuffer === "function") {
+        bytes = new Uint8Array(await result.arrayBuffer());
+      }
+      if (bytes) {
+        handleEditorSave(bytes, reason);
+        return true;
+      }
+      return false;
+    },
+    [handleEditorSave],
+  );
+
+  const handleReady = useCallback(
+    (format: OfficeFormat, revision: number, api: any) => {
+      if (docRef.current?.revision !== revision) {
+        return;
+      }
+      apiRef.current = api;
+      setStatus("就绪");
+      void (async () => {
+        let version: string | undefined;
+        try {
+          if (format === "docx") {
+            const read = await api.readParagraphs({ view: "accepted" });
+            version = read?.ok ? read.version : undefined;
+          } else if (typeof api.version === "function") {
+            version = await api.version();
+          }
+        } catch {
+          // 版本读取失败不影响编辑器使用
+        }
+        postState(proposalsRef.current, { ready: true, ...(version ? { version } : {}) });
+      })();
+    },
+    [postState],
+  );
+
+  const handleReplica = useCallback((replica: any) => {
+    collabCleanupRef.current?.();
+    collabCleanupRef.current = null;
+    replicaRef.current = replica;
+    if (!replica) {
+      setCollabConnected(false);
+      return;
+    }
+    try {
+      const unsubscribe = replica.onUpdate?.((update: Uint8Array, origin: string) => {
+        if (origin === "local") {
+          postOfficeCommand({ type: "office_collab", frame: bytesToBase64(update) });
+        }
+      });
+      collabCleanupRef.current = typeof unsubscribe === "function" ? unsubscribe : null;
+      setCollabConnected(true);
+    } catch (e) {
+      setCollabConnected(false);
+      reportError(`协同初始化失败：${errorMessage(e)}`);
+    }
+  }, []);
+
+  const applyRemoteFrame = useCallback(async (frame: Uint8Array) => {
+    const replica = replicaRef.current;
+    if (!replica) {
+      return;
+    }
+    try {
+      const target = replica.async ?? replica;
+      await target.applyUpdate(frame);
+    } catch (e) {
+      reportError(`应用远端协同更新失败：${errorMessage(e)}`);
+    }
+  }, []);
+
+  /** L2：提交提案到当前编辑器 */
+  const rpcPropose = useCallback(
+    async (params: { proposals?: OfficeProposalInput[] } | undefined) => {
+      const api = apiRef.current;
+      const current = docRef.current;
+      if (!api || !current) {
+        throw new Error("编辑器尚未就绪");
+      }
+      const inputs = params?.proposals ?? [];
+      if (!Array.isArray(inputs) || inputs.length === 0) {
+        throw new Error("缺少提案内容 proposals");
+      }
+      if (current.format === "docx") {
+        const read = await api.readParagraphs({ view: "accepted" });
+        if (!read?.ok) {
+          throw new Error(read?.failure?.message ?? "读取文档段落失败");
+        }
+        const identities = await api.getParagraphIdentities();
+        const sessionId = String(identities?.sessionId ?? "");
+        if (!sessionId) {
+          throw new Error("无法获取文档会话标识");
+        }
+        const paragraphs = read.paragraphs as Array<{ story: string; paraId: string; text: string }>;
+        const previewMap = proposalPreviewRef.current;
+        const pending = inputs.map((input, index) => {
+          const id = input.id || `proposal-${Date.now()}-${index}`;
+          const find = input.find ?? "";
+          let paragraph =
+            typeof input.paragraphIndex === "number" ? paragraphs[input.paragraphIndex] : undefined;
+          if (!paragraph && find) {
+            paragraph = paragraphs.find((item) => item.text.includes(find));
+          }
+          if (!paragraph && !find) {
+            paragraph = paragraphs[0];
+          }
+          if (!paragraph) {
+            throw new Error(find ? `未找到包含「${find}」的段落` : "文档中没有可编辑的段落");
+          }
+          const replaceText = input.replace ?? input.value ?? "";
+          previewMap.set(id, find ? `「${find}」→「${replaceText}」` : `追加「${replaceText}」`);
+          const anchor = {
+            kind: "session",
+            sessionId,
+            story: paragraph.story,
+            paraId: paragraph.paraId,
+          };
+          const suggest = { author: "Runfold Agent", date: new Date().toISOString() };
+          if (find) {
+            return {
+              id,
+              paragraph: anchor,
+              suggest,
+              op: "replaceText",
+              search: find,
+              replaceWith: replaceText,
+              occurrence: input.occurrence ?? "first",
+            };
+          }
+          return {
+            id,
+            paragraph: anchor,
+            suggest,
+            op: "insertText",
+            at: "end",
+            text: replaceText,
+          };
+        });
+        const result = await api.proposeChanges({
+          expectVersion: read.version,
+          proposals: pending,
+        });
+        if (!result?.ok) {
+          throw new Error(result?.failure?.message ?? JSON.stringify(result?.failure ?? "提案失败"));
+        }
+        const list = await applyProposals();
+        return { ok: true, proposals: list };
+      }
+      if (current.format === "xlsx") {
+        if (typeof api.proposeChanges !== "function") {
+          throw new Error("当前 XLSX 编辑器不支持提案接口");
+        }
+        const catalog = await api.readCells({ ranges: [] });
+        if (!catalog?.ok) {
+          throw new Error(catalog?.failure?.message ?? "读取工作表目录失败");
+        }
+        const sheets = (catalog.sheets ?? []) as Array<{ sheetId: string; name: string }>;
+        const edits = inputs.map((input) => {
+          const parsed = parseA1(input.cell ?? "A1");
+          const sheetIndex = input.sheet
+            ? sheets.findIndex((sheet) => sheet.name === input.sheet)
+            : 0;
+          if (sheetIndex < 0) {
+            throw new Error(`未找到工作表：${input.sheet}`);
+          }
+          return {
+            sheet: sheetIndex,
+            row: parsed.row,
+            col: parsed.col,
+            input: input.value ?? input.replace ?? "",
+          };
+        });
+        const note = inputs.map((input) => input.note).filter(Boolean).join("; ") || null;
+        const result = await api.proposeChanges({ agentId: "runfold-agent", note, edits });
+        if (!result?.ok) {
+          throw new Error(result?.failure?.message ?? "XLSX 提案提交失败");
+        }
+        const list = await applyProposals();
+        return { ok: true, proposals: list };
+      }
+      // pptx
+      const access = await api.handleAsync();
+      const edits: any[] = [];
+      for (const input of inputs) {
+        const find = input.find ?? "";
+        if (!find) {
+          throw new Error("PPTX 提案需要提供 find 文本");
+        }
+        const found = await api.findText({ text: find, limit: 1 });
+        if (!found?.ok || !found.matches?.length) {
+          throw new Error(`未找到文本「${find}」`);
+        }
+        const range = found.matches[0].range;
+        edits.push({
+          type: "replaceText",
+          storyId: range.storyId,
+          start: range.start,
+          end: range.end,
+          text: input.replace ?? input.value ?? "",
+        });
+      }
+      const note = inputs.map((input) => input.note).filter(Boolean).join("; ") || null;
+      await access.propose("runfold-agent", note, edits);
+      const list = await applyProposals();
+      return { ok: true, proposals: list };
+    },
+    [applyProposals],
+  );
+
+  /** L2：接受 / 拒绝 / 撤销提案 */
+  const rpcDecision = useCallback(
+    async (params: { action?: string; ids?: string[] } | undefined) => {
+      const api = apiRef.current;
+      const current = docRef.current;
+      if (!api || !current) {
+        throw new Error("编辑器尚未就绪");
+      }
+      const action = params?.action ?? "accept";
+      if (!["accept", "reject", "withdraw"].includes(action)) {
+        throw new Error(`不支持的提案操作：${action}`);
+      }
+      if (current.format === "docx") {
+        const snapshot = await api.getProposals();
+        const allIds = (snapshot.proposals ?? [])
+          .filter((item: any) => item.state === "proposed")
+          .map((item: any) => String(item.id));
+        const targetIds =
+          params?.ids && params.ids.length > 0
+            ? params.ids.filter((id) => allIds.includes(id))
+            : allIds;
+        if (targetIds.length === 0) {
+          return { ok: true, proposals: await applyProposals() };
+        }
+        const read = await api.readParagraphs({ view: "accepted" });
+        if (!read?.ok) {
+          throw new Error(read?.failure?.message ?? "读取文档版本失败");
+        }
+        const version = read.version;
+        if (action === "withdraw") {
+          const result = await api.withdrawProposals({
+            expectVersion: version,
+            expectPreviewVersion: snapshot.previewVersion,
+            ids: targetIds,
+          });
+          if (!result?.ok) {
+            throw new Error(result?.failure?.message ?? "撤销提案失败");
+          }
+        } else {
+          const state = action === "accept" ? "accepted" : "rejected";
+          const decision = await api.setProposalStates({
+            expectVersion: version,
+            expectPreviewVersion: snapshot.previewVersion,
+            changes: targetIds.map((id: string) => ({ id, state })),
+          });
+          if (!decision?.ok) {
+            throw new Error(decision?.failure?.message ?? "更新提案状态失败");
+          }
+          const settled = await api.withdrawProposals({
+            expectVersion: version,
+            expectPreviewVersion: decision.snapshot.previewVersion,
+            ids: targetIds,
+          });
+          if (!settled?.ok) {
+            throw new Error(settled?.failure?.message ?? "结算提案失败");
+          }
+        }
+        try {
+          await saveEditorBytes(api, `proposal-${action}`);
+        } catch (e) {
+          reportError(`保存文档失败：${errorMessage(e)}`);
+        }
+        const list = await applyProposals();
+        return { ok: true, proposals: list };
+      }
+      if (current.format === "xlsx") {
+        const raw = await api.readProposals();
+        const allIds = (raw?.proposals ?? []).map((item: any) => String(item.id));
+        const targetIds =
+          params?.ids && params.ids.length > 0
+            ? params.ids.filter((id) => allIds.includes(id))
+            : allIds;
+        for (const id of targetIds) {
+          const commandId = action === "accept" ? "proposalAccept" : "proposalReject";
+          const result = await api.commands.execute(commandId, { proposalId: id, force: false });
+          if (result && result.ok === false) {
+            throw new Error(result.failure?.message ?? `XLSX 提案操作失败：${commandId}`);
+          }
+        }
+        if (action === "accept" && targetIds.length > 0) {
+          try {
+            await saveEditorBytes(api, `proposal-${action}`);
+          } catch (e) {
+            reportError(`保存工作簿失败：${errorMessage(e)}`);
+          }
+        }
+        const list = await applyProposals();
+        return { ok: true, proposals: list };
+      }
+      // pptx
+      const access = await api.handleAsync();
+      const raw = await access.listProposals();
+      const allIds = (raw ?? []).map((item: any) => String(item.id));
+      const targetIds =
+        params?.ids && params.ids.length > 0
+          ? params.ids.filter((id) => allIds.includes(id))
+          : allIds;
+      for (const id of targetIds) {
+        if (action === "accept") {
+          await access.acceptProposal(id, { force: false });
+        } else {
+          await access.rejectProposal(id);
+        }
+      }
+      if (action === "accept" && targetIds.length > 0) {
+        try {
+          await saveEditorBytes(api, `proposal-${action}`);
+        } catch (e) {
+          reportError(`保存演示文稿失败：${errorMessage(e)}`);
+        }
+      }
+      const list = await applyProposals();
+      return { ok: true, proposals: list };
+    },
+    [applyProposals, reportError],
+  );
+
+  const rpcReadState = useCallback(async () => {
+    const api = apiRef.current;
+    const current = docRef.current;
+    if (!api || !current) {
+      throw new Error("编辑器尚未就绪");
+    }
+    let version: string | undefined;
+    try {
+      if (current.format === "docx") {
+        const read = await api.readParagraphs({ view: "accepted" });
+        version = read?.ok ? read.version : undefined;
+      } else if (typeof api.version === "function") {
+        version = await api.version();
+      }
+    } catch {
+      // 忽略版本读取失败
+    }
+    const list = await applyProposals();
+    return { version, proposals: list };
+  }, [applyProposals]);
+
+  useEffect(() => {
+    const unsubscribe = onOfficePanelEvent((event: OfficePanelEvent) => {
+      if (event.type === "office_open") {
+        collabCleanupRef.current?.();
+        collabCleanupRef.current = null;
+        replicaRef.current = null;
+        apiRef.current = null;
+        proposalPreviewRef.current = new Map();
+        const next: OpenedDoc = {
+          path: event.path,
+          fileName: event.fileName,
+          format: event.format,
+          bytes: base64ToBytes(event.data),
+          revision: event.revision,
+          ...(event.collab ? { collab: event.collab } : {}),
+        };
+        docRef.current = next;
+        setDoc(next);
+        setProposals([]);
+        setCollabConnected(false);
+        setError(null);
+        setStatus("正在加载…");
+        postOfficeCommand({ type: "office_state", proposals: [], ready: false });
+        return;
+      }
+      if (event.type === "office_rpc") {
+        const { id, method, params } = event;
+        void (async () => {
+          try {
+            let result: unknown;
+            if (method === "read_state") {
+              result = await rpcReadState();
+            } else if (method === "propose") {
+              result = await rpcPropose(params as { proposals?: OfficeProposalInput[] });
+            } else if (method === "proposal_decision") {
+              result = await rpcDecision(params as { action?: string; ids?: string[] });
+            } else {
+              throw new Error(`不支持的 RPC 方法：${method}`);
+            }
+            postOfficeCommand({ type: "office_rpc_result", id, ok: true, result });
+          } catch (e) {
+            postOfficeCommand({
+              type: "office_rpc_result",
+              id,
+              ok: false,
+              error: errorMessage(e),
+            });
+          }
+        })();
+        return;
+      }
+      if (event.type === "office_collab") {
+        void applyRemoteFrame(base64ToBytes(event.frame));
+        return;
+      }
+      if (event.type === "office_collab_status") {
+        setCollabConnected(event.connected);
+        if (event.error) {
+          reportError(event.error);
+        }
+      }
+    });
+    postOfficeCommand({ type: "office_ready" });
+    return () => {
+      unsubscribe();
+      collabCleanupRef.current?.();
+      collabCleanupRef.current = null;
+    };
+  }, [applyRemoteFrame, reportError, rpcDecision, rpcPropose, rpcReadState]);
+
+  const manualSave = useCallback(async () => {
+    const api = apiRef.current;
+    if (!api) {
+      return;
+    }
+    setBusy(true);
+    try {
+      if (typeof api.flushPendingInput === "function") {
+        await api.flushPendingInput();
+      }
+      const saved = await saveEditorBytes(api, "manual");
+      if (saved) {
+        setStatus("已保存到文件");
+      }
+    } catch (e) {
+      reportError(`保存失败：${errorMessage(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  }, [reportError]);
+
+  const decide = useCallback(
+    async (action: "accept" | "reject" | "withdraw", ids?: string[]) => {
+      setBusy(true);
+      try {
+        await rpcDecision({ action, ...(ids ? { ids } : {}) });
+        setError(null);
+        setStatus(
+          action === "accept" ? "已接受并应用提案" : action === "reject" ? "已拒绝提案" : "已撤销提案",
+        );
+      } catch (e) {
+        reportError(errorMessage(e));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [reportError, rpcDecision],
+  );
+
+  // 稳定引用：部分编辑器把 collaboration 对象作为副作用依赖，引用变化会导致副本反复重建
+  const collabOptions = useMemo(() => {
+    const collab = doc?.collab;
+    if (!collab) {
+      return undefined;
+    }
+    return {
+      clientId: collab.clientId,
+      // DOCX 的 worker 编辑器不接受 collaboration.initialUpdate，改为与 peer 各自从同一 DOCX 字节 seed（同源合并安全）
+      ...(doc?.format === "docx"
+        ? {}
+        : { initialUpdate: base64ToBytes(collab.initialUpdate) }),
+      onReplica: handleReplica,
+    };
+  }, [doc?.format, doc?.collab?.clientId, doc?.collab?.initialUpdate, handleReplica]);
+
+  if (!doc) {
+    return (
+      <div className="office-root">
+        <div className="office-placeholder">等待 Agent 打开 Office 文档…</div>
+      </div>
+    );
+  }
+
+  const collab = doc.collab;
+  const editorKey = `${doc.path}:${doc.revision}`;
+  const proposalList = proposals.filter((item) => item.state === "proposed");
+
+  return (
+    <div className="office-root">
+      <div className="office-bar">
+        <span className="office-file-name">{doc.fileName}</span>
+        <span className="office-badge">{doc.format}</span>
+        {collab ? (
+          <span className="office-badge collab">
+            {collabConnected ? "实时协同已连接" : "实时协同连接中…"}
+          </span>
+        ) : null}
+        <span className={`office-status${error ? " error" : ""}`}>{error ?? status}</span>
+        <span className="office-spacer" />
+        <button className="office-button secondary" disabled={busy} onClick={() => void manualSave()}>
+          保存
+        </button>
+      </div>
+      {proposalList.length > 0 ? (
+        <div className="office-proposals">
+          <div className="office-proposals-head">
+            <strong>Agent 提案（{proposalList.length}）</strong>
+            <span className="office-spacer" />
+            <button className="office-button" disabled={busy} onClick={() => void decide("accept")}>
+              接受全部
+            </button>
+            <button
+              className="office-button secondary"
+              disabled={busy}
+              onClick={() => void decide("reject")}
+            >
+              拒绝全部
+            </button>
+            <button
+              className="office-button danger"
+              disabled={busy}
+              onClick={() => void decide("withdraw")}
+            >
+              撤销全部
+            </button>
+          </div>
+          {proposalList.map((item) => (
+            <div className="office-proposal-item" key={item.id}>
+              <span className="office-proposal-preview">{item.preview ?? item.id}</span>
+              <button
+                className="office-button"
+                disabled={busy}
+                onClick={() => void decide("accept", [item.id])}
+              >
+                接受
+              </button>
+              <button
+                className="office-button secondary"
+                disabled={busy}
+                onClick={() => void decide("reject", [item.id])}
+              >
+                拒绝
+              </button>
+              <button
+                className="office-button danger"
+                disabled={busy}
+                onClick={() => void decide("withdraw", [item.id])}
+              >
+                撤销
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <div className="office-editor">
+        {doc.format === "docx" ? (
+          <DocxEditor
+            key={editorKey}
+            documentBuffer={doc.bytes}
+            documentName={doc.fileName}
+            author="Runfold Agent"
+            allowHostProposals
+            showHostProposalsInSidebar
+            downloadOnSave={false}
+            collaboration={collabOptions as any}
+            onReady={(api: any) => handleReady("docx", doc.revision, api)}
+            onSave={(buffer: ArrayBuffer) => handleEditorSave(new Uint8Array(buffer), "editor")}
+            onError={(err: Error) => reportError(`DOCX 错误：${err.message}`)}
+          />
+        ) : null}
+        {doc.format === "xlsx" ? (
+          <XlsxEditor
+            key={editorKey}
+            file={doc.bytes}
+            fileName={doc.fileName}
+            allowHostProposals
+            showSheetHeaders
+            collaboration={collabOptions as any}
+            onReady={(api: any) => handleReady("xlsx", doc.revision, api)}
+            onSave={(bytes: Uint8Array) => handleEditorSave(bytes, "editor")}
+            onError={(err: Error) => reportError(`XLSX 错误：${err.message}`)}
+          />
+        ) : null}
+        {doc.format === "pptx" ? (
+          <PptxEditor
+            key={editorKey}
+            file={doc.bytes}
+            fileName={doc.fileName}
+            collaboration={collabOptions as any}
+            onReady={(api: any) => handleReady("pptx", doc.revision, api)}
+            onSave={(bytes: Uint8Array) => handleEditorSave(bytes, "editor")}
+            onError={(err: Error) => reportError(`PPTX 错误：${err.message}`)}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+}

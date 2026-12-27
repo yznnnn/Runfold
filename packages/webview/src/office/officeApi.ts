@@ -1,0 +1,45 @@
+import type { OfficePanelCommand, OfficePanelEvent } from "@runfold/protocol";
+
+interface OfficeVsCodeApi {
+  postMessage(message: OfficePanelCommand): void;
+  getState(): unknown;
+  setState(state: unknown): void;
+}
+
+declare function acquireVsCodeApi(): OfficeVsCodeApi;
+
+export const officeApi = acquireVsCodeApi();
+
+export function onOfficePanelEvent(listener: (event: OfficePanelEvent) => void): () => void {
+  const handler = (message: MessageEvent<OfficePanelEvent>) => {
+    if (!message.data || typeof message.data !== "object") {
+      return;
+    }
+    listener(message.data);
+  };
+  window.addEventListener("message", handler);
+  return () => window.removeEventListener("message", handler);
+}
+
+export function postOfficeCommand(command: OfficePanelCommand): void {
+  officeApi.postMessage(command);
+}
+
+/** 字节数组 → base64（分块避免超出参数上限） */
+export function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+export function base64ToBytes(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
