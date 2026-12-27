@@ -4,3 +4,4 @@
  */
 export * from "./ui.ts";
 export * from "./browser.ts";
+export * from "./office.ts";

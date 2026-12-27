@@ -188,7 +188,7 @@ export interface BrowserCapabilityInfo {
   error?: string;
 }
 
-export type ToolGroupId = "core" | "web" | "browser" | "skills" | "mcp";
+export type ToolGroupId = "core" | "web" | "browser" | "office" | "skills" | "mcp";
 
 export interface CapabilityToolInfo {
   name: string;
