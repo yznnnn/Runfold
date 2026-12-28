@@ -27,7 +27,7 @@ packages/llm/src/
 │   ├── oauth.ts         # PKCE、授权 URL、code 兑换、refresh 轮换、revoke
 │   ├── callback-server.ts # 127.0.0.1 loopback 回调监听（固定 /auth/callback）
 │   ├── id-token.ts      # JWKS 验签与 iss/aud/exp/nonce 校验
-│   ├── store.ts         # siwc.json 原子读写（0600）
+│   ├── store.ts         # SIWC 凭据归一化与存储接口（支持注入宿主存储或回退到独立文件）
 │   ├── manager.ts       # SiwcAuthManager：登录状态机、串行刷新、登出
 │   └── types.ts         # 凭据记录、状态与错误类型
 ├── shared/              # 与协议无关的公共能力（错误归一化、调试日志、中止等）
@@ -121,7 +121,7 @@ interface ModelMetadata {
 - **推理**：`POST https://api.openai.com/v1/responses`，请求固定 `store: false`、`stream: true`；系统提示词走 `instructions`（不发 `role: system` 消息），历史全量放 `input`，不使用 `previous_response_id`；不发送 `temperature`、`top_p`、`max_output_tokens`、`metadata`、`user` 等该来源不支持的字段。工具为扁平 function 定义 `{ type: "function", name, description, parameters }`。
 - **流式与错误**：必须以收到 `response.completed` 视为成功；`response.failed`、`response.incomplete`、`error` 与结构化错误码（如 `subscription_sharing_usage_limit_exceeded`、`subscription_sharing_user_not_eligible`）会被映射为中文提示并保留原始 code。
 - **模型目录**：`GET https://api.openai.com/v1/models` 返回账号下全部可用模型（含 `visibility=hide` 的遗留/内部模型），读取 `slug` / `display_name` 以及 `context_window`、`input_modalities`、`supported_reasoning_levels` 等能力元数据，完整展示在模型候选中；该来源没有可用的余额或额度查询接口（OAuth token 访问 ChatGPT usage 端点会返回 401）。
-- **凭据存储**：`<globalStorageUri>/siwc.json`（0600 原子写），保存 host id、注册信息与 token 集合；宿主侧通过 `SiwcAuthService` 注入文件路径、打开系统浏览器，并将动态 access token 通过 `ModelCredential.tokenProvider` 传给适配器，每次请求前自动取有效令牌。
+- **凭据存储**：统一保存在 `<globalStorageUri>/settings.json` 的 `secrets.siwc` 域（随整个文件原子写与 `0600` 保护），保存 host id、注册信息与 token 集合；宿主侧通过 `SiwcAuthService` 向 `SiwcAuthManager` 注入凭据存储适配器、打开系统浏览器，并将动态 access token 通过 `ModelCredential.tokenProvider` 传给适配器，每次请求前自动取有效令牌。
 - **网络与代理**：Node 内置 fetch 不读取系统代理，在地区受限网络下直连 `auth.openai.com` 会返回 `HTTP 403 unsupported_country_region_territory`。扩展启动时自动解析代理（VS Code `http.proxy` 设置 → `HTTPS_PROXY` / `ALL_PROXY` / `HTTP_PROXY` 环境变量 → Windows 系统代理），检测到后通过 `createProxyFetch`（undici `ProxyAgent`）为模型请求、SIWC OAuth 换票/刷新/JWKS 校验、模型列表与余额查询注入代理 fetch；`http.proxy = "off"` 表示显式禁用代理。
 
 ## 当前预设

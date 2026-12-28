@@ -13,24 +13,25 @@
 
 ### 配置与作用域
 
-用户级配置保存在 `<globalStorage>/mcp.json`：
+用户级配置统一保存在 `<globalStorage>/settings.json` 的 `mcp` 域：
 
 ```json
 {
-  "schemaVersion": 1,
-  "servers": {
-    "websearch": {
-      "builtin": true,
-      "enabled": true,
-      "description": "内置多引擎联网搜索（免 API Key）"
-    },
-    "my-server": {
-      "enabled": true,
-      "command": "npx",
-      "args": ["-y", "some-mcp-server"],
-      "env": {},
-      "cwd": "",
-      "timeoutMs": 60000
+  "mcp": {
+    "servers": {
+      "websearch": {
+        "builtin": true,
+        "enabled": true,
+        "description": "内置多引擎联网搜索（免 API Key）"
+      },
+      "my-server": {
+        "enabled": true,
+        "command": "npx",
+        "args": ["-y", "some-mcp-server"],
+        "env": {},
+        "cwd": "",
+        "timeoutMs": 60000
+      }
     }
   }
 }
@@ -86,7 +87,7 @@
 | 项目 | `<workspace>/.claude/skills`、`.agents/skills`、`.github/skills` | 禁用，需用户启用（视为批准） |
 
 - 同名冲突按 项目 > 用户 > 内置 覆盖，管理界面标明来源。
-- 状态保存在 `<globalStorage>/skills.json`：`disabled` 记录禁用项，`approved` 记录已启用的项目级技能，键为 `<source>:<name>`。
+- 状态保存在 `<globalStorage>/settings.json` 的 `skills` 域：`disabled` 记录禁用项，`approved` 记录已启用的项目级技能，键为 `<source>:<name>`。
 - 扫描只接受目录下存在 `SKILL.md` 的项；解析失败或字段不合法的技能跳过并在管理界面展示错误。
 
 ### SKILL.md 格式
@@ -146,7 +147,7 @@ metadata:
 - 慢引擎提前返回：首个引擎返回有效结果后启动宽限计时（默认 1000ms，可用 `SEARCH_EARLY_RETURN_MS` 覆盖），宽限期结束仍未返回的引擎会被中止（AbortSignal 取消 fetch / HTTP 请求 / 代理隧道），直接使用已返回引擎的结果合并去重。
 - 查询规范化：NFKC、去零宽字符、合并空白、去除尾部标点；内存 LRU 缓存（5 分钟 TTL、最多 50 条），相同规范化查询且相同条数/代理模式直接命中缓存。
 - 结果条数默认 5，限制 1–10；摘要截断；输出为编号纯文本（标题、URL、摘要与多引擎来源标签）。
-- 代理：配置 `SEARCH_PROXY_URL=http://host:port` 后，360 与 DuckDuckGo 通过 HTTP CONNECT 隧道访问（纯 Node 内置模块实现，零依赖，支持代理 Basic 认证）；Bing 保持直连。内置服务器的环境变量可在 `<globalStorage>/mcp.json` 的 `servers.websearch.env` 中配置。
+- 代理：配置 `SEARCH_PROXY_URL=http://host:port` 后，360 与 DuckDuckGo 通过 HTTP CONNECT 隧道访问（纯 Node 内置模块实现，零依赖，支持代理 Basic 认证）；Bing 保持直连。内置服务器的环境变量可在 `<globalStorage>/settings.json` 的 `mcp.servers.websearch.env` 中配置。
 - 解析函数与合并/缓存逻辑拆分为纯函数，离线 fixture 测试位于 `packages/extension/test/websearch-fixtures.test.mjs`（`pnpm run test:websearch`，共 10 项），覆盖 Bing HTML/RSS、360、DuckDuckGo Lite、GBK 解码、查询规范化、合并去重、缓存命中与慢引擎提前返回取消。
 - 实测效果：本地 CONNECT 代理下存在一个挂起引擎时，单次搜索耗时从约 8.0 秒降至约 1.4 秒，仍返回 360 / Bing / Bing RSS 三路结果；同一提示词“请联网搜索 Model Context Protocol 最新规范版本并附来源链接”的端到端会话从优化前的 11 步骤 / 23 次工具调用 / 14 次搜索 / 153 秒降至 7 步骤 / 13 次工具调用 / 9 次搜索 / 22.2 秒。
 - 安全：只请求固定搜索引擎域名，不抓取任意 URL；查询词会发送给对应搜索引擎，不写入持久化文件。
@@ -179,7 +180,7 @@ metadata:
 
 - **MCP 服务器**：展示名称、来源（内置/自定义）、状态、错误、工具列表；支持启用/禁用、刷新连接、编辑自定义服务器 JSON。
 - **Skills**：展示名称、来源标签、描述、启用开关、平台不适用提示、解析错误；支持查看 `SKILL.md` 正文与资源文件列表、刷新扫描。
-- 变更即时保存到 `mcp.json` / `skills.json`，并通知所有已打开会话刷新工具与系统提示词。
+- 变更即时保存到统一 `settings.json` 的 `mcp` / `skills` 域，并通知所有已打开会话刷新工具与系统提示词。
 
 ## 五、系统提示词变化
 

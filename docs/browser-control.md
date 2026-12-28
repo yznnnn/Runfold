@@ -263,7 +263,7 @@ type BrowserPanelCommand =
 ### 能力开关与注册
 
 - 「能力管理」视图新增内置能力卡片“浏览器控制”，展示启用状态、探测到的浏览器路径与版本、当前运行中的会话数。
-- 开关状态独立持久化到 `<globalStorage>/browser.json`（`{ "schemaVersion": 1, "enabled": true }`），与 Agent 模型配置解耦；`executablePath` 作为可选配置预留。
+- 开关状态持久化到 `<globalStorage>/settings.json` 的 `browser` 域（`{ "enabled": true }`），与 Agent 模型配置解耦；`executablePath` 作为可选配置预留。
 - 通过既有能力变更通知机制刷新各会话的工具与系统提示词：启用时把 `browser_*` 工具加入能力列表并更新 `CapabilityToolkit` 与系统提示词；禁用时移除并关闭全部浏览器会话与投影面板。
 
 ### 系统提示词
@@ -318,7 +318,7 @@ type BrowserPanelCommand =
 - `packages/extension/src/browser/panel.ts`：编辑器 WebviewPanel 管理与消息桥接、事件缓存、标题同步、可见性驱动的连续画面启停与面板恢复。
 - `packages/protocol/src/browser.ts`：扩展与浏览器 Webview 的消息类型（原 `packages/extension/src/browser/protocol.ts`，已移入共享协议包 `@runfold/protocol`）。
 - `packages/extension/src/browser/security.ts`：URL 协议校验与云元数据/链路本地地址拦截。
-- `packages/extension/src/browser/settings.ts`：`browser.json` 开关读写。
+- `packages/extension/src/browser/settings.ts`：统一 `settings.json` 中 `browser` 域的开关读写。
 - `packages/webview/src/browser/main.tsx`、`BrowserView.tsx`、`BrowserToolbar.tsx`、`useFrameRenderer.ts`、`useInputBridge.ts`、`frame.ts`、`browserApi.ts`、`browser.css`：独立浏览器投影前端入口；`main.tsx` 持久化 `sessionId` 供面板恢复；`useFrameRenderer` 负责帧解码/绘制/尺寸监听，`useInputBridge` 负责人工接管输入桥，`BrowserToolbar` 负责地址栏与导航按钮。
 - `packages/extension/test/browser-security.test.mjs`：URL 校验与请求拦截单元测试。
 - `packages/extension/test/browser-refs.test.mjs`：ref 注册表映射重建、格式与失效校验单元测试。
@@ -392,7 +392,7 @@ type BrowserPanelCommand =
 
 已确定的实现参数：
 
-- 默认视口 `1280×720`，无头模式；投影面板可见时自适应容器尺寸（宽 `360–1400`、高 `240–1000`）；`browser.json` 存放浏览器能力开关。
+- 默认视口 `1280×720`，无头模式；投影面板可见时自适应容器尺寸（宽 `360–1400`、高 `240–1000`）；`settings.json` 的 `browser` 域存放浏览器能力开关。
 - 快照字符上限 16000、节点上限 240、文本行上限 100；查找匹配默认 20、上限 50。
 - 上下文空闲超时 15 分钟；关闭浏览器标签页即关闭对应 `BrowserContext`。
 - `browser_type` 采用覆盖填充（`fill`）；交互类工具会话内首次调用审批一次；`browser_tabs` 的 `new` / `close` 需要审批。

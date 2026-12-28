@@ -63,7 +63,7 @@ packages/              # pnpm workspace，各包依赖与公共导出见各自 p
   llm/                 # @runfold/llm：模型接入适配器、厂商预设与工厂，协议层基于官方 openai 与 @anthropic-ai/sdk
     src/index.ts       # createModelClient 工厂（预设 → 协议适配器）与导出
     src/adapters/      # 协议适配器：openai.ts（Chat Completions 兼容）、responses.ts（Responses API）、anthropic.ts（Messages）、mock.ts（离线演示）
-    src/auth/siwc/     # ChatGPT 订阅（SIWC）OAuth：PKCE、loopback 回调、ID token 校验、令牌刷新与 siwc.json 凭据存储
+    src/auth/siwc/     # ChatGPT 订阅（SIWC）OAuth：PKCE、loopback 回调、ID token 校验、令牌刷新与凭据存储适配
     src/catalog/       # 厂商预设与模型能力元数据（纯数据）：DeepSeek、MiniMax、Anthropic、OpenAI 兼容、ChatGPT 订阅（SIWC）等，详见 docs/llm-providers.md
     src/provider-api/  # 上游目录与额度接口：DeepSeek/MiniMax/SIWC 模型列表、MiniMax M Plan 额度
     src/shared/        # 跨协议公共能力：错误归一化与调试日志
@@ -182,8 +182,8 @@ docker run -d --name runfold-ubuntu26 -p 41881:8080 -v "${PWD}\release:/mnt/rele
 - **真实模型**：点击左侧 Runfold 会话视图标题栏的齿轮图标打开「设置」抽屉，在「模型」页选择厂商预设（`DeepSeek`、`MiniMax`、`Anthropic（Claude）`、`OpenAI 兼容接口`、`ChatGPT 订阅（SIWC）`）：
   - 预设已内置默认 Base URL、模型、上下文窗口与视觉能力（如 DeepSeek 默认 `deepseek-flash`、MiniMax 默认 `MiniMax-M4`），切换后自动带出，仍可手动修改
   - 自定义网关可选择 `OpenAI 兼容接口` 并填写 Base URL / 模型，任何提供 `/chat/completions` 的服务都可用
-  - `ChatGPT 订阅（SIWC）` 无需 API Key：点击「Continue with ChatGPT」在系统浏览器完成 OAuth 授权后，使用 ChatGPT 订阅额度调用 Responses API；模型列表随账号动态拉取，凭据保存在 `globalStorageUri/siwc.json`，token 自动刷新
-  - API Key：与其他配置、会话历史一起保存在扩展专属数据目录（`globalStorageUri` 下），不写入源码；凭据为明文存储，注意保护该目录
+  - `ChatGPT 订阅（SIWC）` 无需 API Key：点击「Continue with ChatGPT」在系统浏览器完成 OAuth 授权后，使用 ChatGPT 订阅额度调用 Responses API；模型列表随账号动态拉取，凭据保存在 `globalStorageUri/settings.json` 的 `secrets.siwc` 域，token 自动刷新
+  - API Key：与其他配置、技能、语音设置、会话历史一起保存在扩展专属数据目录（`globalStorageUri` 下的单个 `settings.json` 与配套目录），不写入源码；凭据为明文存储，注意保护该目录
   - 模型接入层的分层设计（协议适配器 + 厂商预设）见 [docs/llm-providers.md](./docs/llm-providers.md)
 - **联网搜索**：设置中默认开启 `DeepSeek Search API`，使用独立的搜索 API Key（不回退复用模型 API Key）；未配置搜索 Key 时搜索工具自动禁用，并在设置页与工具清单说明原因
 - 设置、凭据与会话历史持久化在扩展数据目录，刷新页面或重启扩展宿主后可继续历史对话

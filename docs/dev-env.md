@@ -90,9 +90,9 @@ New-NetFirewallRule -DisplayName "Runfold Windows test env 41880" -Direction Inb
 
 ### 数据与重置
 
-- 模型配置、API Key、MCP/技能配置与会话历史保存在
+- 模型配置、API Key、MCP/技能配置、浏览器与语音设置统一保存在
   `dev/windows/data/user-data/User/globalStorage/runfold.runfold/`
-  下的 `settings.json`、`credentials.json`（明文）、`mcp.json` 与 `sessions/`，不写入源码。
+  下的单个 `settings.json`（含明文凭据）中，同目录还有 `skills/`、`resources/` 与 `sessions/`，不写入源码。
 - 仅重置扩展数据：停止服务后删除上述 `runfold.runfold/` 目录。
 - 完全重置 Windows 环境：停止服务后删除 `dev/windows/data/`，重新启动并执行 `pnpm run install:ext`、重新填写模型设置。
 
@@ -153,7 +153,7 @@ docker stop runfold-ubuntu26                 # 停止
 docker rm -f runfold-ubuntu26                # 删除容器（清除容器内配置、会话与扩展）
 ```
 
-- 容器内扩展数据位于 `/home/coder/.local/share/code-server/User/globalStorage/runfold.runfold/`，`credentials.json` 为明文。
+- 容器内扩展数据位于 `/home/coder/.local/share/code-server/User/globalStorage/runfold.runfold/`，`settings.json` 中的 `secrets` 域为明文凭据。
 - 重新构建镜像后需删除旧容器并按上面的 `docker run` 重新创建。
 
 ## 注意事项

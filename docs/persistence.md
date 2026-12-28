@@ -1,16 +1,16 @@
 # 持久化（配置、凭据与会话历史）
 
-本文约定 Runfold 的本地持久化方案：用户设置、敏感凭据与会话历史统一存放在扩展专属数据目录中，替代当前仅靠 `globalState`、`secrets` 与 Webview 内存/`setState` 缓存的临时状态。
+本文约定 Runfold 的本地持久化方案：所有用户配置、状态与凭据统一收拢到扩展专属数据目录下的单个 `settings.json`（按域组织），会话历史、技能包与可再下载资源分目录存放。
 
 > 状态：已实现。会话的 Turn / Step 结构以 [session-model.md](./session-model.md) 为准。
 
 ## 设计原则
 
-1. **单一数据源、单一目录**：配置、凭据、会话历史全部保存在 `context.globalStorageUri` 下，不再读写 `globalState` 与 `secrets`。
+1. **单一数据源、单一目录**：配置、状态、凭据统一保存在 `context.globalStorageUri/settings.json`，按 `models` / `speech` / `browser` / `mcp` / `skills` / `secrets` 分域；不再读写 `globalState` 与 `secrets`（仅迁移时一次性读取旧数据）。
 2. **不放进扩展安装目录**：`context.extensionUri` 会在扩展升级时被覆盖，只用于存放构建产物与静态资源。
-3. **四类数据分文件存放**：`settings.json`（普通配置）、`credentials.json`（API Key）、`siwc.json`（ChatGPT 订阅 OAuth 凭据）、`sessions/`（会话历史），便于备份、排查与避免凭据随配置外泄。
-4. **会话采用 append-only 事件日志**：按 Step 落盘，不存 token 级流式增量，不反复整体重写会话文件。
-5. **崩溃安全**：JSON 文件原子替换写入，JSONL 追加写入并容忍不完整的最后一行。
+3. **单文件内做好域管理**：所有域由唯一的 `SettingsStore` 写入方持有，内存缓存 + 串行写队列 + 原子落盘，避免多个文件/多个写入者互相覆盖。
+4. **二进制与大文件不进 JSON**：技能包位于 `skills/`，本地模型等资源位于 `resources/`，会话历史位于 `sessions/`（append-only JSONL）。
+5. **崩溃安全**：`settings.json` 与索引使用「同目录临时文件 + `rename`」原子替换，JSONL 追加写入并容忍不完整的最后一行。
 6. **不进入工作区与 Git**：数据位于 code-server 服务端用户数据目录，天然按用户隔离，不污染仓库。
 7. **不持久化临时状态**：系统提示词（含日期与运行环境）、待审批请求、流式游标、正在执行的工具、`busy` 状态都只存在于运行时。
 
@@ -18,9 +18,11 @@
 
 ```text
 <globalStorageUri>/
-├─ settings.json                         # 用户设置
-├─ credentials.json                      # API Key 等凭据
-├─ siwc.json                             # ChatGPT 订阅（SIWC）OAuth 凭据与 host id
+├─ settings.json                         # 唯一用户数据文件：配置 + 状态 + 凭据（按域组织）
+├─ skills/                               # 用户级技能包
+│  └─ <skill-name>/SKILL.md
+├─ resources/                            # 可重新下载 / 体积较大的运行资源
+│  └─ speech-models/sense-voice-int8/    # 本地语音模型（默认目录）
 └─ sessions/
    └─ <workspace-key>/                   # 按工作区隔离
       ├─ index.json                      # 会话索引（列表摘要）
@@ -31,6 +33,7 @@
 
 - `globalStorageUri` 是 VS Code / code-server 为扩展分配的数据目录。本机测试环境对应 `dev/windows/data/user-data/User/globalStorage/<扩展 id>/`（Linux 容器内为 `/home/coder/.local/share/code-server/User/globalStorage/<扩展 id>/`），首次写入时自动创建。
 - 数据保存在服务端磁盘，浏览器刷新、断线重连、扩展宿主重启都不会丢失；换浏览器访问同一 code-server 看到的也是同一份数据。
+- `settings.json` 同时包含凭据域，整文件按敏感文件对待（POSIX `0600`）；`resources/` 视为可清理缓存，不纳入配置备份。
 
 ### 工作区 key
 
@@ -40,96 +43,102 @@
 - 目录名：取 basename，非法字符（非字母数字、`.`、`_`、`-`）替换为 `_`，小写并截断到 32 字符，为空时用 `workspace`。
 - 未打开工作区时固定使用 `no-workspace`。
 
-## settings.json
+## settings.json（统一用户数据）
+
+`settings.json` 是扩展唯一的用户数据文件（`schemaVersion: 4`），内部按域组织：
 
 ```json
 {
-  "schemaVersion": 2,
-  "activeSourceId": "8f1c2d3e-...",
-  "searchProvider": "deepseek",
-  "sources": [
-    {
-      "id": "8f1c2d3e-...",
-      "name": "MiniMax",
-      "provider": "minimax",
-      "baseUrl": "https://api.minimax.cn/v1",
-      "model": "DeepSeek-Flash",
-      "supportsVision": true,
-      "contextWindow": 1048576,
-      "updatedAt": 1766000000000
+  "schemaVersion": 4,
+  "models": {
+    "activeSourceId": "8f1c2d3e-...",
+    "searchProvider": "deepseek",
+    "sources": [
+      {
+        "id": "8f1c2d3e-...",
+        "name": "MiniMax",
+        "provider": "minimax",
+        "baseUrl": "https://api.minimax.cn/v1",
+        "model": "DeepSeek-Flash",
+        "supportsVision": true,
+        "contextWindow": 1048576,
+        "updatedAt": 1766000000000
+      }
+    ]
+  },
+  "speech": { "language": "auto", "modelDir": "C:\\models\\sense-voice" },
+  "browser": { "enabled": false },
+  "mcp": {
+    "servers": {
+      "websearch": { "builtin": true, "enabled": true, "description": "..." }
     }
-  ]
+  },
+  "skills": { "disabled": ["user:foo"], "approved": ["project:bar"] },
+  "secrets": {
+    "sourceApiKeys": { "8f1c2d3e-...": "sk-..." },
+    "searchApiKey": "sk-...",
+    "siwc": {
+      "schemaVersion": 1,
+      "extAgentHostId": "urn:uuid:...",
+      "registration": { "clientId": "oaiapp_...", "email": "user@example.com", "subject": "..." },
+      "credential": { "accessToken": "...", "refreshToken": "...", "expiresAt": 1800003600000 }
+    }
+  }
 }
 ```
+
+### models 域
 
 - 支持多模型来源：`sources` 为来源列表，每个来源独立保存 `provider/baseUrl/model/supportsVision/contextWindow` 与展示名称 `name`；`activeSourceId` 指向当前使用的来源，对话回合按激活来源解析为 `AgentConfig`。
 - 联网搜索（`searchProvider`）为全局设置，不随来源切换。
 - 读取时逐字段校验；`supportsVision` 缺省 `true`（关闭时请求中图片被省略并替换为文本占位）；`contextWindow` 缺省 `128000`（合法范围 1024–2000000）。
-- 写入使用「同目录临时文件 + `rename`」原子替换，避免写出半个 JSON。
 - 文件不存在且没有可迁移的旧配置时，创建默认 Mock 来源并落盘，保证来源 id 稳定。
-- 旧版本 `schemaVersion: 1` 平铺字段在读取时自动迁移为包含单个来源的 v2 结构并写回。
-- 旧版本的 `disableCopilotChat` 字段已移除：启动时清理该字段，并在其曾为 `true` 且 `chat.disableAIFeatures` 仍为 `true` 时把系统设置恢复为 `false`，将右侧栏归还给 Copilot Chat。
 
-### 从 globalState 迁移
+### speech 域
 
-- 仅当 `settings.json` 不存在时执行一次：读取 `globalState["runfold.config"]`，按上述规则归一化并转换为 v2 多来源结构后原子写入 `settings.json`。
-- 写入成功后删除旧键（`context.globalState.update(CONFIG_KEY, undefined)`），避免两份数据源并存；删除失败只记录日志，不影响使用。
-- `settings.json` 已存在时完全忽略 `globalState`，不再合并。
+- `language` 为本地语音识别语言（`auto` / `zh` / `en`），`modelDir` 可选；缺省时使用 `<globalStorageUri>/resources/speech-models/sense-voice-int8/`。
+- `modelDir` 只保存用户显式选择的自定义目录；恢复默认时删除该字段。
 
-## credentials.json
+### browser 域
 
-```json
-{
-  "schemaVersion": 2,
-  "searchApiKey": "sk-...",
-  "sourceApiKeys": {
-    "8f1c2d3e-...": "sk-..."
-  }
-}
-```
+- `enabled` 为浏览器控制能力开关，缺省 `false`。
 
-- 模型 API Key 按来源 id 隔离存放在 `sourceApiKeys` 中，`searchApiKey` 为全局联网搜索 Key；某个 Key 未设置时省略对应项。
-- 旧版 `schemaVersion: 1` 的扁平 `apiKey` 在读取时迁移到当前激活来源对应 id 下并写回 v2。
-- 设置页只向 Webview 返回来源的 `hasApiKey` 与全局 `hasSearchApiKey` 布尔值，绝不回传明文 Key。
-- 不得出现在 Output 日志、调试提示词输出、错误信息、HTML 导出内容中。
+### mcp 域
 
-### 从 SecretStorage 迁移
+- `servers` 保存内置 `websearch` 与自定义 MCP 服务器的 `command/args/env/cwd/timeoutMs` 等配置，归一化规则与旧 `mcp.json` 一致；读取时自动补齐内置服务器并忽略非法服务器名。
+- 管理界面的配置导入/导出只操作自定义服务器，仍为独立 JSON 文本。
 
-- 仅当 `credentials.json` 不存在时执行一次：读取 `context.secrets` 中的两个旧 Key，任一存在即原子写入 `credentials.json`。
-- 写入成功后调用 `secrets.delete` 删除旧条目；写入失败则保留旧条目并回退到读取 `secrets`，下次启动重试迁移。
-- `credentials.json` 已存在时完全忽略 `secrets`。
+### skills 域
 
-### 安全说明
+- `disabled` 记录禁用项，`approved` 记录已启用的项目级技能，键为 `<source>:<name>`。
+- 技能包本体保存在 `<globalStorageUri>/skills/<name>/SKILL.md`。
 
-- 凭据以明文存放在服务端磁盘上。code-server 的 SecretStorage 实际也由服务端磁盘托管，因此集中存放不显著扩大风险，但文件更易被直接查看或随目录打包。
-- POSIX 上尽量将 `credentials.json` 权限设为 `0600`（`chmod` 失败只记录日志）；Windows 依赖用户目录 ACL，不做额外加密。
-- 文档与 README 中需提示：共享服务器、备份或打包数据目录时注意保护 `credentials.json`。
+### secrets 域
 
-## siwc.json
+- `sourceApiKeys` 按来源 id 隔离保存模型 API Key，`searchApiKey` 为全局联网搜索 Key；某个 Key 未设置时省略对应项。
+- `siwc` 保存 ChatGPT 订阅（SIWC）OAuth 的 host id、账号注册信息与 token 集合（结构来自 `@runfold/llm` 的 `SiwcStoreData`）：`extAgentHostId` 首次登录时生成；`registration` 登出后保留用于复用 `client_id` / `id_token_hint`；`credential` 缺失表示未登录；每次刷新获得的 access token、轮换后的 refresh token、过期时间与 scope 整体写回。
+- 设置页只向 Webview 返回来源的 `hasApiKey` 与全局 `hasSearchApiKey` 布尔值，绝不回传 `secrets` 中的明文内容。
+- 任何凭据（API Key、OAuth token、ID token）不得出现在 Output 日志、调试提示词输出、错误信息、HTML 导出内容中；`id_token_hint` 仅发送给 OpenAI 授权端点。
 
-ChatGPT 订阅（SIWC）的 OAuth 凭据独立存放在 `siwc.json`，与 `credentials.json` 分离，由 `packages/llm/src/auth/siwc/store.ts` 读写：
+### 写入与并发
 
-```json
-{
-  "schemaVersion": 1,
-  "extAgentHostId": "urn:uuid:...",
-  "registration": { "clientId": "oaiapp_...", "email": "user@example.com", "subject": "...", "idToken": "..." },
-  "credential": {
-    "clientId": "oaiapp_...",
-    "accessToken": "...",
-    "refreshToken": "...",
-    "idToken": "...",
-    "expiresAt": 1800003600000,
-    "scopes": ["openid", "profile", "email", "offline_access", "resource.invoke", "chatgpt.tokens.use.direct"],
-    "planEnabled": true,
-    "savedAt": "..."
-  }
-}
-```
+- 所有域由 [settings-store.ts](../packages/extension/src/settings-store.ts) 的 `SettingsStore` 唯一持有：首次读取时迁移/加载到内存，之后各业务模块通过 `read()` 获取副本、通过 `update(mutate)` 提交修改。
+- `update` 串行执行：复制当前状态 → 在副本上修改 → 「同目录临时文件 + `rename`」原子落盘 → 替换内存状态。写入失败时内存状态不变，不会出现半个 JSON。
+- 单进程内所有域共享同一写队列，因此模型来源保存、MCP 开关、技能状态、SIWC token 刷新等不会互相覆盖。
+- POSIX 上将 `settings.json` 权限设为 `0600`（`chmod` 失败只记录日志）；Windows 依赖用户目录 ACL，不做额外加密。
+- 已知限制：多窗口同时打开同一 code-server 时各扩展宿主持有独立内存缓存，`settings.json` 以最后一次原子写入为准；后续如出现冲突再引入版本号/锁或合并策略。
+- 文档与 README 中需提示：`settings.json` 含明文凭据，共享服务器、备份或打包数据目录时注意保护。
 
-- `extAgentHostId` 首次登录时生成（`urn:uuid:...`）并持久化；`registration` 在登出后保留，用于下次登录复用已签发的 `client_id` 与 `id_token_hint`；`credential` 缺失表示未登录。
-- 每次刷新获得的 access token、轮换后的 refresh token、过期时间与 scope 整体原子替换落盘；POSIX 上尽量限制为 `0600`。
-- token 与 ID token 不得写入日志、错误消息或导出内容；`id_token_hint` 仅发送给 OpenAI 授权端点。
+### 旧数据一次性迁移
+
+仅当 `settings.json` 不存在或不是 `schemaVersion: 4` 时执行，迁移完成后原子写入 v4；`settings.json` 已是 v4 时完全忽略旧来源并尽力清理遗留的旧文件。
+
+- **旧 settings.json**：`schemaVersion: 1` 的平铺字段或 v2/v3 的多来源字段归一化为 `models` 域并补齐 `speech`；旧 `disableCopilotChat` 字段在迁移时清理，记录其值供启动时把 `chat.disableAIFeatures` 恢复为 `false`。
+- **globalState**：旧 `settings.json` 不存在时读取 `globalState["runfold.config"]`，迁移成功后删除该键；删除失败只记录日志。
+- **credentials.json**：存在时读取 v1 扁平 `apiKey` / v2 `sourceApiKeys` 合入 `secrets`；不存在时读取 `context.secrets` 中的两个旧 Key（`runfold.apiKey`、`runfold.searchApiKey`），任一存在即合入并在写盘成功后删除旧条目。写入 `settings.json` 失败时保留旧数据，下次启动重试。
+- **siwc.json / mcp.json / browser.json / skills.json**：按各自归一化规则合入 `secrets.siwc` / `mcp` / `browser` / `skills` 域。
+- **语音模型目录**：旧 `<globalStorageUri>/speech-models/` 在 `resources/speech-models/` 不存在时整体 `rename` 为 `resources/speech-models/`；`speech.modelDir` 指向旧默认目录时清除并回退到新默认目录。
+- 写盘成功后删除已迁移的旧数据文件（`credentials.json`、`siwc.json`、`mcp.json`、`browser.json`、`skills.json`）与旧 `globalState` / `secrets` 条目；删除失败只记录日志，不影响使用。
 
 ## 会话存储
 
@@ -360,10 +369,10 @@ Webview 不再自行从 `setState` 恢复消息，而由扩展宿主在初始化
 
 ## 异常处理
 
-- **写入失败不阻断对话**：持久化写入失败时记录到 Output 面板，并向 Webview 发送一次 `notice`（error 级别）提示，本次对话继续在内存中完成；后续写入继续尝试。
-- **读取损坏**：`settings.json` / `credentials.json` 解析失败时记录警告并使用默认值（凭据视为未设置），不自动覆盖损坏文件，待用户下次保存时再原子替换。
-- **凭据日志脱敏**：任何日志、错误消息、导出内容都不得包含 `credentials.json` 中的值。
-- **目录不存在**：写入前按需 `mkdir -p` 创建 `sessions/<workspace-key>` 与会话 `.assets/` 目录。
+- **写入失败不阻断对话**：会话持久化写入失败时记录到 Output 面板，并向 Webview 发送一次 `notice`（error 级别）提示，本次对话继续在内存中完成；后续写入继续尝试。`settings.json` 写入失败时 `SettingsStore` 不提交内存副本，错误向上返回给调用方。
+- **读取损坏**：`settings.json` 解析失败时记录日志并按默认配置重新初始化（旧版独立凭据文件不存在时凭据视为未设置）；会话索引损坏时由该工作区 JSONL 重建。
+- **凭据日志脱敏**：任何日志、错误消息、导出内容都不得包含 `settings.json` 的 `secrets` 域（或迁移时读取的旧凭据文件）中的值。
+- **目录不存在**：写入前按需 `mkdir -p` 创建 `sessions/<workspace-key>`、会话 `.assets/`、`resources/speech-models/` 等目录。
 
 ## 实现映射
 
@@ -371,7 +380,9 @@ Webview 不再自行从 `setState` 恢复消息，而由扩展宿主在初始化
 |---|---|---|
 | 日志记录类型 | [session-log.ts](../packages/agent-core/src/session-log.ts) | 会话头、`user`、`step`、`tool_call`、`turn_end` 与列表摘要等类型定义 |
 | 通用存储工具 | [storage.ts](../packages/extension/src/storage.ts) | 原子写 JSON / 文件、容错读取、工作区 key 生成、文件名校验 |
-| 配置与凭据 | [config-store.ts](../packages/extension/src/config-store.ts) | `settings.json` / `credentials.json` 读写、字段归一化、从 `globalState` 与 `secrets` 一次性迁移、清理旧 Copilot Chat 配置 |
+| 统一设置存储 | [settings-store.ts](../packages/extension/src/settings-store.ts) | `settings.json`（schema v4）各域的加载、归一化、串行写队列、原子落盘与 `0600` 权限；旧分散文件 / `globalState` / `secrets` 的一次性迁移；旧 `speech-models/` 目录迁移；旧 Copilot Chat 配置清理 |
+| 模型配置门面 | [config-store.ts](../packages/extension/src/config-store.ts) | 基于 `SettingsStore` 处理 `models` / `speech` / `secrets` 域：来源增删改切、全局设置、语音设置、`toPublicConfig` 凭据脱敏视图 |
+| 能力域接入 | [mcp/config.ts](../packages/extension/src/mcp/config.ts)、[browser/settings.ts](../packages/extension/src/browser/settings.ts)、[skills/state.ts](../packages/extension/src/skills/state.ts)、[siwc-auth-service.ts](../packages/extension/src/siwc-auth-service.ts)、[llm/src/auth/siwc/store.ts](../packages/llm/src/auth/siwc/store.ts) | MCP、浏览器、技能状态、SIWC 凭据通过 `SettingsStore` 读写对应域；SIWC 由宿主注入 `SiwcCredentialStorage` 适配器，`@runfold/llm` 仍保留独立文件存储用于测试 |
 | 会话存储 | [session-store.ts](../packages/extension/src/session/store/session-store.ts)、[log-format.ts](../packages/extension/src/session/store/log-format.ts)、[log-parser.ts](../packages/extension/src/session/store/log-parser.ts)、[replay.ts](../packages/extension/src/session/store/replay.ts)、[attachments.ts](../packages/extension/src/session/store/attachments.ts)、[session-index.ts](../packages/extension/src/session/store/session-index.ts) | 会话存储门面（写队列、JSONL 追加、`loadSession` 编排）；日志格式门面；JSONL 解析、记录归一化与兼容、标题与摘要；回放事件（附件还原为 data URL）与模型历史重建；内容寻址附件落盘/读取；`index.json` 加载、重建、排序与摘要更新 |
 | 会话恢复 | [agent.ts](../packages/agent-core/src/agent.ts) | `AgentSession.hydrate()` 从历史 `ChatMessage[]` 恢复模型上下文；请求快照按视觉能力与最近图片上限治理 |
 | 图片工具函数 | [image.ts](../packages/agent-core/src/image.ts) | 按字节识别格式、解析尺寸与 EXIF 方向、估算图片 token、工具图片说明文本 |
@@ -381,7 +392,7 @@ Webview 不再自行从 `setState` 恢复消息，而由扩展宿主在初始化
 
 已实现范围：
 
-1. **设置与凭据迁移**：启动加载配置时完成旧数据迁移，`globalState` 与 `secrets` 中的旧条目在写入成功后删除；清理旧 `disableCopilotChat` 并恢复 `chat.disableAIFeatures`。
+1. **统一配置与迁移**：启动加载时把旧 `settings.json`、`credentials.json`、`siwc.json`、`mcp.json`、`browser.json`、`skills.json` 与 `globalState` / `secrets` 合并为单个 `settings.json`（v4）并清理旧条目；旧 `speech-models/` 迁移到 `resources/speech-models/`；清理旧 `disableCopilotChat` 并恢复 `chat.disableAIFeatures`。
 2. **会话落盘与恢复**：按事件边界追加 `step` / `turn_end`，图片写入 `.assets/`，重启扩展宿主或刷新页面后恢复界面与模型上下文；多个会话标签各自独立运行。
 3. **会话标签与左侧历史**：会话以普通编辑器标签打开（标题跟随会话标题，刷新后由 Serializer 恢复），左侧 Runfold 面板提供会话历史列表，模型与能力管理收敛到标题栏齿轮打开的设置抽屉；支持新建、打开、重命名、删除与状态同步。
 

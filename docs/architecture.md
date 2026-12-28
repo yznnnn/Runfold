@@ -297,7 +297,7 @@ AgentSession.messages
 
 **5.1 模型 API Key 可能被跨厂商使用。** `packages/extension/src/tools/web/index.ts` 中，搜索 API Key 未独立配置时会回退到当前模型的 API Key；而内置搜索提供商 `packages/extension/src/tools/web/search.ts` 使用 DeepSeek 地址。这意味着当前激活的是其他厂商或自定义网关时，启用内置 DeepSeek 搜索后，该来源的模型凭据可能被发送至 DeepSeek 服务。这是根据源码确认的请求路径风险，不表示已经发生泄露。建议搜索凭据与模型凭据默认隔离，只有明确属于同一受信任服务时才允许复用，未配置时禁用工具并说明原因。
 
-**5.2 凭据目前明文存储。** `credentials.json`、`siwc.json` 是便于本地实验的折中。长期看建议抽象 `CredentialStore` 接口（读取、写入、删除），底层按运行环境选择 SecretStorage 或受保护存储，业务模块不依赖具体存放位置。
+**5.2 凭据目前明文存储。** `settings.json` 的 `secrets` 域（API Key 与 SIWC OAuth 凭据）是便于本地实验的折中。长期看建议抽象 `CredentialStore` 接口（读取、写入、删除），底层按运行环境选择 SecretStorage 或受保护存储，业务模块不依赖具体存放位置。
 
 **5.3 TypeScript 类型不能替代运行时校验。** Webview 发来的消息目前主要依靠静态类型约束。工具审批、文件操作、配置保存等关键消息应增加运行时校验；权限相关的输入应当默认拒绝无效值，而不是宽松转换。
 
@@ -606,7 +606,7 @@ extension     → agent-runtime、llm、protocol、agent-core（组装依赖）
 | 消息校验 | `session/runtime/panel-host.ts` 与 `message-router.ts` 依赖静态消息类型，审批结果存在宽松布尔转换 | 从 `unknown` 校验关键消息的结构、类型和请求归属；测试错误类型、重复响应和过期请求，默认拒绝无效授权 |
 | 能力一致性 | `tools/inventory.ts` 与 `tools/web/index.ts` 分别判断启用条件 | 覆盖搜索开关、MCP 替代、缺少凭据等组合，对比工具清单、提示词与实际可执行工具 |
 | 输出预算 | 模型适配器可读取 `params.maxOutputTokens`，`session/runtime/session-runtime.ts` 创建内核和 `session/run/prompt-runner.ts` 切换配置时未同步该输出预留参数 | 明确有效输出参数和上下文预算的换算及上限；验证新建、切换来源、恢复会话三条路径 |
-| 凭据存储 | 当前 `credentials.json` 与 `siwc.json` 使用本地文件，直接备份数据目录可能包含敏感信息 | 隔离凭据读写接口，评估目标宿主的 SecretStorage 或其他受保护存储；迁移前验证权限、失败恢复和备份排除规则 |
+| 凭据存储 | 当前 API Key 与 SIWC 凭据明文存放在 `settings.json` 的 `secrets` 域，直接备份数据目录可能包含敏感信息 | 隔离凭据读写接口，评估目标宿主的 SecretStorage 或其他受保护存储；迁移前验证权限、失败恢复和备份排除规则 |
 
 表中未以 `packages/` 开头的源码路径相对 `packages/extension/src/`。以上测试应补充现有内核、模型适配器、日志解析和 Webview reducer 单元测试，特别关注跨模块组合后的行为。本节所列行号和规模均为 2026-12-26 审查基线时的观测，后续重构后应复核。
 
