@@ -330,7 +330,7 @@ async function pathExists(target: string): Promise<boolean> {
 }
 
 /**
- * 扩展唯一的用户数据写入方：统一管理 <globalStorageUri>/settings.json 的
+ * 扩展唯一的用户数据写入方：统一管理 <dataDir>/settings.json 的
  * models / speech / browser / mcp / skills / secrets 域，内存缓存 + 串行写队列 + 原子落盘。
  * 首次启动时把旧版分散文件与 globalState / SecretStorage 数据一次性迁移进本文件。
  */
@@ -345,8 +345,9 @@ export class SettingsStore {
   constructor(
     private readonly context: SettingsStoreContext,
     private readonly log: (line: string) => void,
+    dataDir?: string,
   ) {
-    this.dataDir = context.globalStorageUri.fsPath;
+    this.dataDir = dataDir ?? context.globalStorageUri.fsPath;
     this.filePath = path.join(this.dataDir, "settings.json");
   }
 

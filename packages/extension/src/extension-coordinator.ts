@@ -6,6 +6,7 @@ import { BrowserBridge } from "./browser/bridge";
 import { ConfigStore } from "./config-store";
 import { HtmlExporter } from "./export-html";
 import { describeRuntimeEnvironment } from "./host";
+import { loadOrCreateInstanceConfig } from "./instance-config.ts";
 import { McpManager } from "./mcp/manager";
 import { describeProxyUrl, resolveNetworkProxy } from "./network-proxy";
 import { OfficeManager } from "./office/manager";
@@ -68,14 +69,19 @@ export class ExtensionCoordinator {
     if (proxyUrl) {
       log(`[network] 检测到网络代理 ${describeProxyUrl(proxyUrl)}，模型请求与 ChatGPT 登录将经由代理`);
     }
-    this.settingsStore = new SettingsStore(context, log);
+    const instance = loadOrCreateInstanceConfig(context.globalStorageUri.fsPath, log);
+    const dataDir = instance.dataDir;
+    log(
+      `[storage] 当前模式 ${instance.config.mode}，数据目录 ${dataDir}，机器标识 ${instance.config.machineKey}`,
+    );
+    this.settingsStore = new SettingsStore(context, log, dataDir);
     this.configStore = new ConfigStore(this.settingsStore);
     this.siwcAuthService = new SiwcAuthService({
       settingsStore: this.settingsStore,
       log,
       fetch: this.modelFetch,
     });
-    this.sessionStore = new SessionStore(context.globalStorageUri.fsPath, workspaceRoot, log);
+    this.sessionStore = new SessionStore(dataDir, instance.config.machineKey, workspaceRoot, log);
     this.mcpManager = new McpManager({
       settingsStore: this.settingsStore,
       builtinServerPath: path.join(context.extensionUri.fsPath, "dist", "servers", "websearch.js"),
@@ -83,7 +89,7 @@ export class ExtensionCoordinator {
     });
     this.skillManager = new SkillManager({
       builtinDir: path.join(context.extensionUri.fsPath, "skills"),
-      userDir: path.join(context.globalStorageUri.fsPath, "skills"),
+      userDir: path.join(dataDir, "skills"),
       projectRoots: workspaceRoot ? [workspaceRoot] : [],
       settingsStore: this.settingsStore,
       log,
@@ -184,7 +190,7 @@ export class ExtensionCoordinator {
     });
 
     this.speechService = new SpeechService({
-      dataDir: context.globalStorageUri.fsPath,
+      dataDir,
       distDir: path.join(context.extensionUri.fsPath, "dist"),
       configStore: this.configStore,
       log,

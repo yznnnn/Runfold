@@ -42,7 +42,7 @@
     "test:browser-refs": "node --experimental-transform-types --test packages/extension/test/browser-refs.test.mjs",
     "test:browser-tools": "node --experimental-transform-types --test packages/extension/test/browser-tool-format.test.mjs",
     "test:session-log": "node --experimental-transform-types --test packages/extension/test/session-log-format.test.mjs",
-    "test:config": "node --experimental-transform-types --test packages/extension/test/config-store.test.mjs",
+    "test:config": "node --experimental-transform-types --test packages/extension/test/config-store.test.mjs packages/extension/test/instance-config.test.mjs",
     "test:network": "node --experimental-transform-types --test packages/extension/test/network-proxy.test.mjs",
     "test:quota": "node --experimental-transform-types --test packages/extension/test/source-quota.test.mjs",
     "test:speech": "node --experimental-transform-types --test packages/extension/test/speech-model.test.mjs",

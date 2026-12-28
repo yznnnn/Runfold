@@ -13,5 +13,5 @@ export {
   summarizeLog,
   toToolCallLogRecord,
   type ParsedLog,
-} from "./log-parser";
-export { buildModelHistory, toReplayEvents } from "./replay";
+} from "./log-parser.ts";
+export { buildModelHistory, toReplayEvents } from "./replay.ts";

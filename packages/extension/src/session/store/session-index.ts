@@ -5,7 +5,7 @@ import {
   type SessionIndex,
   type SessionSummary,
 } from "@runfold/agent-core";
-import { atomicWriteJson, isSafeFileId, readJsonWithRetry } from "../../storage";
+import { atomicWriteJson, isSafeFileId, readJsonWithRetry } from "../../storage.ts";
 import {
   deriveTitle,
   isRecord,
@@ -13,7 +13,7 @@ import {
   normalizeSummary,
   parseLogFile,
   summarizeLog,
-} from "./log-format";
+} from "./log-format.ts";
 
 /** 会话索引状态管理：index.json 的加载、损坏重建、排序与摘要更新 */
 export class SessionIndexStore {

@@ -16,8 +16,8 @@ import {
   type SessionUserRecord,
 } from "@runfold/agent-core";
 import type { SessionDetails } from "@runfold/protocol";
-import { isSafeFileId, workspaceKey } from "../../storage";
-import { AttachmentStore } from "./attachments";
+import { isSafeFileId, workspaceKey } from "../../storage.ts";
+import { AttachmentStore } from "./attachments.ts";
 import {
   buildModelHistory,
   deriveTitle,
@@ -25,8 +25,8 @@ import {
   parseLogFile,
   toReplayEvents,
   toToolCallLogRecord,
-} from "./log-format";
-import { SessionIndexStore } from "./session-index";
+} from "./log-format.ts";
+import { SessionIndexStore } from "./session-index.ts";
 
 export { buildModelHistory };
 
@@ -58,11 +58,21 @@ export class SessionStore {
 
   constructor(
     dataDir: string,
+    machineKey: string,
     workspaceRoot: string | undefined,
     private readonly log: (line: string) => void,
   ) {
+    if (!isSafeFileId(machineKey)) {
+      throw new Error("非法的机器标识");
+    }
     this.workspaceRoot = workspaceRoot ?? "";
-    this.rootDir = path.join(dataDir, "sessions", workspaceKey(workspaceRoot));
+    this.rootDir = path.join(
+      dataDir,
+      "sessions",
+      "machines",
+      machineKey,
+      workspaceKey(workspaceRoot),
+    );
     this.attachments = new AttachmentStore(this.rootDir, log);
     this.index = new SessionIndexStore(this.rootDir, this.workspaceRoot, log);
   }

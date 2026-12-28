@@ -2,8 +2,8 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { sniffImageMime, type ImageAttachment } from "@runfold/agent-core";
-import { atomicWriteFile } from "../../storage";
-import { ASSET_NAME_PATTERN } from "./log-format";
+import { atomicWriteFile } from "../../storage.ts";
+import { ASSET_NAME_PATTERN } from "./log-format.ts";
 
 const IMAGE_MIME_TO_EXTENSION: Record<string, string> = {
   "image/png": "png",
