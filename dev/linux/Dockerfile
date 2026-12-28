@@ -3,10 +3,10 @@
 #   docker build -f dev/linux/Dockerfile -t runfold-ubuntu26 dev
 # 运行（映射到本机 41881，局域网开放，密码 123）：
 #   docker run -d --name runfold-ubuntu26 -p 41881:8080 \
-#     --mount "type=bind,source=${PWD}/dist,target=/mnt/dist,readonly" \
+#     --mount "type=bind,source=${PWD}/release,target=/mnt/release,readonly" \
 #     runfold-ubuntu26
 #
-# 可选：挂载 dist 目录后，entrypoint 会在启动时把最新的 runfold-*.vsix 安装到测试环境。
+# 可选：挂载 release 目录后，entrypoint 会在启动时把最新的 runfold-*.vsix 安装到测试环境。
 
 FROM ubuntu:26.04
 

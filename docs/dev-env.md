@@ -75,7 +75,7 @@ pnpm run install:ext
 # 直接调用 code-server CLI
 node dev/windows/code-server.mjs --version
 node dev/windows/code-server.mjs --list-extensions --show-versions
-node dev/windows/code-server.mjs --install-extension .\dist\runfold-<version>.vsix --force
+node dev/windows/code-server.mjs --install-extension .\release\runfold-<version>.vsix --force
 ```
 
 `pnpm run install:ext` 内部调用 `node dev/windows/code-server.mjs --install-extension ... --force`，安装完成后重启脚本或刷新浏览器窗口生效。
@@ -113,18 +113,18 @@ docker build -f dev/linux/Dockerfile -t runfold-ubuntu26 dev
 PowerShell：
 
 ```powershell
-docker run -d --name runfold-ubuntu26 -p 41881:8080 -v "${PWD}\dist:/mnt/dist:ro" runfold-ubuntu26
+docker run -d --name runfold-ubuntu26 -p 41881:8080 -v "${PWD}\release:/mnt/release:ro" runfold-ubuntu26
 ```
 
 bash：
 
 ```bash
-docker run -d --name runfold-ubuntu26 -p 41881:8080 -v "$(pwd)/dist:/mnt/dist:ro" runfold-ubuntu26
+docker run -d --name runfold-ubuntu26 -p 41881:8080 -v "$(pwd)/release:/mnt/release:ro" runfold-ubuntu26
 ```
 
 - 容器内 code-server 监听 `0.0.0.0:8080`，映射到本机 `0.0.0.0:41881`，局域网可访问。
 - 浏览器打开 `http://127.0.0.1:41881/` 或 `http://<本机IP>:41881/`，输入密码 `123` 登录。
-- 挂载 `dist` 到 `/mnt/dist` 后，`entrypoint.sh` 会在启动时检查最新的 `runfold-*.vsix`：若与已安装版本不同则自动安装，版本一致则跳过。
+- 挂载 `release` 到 `/mnt/release` 后，`entrypoint.sh` 会在启动时检查最新的 `runfold-*.vsix`：若与已安装版本不同则自动安装，版本一致则跳过。
 - Linux 环境使用 HTTP；`http://localhost` / `http://127.0.0.1` 仍属于安全上下文，局域网 IP 下的麦克风等能力需要额外 HTTPS 代理。
 - 如果局域网设备无法访问，检查 Windows Defender 防火墙与 Docker Desktop 的端口发布规则是否放行 TCP 41881。
 
@@ -135,10 +135,10 @@ pnpm run package
 docker restart runfold-ubuntu26
 ```
 
-`entrypoint.sh` 检测到新版本 VSIX 后会自动安装。未挂载 `dist` 时可手动安装：
+`entrypoint.sh` 检测到新版本 VSIX 后会自动安装。未挂载 `release` 时可手动安装：
 
 ```powershell
-docker cp .\dist\runfold-<version>.vsix runfold-ubuntu26:/tmp/runfold.vsix
+docker cp .\release\runfold-<version>.vsix runfold-ubuntu26:/tmp/runfold.vsix
 docker exec -u coder runfold-ubuntu26 code-server --install-extension /tmp/runfold.vsix --force
 docker restart runfold-ubuntu26
 ```

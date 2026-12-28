@@ -1,9 +1,9 @@
 #!/bin/sh
 set -e
 
-# 如挂载了 dist 目录，自动安装/更新最新的 runfold 扩展（版本未变化时跳过）。
-if [ -d /mnt/dist ]; then
-  latest="$(ls -t /mnt/dist/runfold-*.vsix 2>/dev/null | head -n 1 || true)"
+# 如挂载了 release 目录，自动安装/更新最新的 runfold 扩展（版本未变化时跳过）。
+if [ -d /mnt/release ]; then
+  latest="$(ls -t /mnt/release/runfold-*.vsix 2>/dev/null | head -n 1 || true)"
   if [ -n "$latest" ]; then
     version="$(basename "$latest" .vsix)"
     version="${version#runfold-}"

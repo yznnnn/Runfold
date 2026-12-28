@@ -3,7 +3,7 @@
 //   node dev/windows/code-server.mjs                               # 启动测试环境（局域网 https://<本机IP>:41880，密码 123）
 //   node dev/windows/code-server.mjs --version                     # 透传 code-server CLI
 //   node dev/windows/code-server.mjs --list-extensions --show-versions
-//   node dev/windows/code-server.mjs --install-extension dist/runfold-0.2.0.vsix --force
+//   node dev/windows/code-server.mjs --install-extension release/runfold-0.2.0.vsix --force
 //
 // 环境变量：
 //   CODE_SERVER_PORT          对外端口，默认 41880

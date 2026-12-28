@@ -141,7 +141,7 @@ code-server --install-extension runfold-<version>.vsix
 ```powershell
 pnpm install
 pnpm run build
-pnpm run package   # 生成 dist/runfold-<version>.vsix
+pnpm run package   # 生成 release/runfold-<version>.vsix
 ```
 
 ### 本地测试环境（可选）
@@ -160,7 +160,7 @@ pnpm run package   # 生成 dist/runfold-<version>.vsix
 2. 安装扩展并启动：
 
    ```powershell
-   pnpm run install:ext   # 把 dist/runfold-<version>.vsix 安装到本地 code-server
+   pnpm run install:ext   # 把 release/runfold-<version>.vsix 安装到本地 code-server
    node dev/windows/code-server.mjs
    ```
 
@@ -170,10 +170,10 @@ pnpm run package   # 生成 dist/runfold-<version>.vsix
 
 ```powershell
 docker build -f dev/linux/Dockerfile -t runfold-ubuntu26 dev
-docker run -d --name runfold-ubuntu26 -p 41881:8080 -v "${PWD}\dist:/mnt/dist:ro" runfold-ubuntu26
+docker run -d --name runfold-ubuntu26 -p 41881:8080 -v "${PWD}\release:/mnt/release:ro" runfold-ubuntu26
 ```
 
-打开 http://<本机IP>:41881/ （或 http://127.0.0.1:41881/），密码 `123`。挂载 `dist` 后容器启动时会自动安装最新 VSIX；重新执行 `pnpm run package` 后 `docker restart runfold-ubuntu26` 即可更新扩展。
+打开 http://<本机IP>:41881/ （或 http://127.0.0.1:41881/），密码 `123`。挂载 `release` 后容器启动时会自动安装最新 VSIX；重新执行 `pnpm run package` 后 `docker restart runfold-ubuntu26` 即可更新扩展。
 
 ### 使用 Agent
 
@@ -220,7 +220,7 @@ docker run -d --name runfold-ubuntu26 -p 41881:8080 -v "${PWD}\dist:/mnt/dist:ro
 pnpm run typecheck     # TypeScript 类型检查
 pnpm run build         # 构建扩展与 Webview 到 packages/extension/dist
 pnpm run watch         # 监听构建
-pnpm run package       # 构建并打包 dist/runfold-<version>.vsix
+pnpm run package       # 构建并打包 release/runfold-<version>.vsix
 pnpm run install:ext   # 安装当前版本 VSIX 到本地 code-server
 pnpm run version:patch # 提升扩展版本号（patch / minor / major），同步 CHANGELOG
 pnpm run release:local # 本地发布前校验：check + test + package
@@ -233,7 +233,7 @@ code-server CLI 也可以直接通过脚本调用：
 ```powershell
 node dev/windows/code-server.mjs --version
 node dev/windows/code-server.mjs --list-extensions --show-versions
-node dev/windows/code-server.mjs --install-extension .\dist\runfold-<version>.vsix --force
+node dev/windows/code-server.mjs --install-extension .\release\runfold-<version>.vsix --force
 ```
 
 ## 设计思路
