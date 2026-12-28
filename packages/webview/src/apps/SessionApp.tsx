@@ -111,6 +111,7 @@ export function SessionApp() {
   });
   const voice = useVoiceInput({
     speech: channel.speech,
+    mediaCapture: channel.mediaCapture,
     insertText: (text) => {
       composer.insertText(text);
       composer.composerRef.current?.focus();
@@ -347,7 +348,11 @@ export function SessionApp() {
         )}
 
         {cameraOpen && (
-          <CameraCapture onCapture={handleCameraCapture} onClose={() => setCameraOpen(false)} />
+          <CameraCapture
+            mediaCapture={channel.mediaCapture}
+            onCapture={handleCameraCapture}
+            onClose={() => setCameraOpen(false)}
+          />
         )}
 
         {imagePreview && (

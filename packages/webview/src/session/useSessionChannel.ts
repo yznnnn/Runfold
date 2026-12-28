@@ -4,6 +4,7 @@ import type {
   AvailableSkillInfo,
   ContextUsageInfo,
   ExtensionToWebviewMessage,
+  MediaCaptureMode,
   ModelSourceInfo,
   PermissionMode,
   PublicConfig,
@@ -32,6 +33,8 @@ export interface SessionChannel {
   sources: readonly ModelSourceInfo[];
   speech: SpeechStatusInfo | null;
   permissionMode: PermissionMode;
+  /** 麦克风 / 摄像头采集通道：桌面端 VS Code 由扩展宿主桥接采集 */
+  mediaCapture: MediaCaptureMode;
   /** 当前会话在当前模型下的上下文占用投影 */
   contextUsage: ContextUsageInfo | null;
   setDetails: Dispatch<SetStateAction<SessionDetails | null>>;
@@ -49,6 +52,7 @@ export function useSessionChannel(options: SessionChannelOptions): SessionChanne
   const [sources, setSources] = useState<readonly ModelSourceInfo[]>([]);
   const [speech, setSpeech] = useState<SpeechStatusInfo | null>(null);
   const [permissionMode, setPermissionMode] = useState<PermissionMode>("conservative");
+  const [mediaCapture, setMediaCapture] = useState<MediaCaptureMode>("webview");
   const [contextUsage, setContextUsage] = useState<ContextUsageInfo | null>(null);
   const optionsRef = useRef(options);
   optionsRef.current = options;
@@ -91,6 +95,7 @@ export function useSessionChannel(options: SessionChannelOptions): SessionChanne
           setSources(message.sources ?? []);
           setSpeech(message.speech ?? null);
           setPermissionMode(message.permissionMode ?? "conservative");
+          setMediaCapture(message.mediaCapture ?? "webview");
           optionsRef.current.dispatch({ type: "sync_busy", busy: message.busy });
           break;
         }
@@ -200,6 +205,7 @@ export function useSessionChannel(options: SessionChannelOptions): SessionChanne
     sources,
     speech,
     permissionMode,
+    mediaCapture,
     contextUsage,
     setDetails,
   };

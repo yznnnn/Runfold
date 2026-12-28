@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import type { ExtensionToWebviewMessage, MediaCaptureMode } from "@runfold/protocol";
+import { vscode } from "../vscodeApi";
 
 const CAMERA_START_TIMEOUT_MS = 15000;
+const CAMERA_BRIDGE_TIMEOUT_MS = 25000;
+const PHOTO_TIMEOUT_MS = 15000;
 
 function describeCameraError(error: unknown): string {
   if (error instanceof DOMException) {
@@ -18,20 +22,60 @@ function describeCameraError(error: unknown): string {
   return error instanceof Error ? `打开摄像头失败：${error.message}` : "打开摄像头失败";
 }
 
+function createRequestId(): string {
+  return typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `camera-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function dataUrlToFile(dataUrl: string, fileName: string): File {
+  const match = /^data:([^;,]+)?(;base64)?,(.*)$/s.exec(dataUrl);
+  if (!match) {
+    throw new Error("摄像头照片数据无效");
+  }
+  const mimeType = match[1] || "image/jpeg";
+  const isBase64 = Boolean(match[2]);
+  const payload = match[3] ?? "";
+  let bytes: Uint8Array;
+  if (isBase64) {
+    const binary = atob(payload);
+    bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) {
+      bytes[index] = binary.charCodeAt(index);
+    }
+  } else {
+    bytes = new TextEncoder().encode(decodeURIComponent(payload));
+  }
+  return new File([bytes as unknown as BlobPart], fileName, { type: mimeType });
+}
+
 export function CameraCapture({
+  mediaCapture = "webview",
   onCapture,
   onClose,
 }: {
+  mediaCapture?: MediaCaptureMode;
   onCapture: (file: File) => void;
   onClose: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const bridge = mediaCapture === "extension";
   const [status, setStatus] = useState<"starting" | "ready" | "error">("starting");
   const [framesReady, setFramesReady] = useState(false);
+  const [frameUrl, setFrameUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [capturing, setCapturing] = useState(false);
+  const pendingPhotoRef = useRef<{
+    requestId: string;
+    resolve: (result: { dataUrl?: string; error?: string }) => void;
+    timer: number;
+  } | null>(null);
 
   useEffect(() => {
+    if (bridge) {
+      return;
+    }
     let cancelled = false;
     let timedOut = false;
     const timer = window.setTimeout(() => {
@@ -90,7 +134,66 @@ export function CameraCapture({
       window.clearTimeout(timer);
       stopStream();
     };
-  }, []);
+  }, [bridge]);
+
+  // 桌面端 VS Code：摄像头由扩展宿主无头浏览器采集，这里只接收预览帧与拍照结果
+  useEffect(() => {
+    if (!bridge) {
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (!cancelled) {
+        setStatus("error");
+        setError("等待摄像头就绪超时，请检查摄像头设备与系统权限后重试");
+      }
+    }, CAMERA_BRIDGE_TIMEOUT_MS);
+    const handler = (event: MessageEvent<ExtensionToWebviewMessage>) => {
+      const message = event.data;
+      if (message.type === "camera_capture_ready") {
+        window.clearTimeout(timer);
+        return;
+      }
+      if (message.type === "camera_capture_frame") {
+        window.clearTimeout(timer);
+        setFrameUrl(message.dataUrl);
+        setFramesReady(true);
+        setStatus((current) => (current === "error" ? current : "ready"));
+        return;
+      }
+      if (message.type === "camera_capture_failed") {
+        window.clearTimeout(timer);
+        setStatus("error");
+        setError(message.error);
+        return;
+      }
+      if (message.type === "camera_capture_photo_result") {
+        const pending = pendingPhotoRef.current;
+        if (!pending || pending.requestId !== message.requestId) {
+          return;
+        }
+        pendingPhotoRef.current = null;
+        window.clearTimeout(pending.timer);
+        pending.resolve({
+          ...(typeof message.dataUrl === "string" ? { dataUrl: message.dataUrl } : {}),
+          ...(typeof message.error === "string" ? { error: message.error } : {}),
+        });
+      }
+    };
+    window.addEventListener("message", handler);
+    vscode.postMessage({ type: "camera_capture_start" });
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      window.removeEventListener("message", handler);
+      const pending = pendingPhotoRef.current;
+      if (pending) {
+        pendingPhotoRef.current = null;
+        window.clearTimeout(pending.timer);
+      }
+      vscode.postMessage({ type: "camera_capture_close" });
+    };
+  }, [bridge]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -104,6 +207,38 @@ export function CameraCapture({
   }, [onClose]);
 
   const capture = () => {
+    if (bridge) {
+      if (status !== "ready" || !framesReady || capturing) {
+        return;
+      }
+      const requestId = createRequestId();
+      setCapturing(true);
+      const resultPromise = new Promise<{ dataUrl?: string; error?: string }>((resolve) => {
+        const timer = window.setTimeout(() => {
+          if (pendingPhotoRef.current?.requestId === requestId) {
+            pendingPhotoRef.current = null;
+          }
+          resolve({ error: "拍照超时，请重试" });
+        }, PHOTO_TIMEOUT_MS);
+        pendingPhotoRef.current = { requestId, resolve, timer };
+      });
+      vscode.postMessage({ type: "camera_capture_photo", requestId });
+      void resultPromise.then((result) => {
+        setCapturing(false);
+        if (result.error || !result.dataUrl) {
+          setStatus("error");
+          setError(result.error ?? "拍照失败，请重试");
+          return;
+        }
+        try {
+          onCapture(dataUrlToFile(result.dataUrl, `camera-${Date.now()}.jpg`));
+        } catch (err) {
+          setStatus("error");
+          setError(err instanceof Error ? err.message : "拍照失败，请重试");
+        }
+      });
+      return;
+    }
     const video = videoRef.current;
     if (!video || video.videoWidth === 0 || video.videoHeight === 0) {
       return;
@@ -137,13 +272,19 @@ export function CameraCapture({
       <div className="camera-modal">
         <div className="camera-title">摄像头拍照</div>
         <div className="camera-preview">
-          <video
-            ref={videoRef}
-            autoPlay
-            playsInline
-            muted
-            onLoadedMetadata={() => setFramesReady(true)}
-          />
+          {bridge ? (
+            frameUrl ? (
+              <img src={frameUrl} alt="摄像头预览" />
+            ) : null
+          ) : (
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              onLoadedMetadata={() => setFramesReady(true)}
+            />
+          )}
           {status === "starting" && <div className="camera-placeholder">正在打开摄像头…</div>}
           {status === "error" && (
             <div className="camera-placeholder camera-placeholder-error">{error}</div>
@@ -153,9 +294,9 @@ export function CameraCapture({
           <button
             className="btn primary"
             onClick={capture}
-            disabled={status !== "ready" || !framesReady}
+            disabled={status !== "ready" || !framesReady || capturing}
           >
-            截图
+            {capturing ? "拍照中…" : "截图"}
           </button>
           <button className="btn secondary" onClick={onClose}>
             取消

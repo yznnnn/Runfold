@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ExtensionToWebviewMessage, SpeechStatusInfo } from "@runfold/protocol";
+import type { ExtensionToWebviewMessage, MediaCaptureMode, SpeechStatusInfo } from "@runfold/protocol";
 import { vscode } from "../vscodeApi";
 
 export type VoiceInputState = "idle" | "starting" | "recording" | "transcribing";
@@ -13,6 +13,8 @@ export interface VoiceInputController {
 
 export interface VoiceInputOptions {
   speech: SpeechStatusInfo | null;
+  /** 采集通道：桌面端 VS Code 由扩展宿主无头浏览器采集，浏览器 / code-server 由 webview 直接采集 */
+  mediaCapture?: MediaCaptureMode;
   insertText(text: string): void;
   onNotice(message: string): void;
 }
@@ -105,6 +107,23 @@ interface PendingTranscription {
   timer: number;
 }
 
+interface PendingStart {
+  resolve: (result: { ok: boolean; error?: string }) => void;
+  timer: number;
+}
+
+interface PendingAudio {
+  requestId: string;
+  resolve: (result: { pcmBase64?: string; sampleRate?: number; error?: string }) => void;
+  timer: number;
+}
+
+function createRequestId(): string {
+  return typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `voice-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
 /**
  * 语音输入控制器：录音 → WebAudio 解码重采样为 16kHz Int16 PCM → 交给扩展本地识别 → 插入输入框。
  * 不调用任何云端语音服务；识别结果通过 transcribe_result 消息按 requestId 关联。
@@ -122,6 +141,8 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
   const timerRef = useRef<number | null>(null);
   const startedAtRef = useRef(0);
   const pendingRef = useRef<PendingTranscription | null>(null);
+  const pendingStartRef = useRef<PendingStart | null>(null);
+  const pendingAudioRef = useRef<PendingAudio | null>(null);
 
   const updateState = useCallback((next: VoiceInputState) => {
     stateRef.current = next;
@@ -161,15 +182,52 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
       return;
     }
     tokenRef.current += 1;
+    const pendingStart = pendingStartRef.current;
+    if (pendingStart) {
+      pendingStartRef.current = null;
+      window.clearTimeout(pendingStart.timer);
+      pendingStart.resolve({ ok: false, error: "已取消录音" });
+    }
+    if (optionsRef.current.mediaCapture === "extension") {
+      vscode.postMessage({ type: "voice_capture_cancel" });
+    }
     releaseMedia();
     setElapsedMs(0);
     updateState("idle");
   }, [releaseMedia, updateState]);
 
-  // 接收扩展回发的转写结果
+  // 接收扩展回发的采集状态、音频与转写结果
   useEffect(() => {
     const handler = (event: MessageEvent<ExtensionToWebviewMessage>) => {
       const message = event.data;
+      if (message.type === "voice_capture_started" || message.type === "voice_capture_failed") {
+        const pending = pendingStartRef.current;
+        if (!pending) {
+          return;
+        }
+        pendingStartRef.current = null;
+        window.clearTimeout(pending.timer);
+        pending.resolve(
+          message.type === "voice_capture_started"
+            ? { ok: true }
+            : { ok: false, error: message.error },
+        );
+        return;
+      }
+      if (message.type === "voice_capture_audio") {
+        const pending = pendingAudioRef.current;
+        if (!pending || pending.requestId !== message.requestId) {
+          return;
+        }
+        pendingAudioRef.current = null;
+        window.clearTimeout(pending.timer);
+        pending.resolve({
+          ...(typeof message.pcmBase64 === "string" ? { pcmBase64: message.pcmBase64 } : {}),
+          ...(typeof message.sampleRate === "number" ? { sampleRate: message.sampleRate } : {}),
+          ...(typeof message.error === "string" ? { error: message.error } : {}),
+        });
+        return;
+      }
       if (message.type !== "transcribe_result") {
         return;
       }
@@ -192,7 +250,24 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
   useEffect(
     () => () => {
       tokenRef.current += 1;
+      if (
+        optionsRef.current.mediaCapture === "extension" &&
+        (stateRef.current === "starting" || stateRef.current === "recording")
+      ) {
+        vscode.postMessage({ type: "voice_capture_cancel" });
+      }
       releaseMedia();
+      const pendingStart = pendingStartRef.current;
+      if (pendingStart) {
+        pendingStartRef.current = null;
+        window.clearTimeout(pendingStart.timer);
+        pendingStart.resolve({ ok: false, error: "已取消录音" });
+      }
+      const pendingAudio = pendingAudioRef.current;
+      if (pendingAudio) {
+        pendingAudioRef.current = null;
+        window.clearTimeout(pendingAudio.timer);
+      }
       const pending = pendingRef.current;
       if (pending) {
         pendingRef.current = null;
@@ -217,6 +292,15 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [state, cancel]);
 
+  const beginElapsedTimer = useCallback(() => {
+    startedAtRef.current = Date.now();
+    setElapsedMs(0);
+    clearTimer();
+    timerRef.current = window.setInterval(() => {
+      setElapsedMs(Date.now() - startedAtRef.current);
+    }, 200);
+  }, [clearTimer]);
+
   const startRecording = useCallback(async () => {
     const speech = optionsRef.current.speech;
     if (!speech?.ready) {
@@ -231,6 +315,36 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
           "本地语音模型未就绪，请在 设置 → 模型 → 本地语音输入 中完成配置",
         );
       }
+      return;
+    }
+    if (optionsRef.current.mediaCapture === "extension") {
+      const token = (tokenRef.current += 1);
+      updateState("starting");
+      const resultPromise = new Promise<{ ok: boolean; error?: string }>((resolve) => {
+        const timer = window.setTimeout(() => {
+          if (pendingStartRef.current?.timer === timer) {
+            pendingStartRef.current = null;
+          }
+          resolve({
+            ok: false,
+            error: "等待麦克风就绪超时，请检查麦克风设备与系统权限后重试",
+          });
+        }, MICROPHONE_AUTH_TIMEOUT_MS);
+        pendingStartRef.current = { resolve, timer };
+      });
+      vscode.postMessage({ type: "voice_capture_start" });
+      const result = await resultPromise;
+      if (token !== tokenRef.current) {
+        return;
+      }
+      if (!result.ok) {
+        vscode.postMessage({ type: "voice_capture_cancel" });
+        updateState("idle");
+        optionsRef.current.onNotice(result.error ?? "打开麦克风失败，请重试");
+        return;
+      }
+      beginElapsedTimer();
+      updateState("recording");
       return;
     }
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -306,13 +420,8 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
       chunksRef.current = chunks;
       recorderRef.current = recorder;
       streamRef.current = stream;
-      startedAtRef.current = Date.now();
-      setElapsedMs(0);
       recorder.start();
-      clearTimer();
-      timerRef.current = window.setInterval(() => {
-        setElapsedMs(Date.now() - startedAtRef.current);
-      }, 200);
+      beginElapsedTimer();
       updateState("recording");
     } catch (error) {
       stream.getTracks().forEach((track) => track.stop());
@@ -321,10 +430,115 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
       updateState("idle");
       optionsRef.current.onNotice(`启动录音失败：${error instanceof Error ? error.message : String(error)}`);
     }
-  }, [clearTimer, updateState]);
+  }, [beginElapsedTimer, updateState]);
+
+  const submitPcmForTranscription = useCallback(
+    async (pcmBase64: string, sampleRate: number, token: number): Promise<void> => {
+      const requestId = createRequestId();
+      const resultPromise = new Promise<{ text?: string; error?: string }>((resolve) => {
+        const timer = window.setTimeout(() => {
+          if (pendingRef.current?.requestId === requestId) {
+            pendingRef.current = null;
+          }
+          resolve({ error: "本地语音识别超时，请重试" });
+        }, TRANSCRIBE_TIMEOUT_MS);
+        pendingRef.current = { requestId, resolve, timer };
+      });
+      vscode.postMessage({
+        type: "transcribe_audio",
+        requestId,
+        pcmBase64,
+        sampleRate,
+      });
+      const result = await resultPromise;
+      if (token !== tokenRef.current) {
+        return;
+      }
+      setElapsedMs(0);
+      updateState("idle");
+      if (result.error) {
+        optionsRef.current.onNotice(result.error);
+        return;
+      }
+      const text = (result.text ?? "").trim();
+      if (!text) {
+        optionsRef.current.onNotice("没有识别到语音内容，请靠近麦克风重试");
+        return;
+      }
+      optionsRef.current.insertText(text);
+    },
+    [updateState],
+  );
+
+  const submitBlobForTranscription = useCallback(
+    async (blob: Blob, token: number): Promise<void> => {
+      let samples: Float32Array;
+      let audioContext: AudioContext | undefined;
+      try {
+        audioContext = new AudioContext({ sampleRate: TARGET_SAMPLE_RATE });
+        const decoded = await audioContext.decodeAudioData(await blob.arrayBuffer());
+        samples = toMono16k(decoded);
+      } catch (error) {
+        if (token === tokenRef.current) {
+          setElapsedMs(0);
+          updateState("idle");
+          optionsRef.current.onNotice("音频解码失败，请重试");
+        }
+        return;
+      } finally {
+        void audioContext?.close().catch(() => undefined);
+      }
+      if (token !== tokenRef.current) {
+        return;
+      }
+      if (samples.length === 0) {
+        setElapsedMs(0);
+        updateState("idle");
+        optionsRef.current.onNotice("没有录到有效音频，请重试");
+        return;
+      }
+      await submitPcmForTranscription(floatToInt16Base64(samples), TARGET_SAMPLE_RATE, token);
+    },
+    [submitPcmForTranscription, updateState],
+  );
 
   const stopAndTranscribe = useCallback(async () => {
     const token = tokenRef.current;
+    if (optionsRef.current.mediaCapture === "extension") {
+      clearTimer();
+      updateState("transcribing");
+      const requestId = createRequestId();
+      const resultPromise = new Promise<{
+        pcmBase64?: string;
+        sampleRate?: number;
+        error?: string;
+      }>((resolve) => {
+        const timer = window.setTimeout(() => {
+          if (pendingAudioRef.current?.requestId === requestId) {
+            pendingAudioRef.current = null;
+          }
+          resolve({ error: "结束录音超时，请重试" });
+        }, MICROPHONE_AUTH_TIMEOUT_MS);
+        pendingAudioRef.current = { requestId, resolve, timer };
+      });
+      vscode.postMessage({ type: "voice_capture_stop", requestId });
+      const result = await resultPromise;
+      if (token !== tokenRef.current) {
+        return;
+      }
+      if (result.error || !result.pcmBase64) {
+        setElapsedMs(0);
+        updateState("idle");
+        optionsRef.current.onNotice(result.error ?? "没有录到音频，请重试");
+        return;
+      }
+      await submitPcmForTranscription(
+        result.pcmBase64,
+        result.sampleRate ?? TARGET_SAMPLE_RATE,
+        token,
+      );
+      return;
+    }
     const recorder = recorderRef.current;
     const stream = streamRef.current;
     const chunks = chunksRef.current;
@@ -369,67 +583,8 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
       optionsRef.current.onNotice("没有录到音频，请重试");
       return;
     }
-    let samples: Float32Array;
-    let audioContext: AudioContext | undefined;
-    try {
-      audioContext = new AudioContext({ sampleRate: TARGET_SAMPLE_RATE });
-      const decoded = await audioContext.decodeAudioData(await blob.arrayBuffer());
-      samples = toMono16k(decoded);
-    } catch (error) {
-      if (token === tokenRef.current) {
-        setElapsedMs(0);
-        updateState("idle");
-        optionsRef.current.onNotice("音频解码失败，请重试");
-      }
-      return;
-    } finally {
-      void audioContext?.close().catch(() => undefined);
-    }
-    if (token !== tokenRef.current) {
-      return;
-    }
-    if (samples.length === 0) {
-      setElapsedMs(0);
-      updateState("idle");
-      optionsRef.current.onNotice("没有录到有效音频，请重试");
-      return;
-    }
-    const requestId =
-      typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID()
-        : `voice-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const resultPromise = new Promise<{ text?: string; error?: string }>((resolve) => {
-      const timer = window.setTimeout(() => {
-        if (pendingRef.current?.requestId === requestId) {
-          pendingRef.current = null;
-        }
-        resolve({ error: "本地语音识别超时，请重试" });
-      }, TRANSCRIBE_TIMEOUT_MS);
-      pendingRef.current = { requestId, resolve, timer };
-    });
-    vscode.postMessage({
-      type: "transcribe_audio",
-      requestId,
-      pcmBase64: floatToInt16Base64(samples),
-      sampleRate: TARGET_SAMPLE_RATE,
-    });
-    const result = await resultPromise;
-    if (token !== tokenRef.current) {
-      return;
-    }
-    setElapsedMs(0);
-    updateState("idle");
-    if (result.error) {
-      optionsRef.current.onNotice(result.error);
-      return;
-    }
-    const text = (result.text ?? "").trim();
-    if (!text) {
-      optionsRef.current.onNotice("没有识别到语音内容，请靠近麦克风重试");
-      return;
-    }
-    optionsRef.current.insertText(text);
-  }, [clearTimer, releaseMedia, updateState]);
+    await submitBlobForTranscription(blob, token);
+  }, [clearTimer, releaseMedia, submitBlobForTranscription, submitPcmForTranscription, updateState]);
 
   const toggle = useCallback(() => {
     const current = stateRef.current;
