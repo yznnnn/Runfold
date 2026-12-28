@@ -10,8 +10,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SKILL_DIR = path.join(ROOT, "packages", "extension", "skills", "windows-shell");
 const DEFAULT_DATA_DIR = path.join(
   ROOT,
-  "dev-env",
-  "code-server",
+  "dev",
+  "windows",
   "data",
   "user-data",
   "User",
@@ -66,7 +66,7 @@ function loadModelConfig() {
   const model = process.env.EVAL_MODEL || settings.model || "deepseek-chat";
   const apiKey = process.env.EVAL_API_KEY || credentials.apiKey || "";
   if (!apiKey) {
-    throw new Error("未找到可用 API Key（EVAL_API_KEY 或 dev-env credentials.json）");
+    throw new Error("未找到可用 API Key（EVAL_API_KEY 或 dev/windows/data credentials.json）");
   }
   return { baseUrl, model, apiKey };
 }

@@ -21,7 +21,7 @@
     "typecheck:core": "tsc -p packages/agent-core/tsconfig.json --noEmit",
     "check": "pnpm run typecheck && pnpm run build",
     "package": "node scripts/build.mjs && node scripts/package.mjs",
-    "install:ext": "node scripts/install-extension.mjs",
+    "install:ext": "node dev/windows/install-extension.mjs",
     "version:patch": "node scripts/bump-version.mjs patch",
     "version:minor": "node scripts/bump-version.mjs minor",
     "version:major": "node scripts/bump-version.mjs major",

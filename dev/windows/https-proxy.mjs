@@ -14,8 +14,8 @@ import zlib from "node:zlib";
  */
 
 const host = process.env.CODE_SERVER_HOST || "0.0.0.0";
-const port = Number(process.env.CODE_SERVER_PORT || 8080);
-const internalPort = Number(process.env.CODE_SERVER_INTERNAL_PORT || 18080);
+const port = Number(process.env.CODE_SERVER_PORT || 41880);
+const internalPort = Number(process.env.CODE_SERVER_INTERNAL_PORT || 51880);
 const certPath = process.env.CODE_SERVER_TLS_CERT;
 const keyPath = process.env.CODE_SERVER_TLS_KEY;
 

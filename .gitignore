@@ -1,5 +1,7 @@
-# 本地实验环境（code-server 运行时、数据与示例工作区）
-dev-env/
+# 本地测试环境运行数据与临时产物
+dev/windows/runtime/
+dev/windows/data/
+dev/scratch/
 
 # 依赖与构建产物
 node_modules/
