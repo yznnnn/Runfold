@@ -13,6 +13,7 @@ import { normalizeImages, normalizeQuestionResponse } from "../../webview-input.
 import type { WebviewViewHost } from "../../webview-view-host";
 import type { SessionStore } from "@runfold/storage";
 import type { SessionInteractions } from "./interactions";
+import type { SessionMediaController } from "./media-controller.ts";
 import { readContextUsage, type SessionRuntime } from "./session-runtime.ts";
 
 export interface SessionMessageRouterOptions {
@@ -21,6 +22,7 @@ export interface SessionMessageRouterOptions {
   sessionStore: SessionStore;
   skillManager: SkillManager;
   interactions: SessionInteractions;
+  media: SessionMediaController;
   ensureInitialized(): Promise<void>;
   buildSystemPrompt(config: AgentConfig, searchApiKey?: string): string;
   runPrompt(
@@ -85,6 +87,7 @@ export class SessionMessageRouter {
           sources,
           speech,
           permissionMode: runtime.permissionMode,
+          mediaCapture: this.options.media.mode,
         });
         const loaded = await sessionStore.loadSession(runtime.sessionId);
         viewHost.postToRuntime(runtime, {
@@ -224,6 +227,40 @@ export class SessionMessageRouter {
         } else {
           this.warn(runtime, "忽略无效的 open_url：仅允许 http/https 地址");
         }
+        break;
+      }
+      case "voice_capture_start": {
+        await this.options.media.startVoice(runtime);
+        break;
+      }
+      case "voice_capture_stop": {
+        const requestId = nonEmptyString(message.requestId);
+        if (!requestId) {
+          this.warn(runtime, "忽略无效的 voice_capture_stop：缺少 requestId");
+          break;
+        }
+        await this.options.media.stopVoice(runtime, requestId);
+        break;
+      }
+      case "voice_capture_cancel": {
+        this.options.media.cancelVoice(runtime);
+        break;
+      }
+      case "camera_capture_start": {
+        await this.options.media.startCamera(runtime);
+        break;
+      }
+      case "camera_capture_photo": {
+        const requestId = nonEmptyString(message.requestId);
+        if (!requestId) {
+          this.warn(runtime, "忽略无效的 camera_capture_photo：缺少 requestId");
+          break;
+        }
+        await this.options.media.captureCameraPhoto(runtime, requestId);
+        break;
+      }
+      case "camera_capture_close": {
+        this.options.media.closeCamera(runtime);
         break;
       }
       case "transcribe_audio": {

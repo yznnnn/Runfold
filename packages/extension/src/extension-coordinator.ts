@@ -8,6 +8,7 @@ import { ConfigStore, toPublicConfig } from "./config-store";
 import { HtmlExporter } from "./export-html";
 import { describeRuntimeEnvironment } from "./host";
 import { McpManager } from "./mcp/manager";
+import { MediaCaptureService } from "./media/capture-service";
 import { describeProxyUrl, resolveNetworkProxy } from "./network-proxy";
 import { OfficeManager } from "./office/manager";
 import { SettingsPanelHost } from "./panels/settings-panel.ts";
@@ -18,6 +19,7 @@ import { ModelSourceService } from "./services/model-source-service";
 import { QuotaService } from "./services/quota-service";
 import { SiwcService } from "./services/siwc-service";
 import { PromptRunner, SessionManager, SessionStore, type SessionRuntime } from "./session";
+import { SessionMediaController } from "./session/runtime/media-controller.ts";
 import { SpeechService } from "./speech/speech-service";
 import { SiwcAuthService } from "./siwc-auth-service";
 import { SkillManager } from "./skills/manager";
@@ -49,6 +51,8 @@ export class ExtensionCoordinator {
   private readonly quotaService: QuotaService;
   private readonly modelSourceService: ModelSourceService;
   private readonly speechService: SpeechService;
+  private readonly mediaCaptureService: MediaCaptureService;
+  private readonly sessionMedia: SessionMediaController;
   readonly webviewViewHost: WebviewViewHost;
   private readonly settingsPanelHost?: SettingsPanelHost;
   private readonly sessionManager: SessionManager;
@@ -300,6 +304,15 @@ export class ExtensionCoordinator {
       },
     });
 
+    // 桌面端 VS Code 的 webview 被主进程拒绝媒体权限，麦克风 / 摄像头改由扩展宿主侧无头浏览器采集
+    this.mediaCaptureService = new MediaCaptureService({ log });
+    this.sessionMedia = new SessionMediaController({
+      viewHost: this.webviewViewHost,
+      captureService: this.mediaCaptureService,
+      mode: vscode.env.uiKind === vscode.UIKind.Desktop ? "extension" : "webview",
+      log,
+    });
+
     this.settingsPanelHost = new SettingsPanelHost({
       extensionUri: context.extensionUri,
       viewHost: this.webviewViewHost,
@@ -332,6 +345,7 @@ export class ExtensionCoordinator {
       getSpeechStatus: () => this.speechService.getStatus(),
       transcribeAudio: (runtime, requestId, pcmBase64, sampleRate) =>
         this.transcribeAudio(runtime, requestId, pcmBase64, sampleRate),
+      media: this.sessionMedia,
     });
 
     this.workspaceActions = new WorkspaceActions({
@@ -377,6 +391,8 @@ export class ExtensionCoordinator {
 
   dispose(): void {
     this.settingsPanelHost?.dispose();
+    this.sessionMedia.dispose();
+    this.mediaCaptureService.dispose();
     this.speechService.dispose();
     void this.mcpManager.dispose();
     this.browserBridge.dispose();

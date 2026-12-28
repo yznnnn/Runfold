@@ -120,6 +120,13 @@ export interface HttpsCertificateInfo {
 /** 本地语音识别语言：auto 由模型自动检测 */
 export type SpeechLanguage = "auto" | "zh" | "en";
 
+/**
+ * 麦克风 / 摄像头采集通道：
+ * - webview：浏览器或 code-server 网页版，webview 内直接调用 getUserMedia
+ * - extension：VS Code 桌面端，Electron 主进程拒绝 webview 的媒体权限，改由扩展宿主用无头浏览器采集
+ */
+export type MediaCaptureMode = "webview" | "extension";
+
 /** 本地语音输入状态（模型、引擎与下载进度，下发给界面展示） */
 export interface SpeechStatusInfo {
   /** 引擎与模型均就绪，可以直接转写 */
@@ -333,6 +340,12 @@ export type WebviewToExtensionMessage =
       pcmBase64: string;
       sampleRate: number;
     }
+  | { type: "voice_capture_start" }
+  | { type: "voice_capture_stop"; requestId: string }
+  | { type: "voice_capture_cancel" }
+  | { type: "camera_capture_start" }
+  | { type: "camera_capture_photo"; requestId: string }
+  | { type: "camera_capture_close" }
   | { type: "download_speech_model" }
   | { type: "cancel_speech_download" }
   | { type: "choose_speech_model_dir" }
@@ -362,11 +375,27 @@ export type ExtensionToWebviewMessage =
       instance?: InstanceInfo;
       /** 当前会话的权限挡位（仅会话面板下发） */
       permissionMode?: PermissionMode;
+      /** 麦克风 / 摄像头采集通道（仅会话面板下发，缺省为 webview） */
+      mediaCapture?: MediaCaptureMode;
     }
   | { type: "instance_info"; instance: InstanceInfo }
   | { type: "permission_mode"; mode: PermissionMode }
   | { type: "speech_status"; speech: SpeechStatusInfo }
   | { type: "transcribe_result"; requestId: string; text?: string; error?: string }
+  | { type: "voice_capture_started" }
+  | { type: "voice_capture_failed"; error: string }
+  | {
+      type: "voice_capture_audio";
+      requestId: string;
+      /** 采集宿主侧已完成解码并重采样为 16kHz 单声道 PCM16，Webview 直接交给本地语音识别 */
+      pcmBase64?: string;
+      sampleRate?: number;
+      error?: string;
+    }
+  | { type: "camera_capture_ready" }
+  | { type: "camera_capture_failed"; error: string }
+  | { type: "camera_capture_frame"; dataUrl: string }
+  | { type: "camera_capture_photo_result"; requestId: string; dataUrl?: string; error?: string }
   | { type: "https_certificate"; certificate: HttpsCertificateInfo }
   | { type: "siwc_status"; siwc: SiwcStatusInfo }
   | { type: "sources_updated"; sources: readonly ModelSourceInfo[] }

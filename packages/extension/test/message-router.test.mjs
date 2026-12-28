@@ -10,6 +10,7 @@ function createRouter() {
     images: [],
     urls: [],
     transcriptions: [],
+    media: [],
     logs: [],
     posted: [],
   };
@@ -36,6 +37,17 @@ function createRouter() {
       rejectAllQuestions() {},
       rejectAllImageRequests() {},
     },
+    media: {
+      mode: "extension",
+      startVoice: async (runtime) => calls.media.push({ kind: "voice_start", sessionId: runtime.sessionId }),
+      stopVoice: async (runtime, requestId) =>
+        calls.media.push({ kind: "voice_stop", sessionId: runtime.sessionId, requestId }),
+      cancelVoice: async (runtime) => calls.media.push({ kind: "voice_cancel", sessionId: runtime.sessionId }),
+      startCamera: async (runtime) => calls.media.push({ kind: "camera_start", sessionId: runtime.sessionId }),
+      captureCameraPhoto: async (runtime, requestId) =>
+        calls.media.push({ kind: "camera_photo", sessionId: runtime.sessionId, requestId }),
+      closeCamera: async (runtime) => calls.media.push({ kind: "camera_close", sessionId: runtime.sessionId }),
+    },
     ensureInitialized: async () => {},
     buildSystemPrompt: () => "",
     runPrompt: async (_runtime, text, images, contexts) => {
@@ -61,7 +73,25 @@ function createRouter() {
     },
     log: (line) => calls.logs.push(line),
   });
-  return { router, calls, runtime: { sessionId: "s1", busy: false } };
+  const runtime = {
+    sessionId: "s1",
+    busy: false,
+    webviewReady: false,
+    pendingContexts: [],
+    session: {
+      getContextStats: () => ({
+        estimatedTokens: 0,
+        inputBudgetTokens: 0,
+        contextWindow: 0,
+        droppedTurns: 0,
+        droppedMessages: 0,
+        prunedToolResults: 0,
+        omittedImages: 0,
+        overBudget: false,
+      }),
+    },
+  };
+  return { router, calls, runtime };
 }
 
 test("消息路由严格校验审批与提问响应，无效输入不会生效", async () => {
@@ -145,4 +175,29 @@ test("权限挡位消息：只接受合法枚举并回发确认，无效值保�
   await router.handle(runtime, { type: "init" });
   const initMessage = calls.posted.find((message) => message.type === "init");
   assert.equal(initMessage.permissionMode, "ai");
+  assert.equal(initMessage.mediaCapture, "extension");
+});
+
+test("媒体采集消息：校验 requestId 后转发给媒体控制器", async () => {
+  const { router, runtime, calls } = createRouter();
+
+  await router.handle(runtime, { type: "voice_capture_start" });
+  await router.handle(runtime, { type: "voice_capture_stop", requestId: "  " });
+  await router.handle(runtime, { type: "voice_capture_stop", requestId: "v1" });
+  await router.handle(runtime, { type: "voice_capture_cancel" });
+  await router.handle(runtime, { type: "camera_capture_start" });
+  await router.handle(runtime, { type: "camera_capture_photo", requestId: 12 });
+  await router.handle(runtime, { type: "camera_capture_photo", requestId: "p1" });
+  await router.handle(runtime, { type: "camera_capture_close" });
+
+  assert.deepEqual(calls.media, [
+    { kind: "voice_start", sessionId: "s1" },
+    { kind: "voice_stop", sessionId: "s1", requestId: "v1" },
+    { kind: "voice_cancel", sessionId: "s1" },
+    { kind: "camera_start", sessionId: "s1" },
+    { kind: "camera_photo", sessionId: "s1", requestId: "p1" },
+    { kind: "camera_close", sessionId: "s1" },
+  ]);
+  assert.ok(calls.logs.some((line) => line.includes("voice_capture_stop")));
+  assert.ok(calls.logs.some((line) => line.includes("camera_capture_photo")));
 });

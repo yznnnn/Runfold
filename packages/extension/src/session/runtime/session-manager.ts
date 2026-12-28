@@ -18,6 +18,7 @@ import type { SkillManager } from "../../skills/manager";
 import { isSafeFileId } from "@runfold/storage";
 import type { WebviewViewHost } from "../../webview-view-host";
 import { SessionInteractions } from "./interactions";
+import type { SessionMediaController } from "./media-controller.ts";
 import { SessionMessageRouter } from "./message-router";
 import { SessionPanelHost } from "./panel-host";
 import { resolveMaxOutputTokens } from "./context-budget";
@@ -60,6 +61,7 @@ export interface SessionManagerOptions {
     pcmBase64: string,
     sampleRate: number,
   ): Promise<void>;
+  media: SessionMediaController;
 }
 
 /**
@@ -99,6 +101,7 @@ export class SessionManager {
       sessionStore: options.sessionStore,
       skillManager: options.skillManager,
       interactions: this.interactions,
+      media: options.media,
       ensureInitialized: () => options.ensureInitialized(),
       buildSystemPrompt: (config, searchApiKey) =>
         options.buildSystemPrompt(config, searchApiKey),
@@ -227,6 +230,7 @@ export class SessionManager {
         this.runtimes.delete(sessionId);
         panel?.dispose();
       }
+      this.options.media.closeSession(sessionId);
       await this.options.closeBrowserSession(sessionId);
       this.broadcastSessionList();
     } catch (error) {
@@ -413,6 +417,7 @@ export class SessionManager {
     this.interactions.rejectAllApprovals(runtime);
     this.interactions.rejectAllQuestions(runtime);
     this.interactions.rejectAllImageRequests(runtime, "会话已关闭");
+    this.options.media.closeSession(runtime.sessionId);
     if (!runtime.busy && this.runtimes.get(runtime.sessionId) === runtime) {
       this.runtimes.delete(runtime.sessionId);
       void this.options.closeBrowserSession(runtime.sessionId);
