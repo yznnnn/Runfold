@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatDuration, formatTimestamp } from "../format";
 import {
   accumulateUsageBreakdown,
@@ -11,7 +11,15 @@ import { FoldChevron } from "./FoldChevron";
 import { UsageTip } from "./UsageTip";
 
 export function AssistantMessageView({ message }: { message: UiAssistantMessage }) {
-  const [traceOpen, setTraceOpen] = useState(true);
+  // 流式输出时展开执行过程，输出完毕后默认收缩
+  const [traceOpen, setTraceOpen] = useState(message.streaming);
+  const wasStreamingRef = useRef(message.streaming);
+  useEffect(() => {
+    if (wasStreamingRef.current && !message.streaming) {
+      setTraceOpen(false);
+    }
+    wasStreamingRef.current = message.streaming;
+  }, [message.streaming]);
   const lastStepIndex = message.steps.length - 1;
   // 流式进行中最后一个 Step 仍在执行，按普通步骤留在执行过程内；
   // 本轮结束后最后一个 Step 才作为最终输出放在执行过程之外，不随「执行过程」一起折叠
