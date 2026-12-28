@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { buildContentFromSegments, type UserQuestionResponse } from "@runfold/agent-core";
 import type { PermissionMode } from "@runfold/protocol";
 import { ApprovalCard } from "../components/ApprovalCard";
@@ -13,7 +13,9 @@ import { MessageList } from "../components/MessageList";
 import { NoticeBanner, type NoticeState } from "../components/NoticeBanner";
 import { SessionComposer } from "../components/SessionComposer";
 import { SessionDetailsModal } from "../components/SessionDetailsModal";
+import { TurnRail } from "../components/TurnRail";
 import { buildExportBody } from "../export-html";
+import { deriveSessionTurns } from "../session/turns";
 import { useAttachments } from "../session/useAttachments";
 import { useComposer } from "../session/useComposer";
 import { useSessionChannel } from "../session/useSessionChannel";
@@ -22,6 +24,51 @@ import { INITIAL_STATE, reducer } from "../state";
 import { formatUsageBreakdown, summarizeSessionUsage } from "../usage";
 import { vscode } from "../vscodeApi";
 
+const TURN_ANCHOR_SELECTOR = "[data-turn-id]";
+/** 距底部不超过该阈值视为待在底部，恢复自动跟随 */
+const FOLLOW_OUTPUT_THRESHOLD_PX = 24;
+/** 跳转到轮次时轮次顶部相对消息视口保留的间距 */
+const TURN_SCROLL_OFFSET_PX = 12;
+/** 平滑滚动未触发 scrollend 时的兜底解锁时间 */
+const TURN_SCROLL_FALLBACK_MS = 900;
+
+function findTurnAnchor(container: HTMLElement, turnId: string): HTMLElement | null {
+  const anchors = container.querySelectorAll<HTMLElement>(TURN_ANCHOR_SELECTOR);
+  for (const anchor of anchors) {
+    if (anchor.dataset.turnId === turnId) {
+      return anchor;
+    }
+  }
+  return null;
+}
+
+/**
+ * 以消息视口上部约三成处为阅读线，返回最后一个越过阅读线的轮次；
+ * 触底或内容不足一屏时固定返回最后一轮。
+ */
+function resolveActiveTurnId(container: HTMLElement): string | null {
+  const anchors = Array.from(container.querySelectorAll<HTMLElement>(TURN_ANCHOR_SELECTOR));
+  if (anchors.length === 0) {
+    return null;
+  }
+  const lastId = anchors[anchors.length - 1]?.dataset.turnId ?? null;
+  const distanceToBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
+  if (
+    distanceToBottom <= FOLLOW_OUTPUT_THRESHOLD_PX ||
+    container.scrollHeight <= container.clientHeight + 1
+  ) {
+    return lastId;
+  }
+  const readingLine = container.getBoundingClientRect().top + container.clientHeight * 0.3;
+  for (let index = anchors.length - 1; index >= 0; index -= 1) {
+    const anchor = anchors[index];
+    if (anchor && anchor.getBoundingClientRect().top <= readingLine) {
+      return anchor.dataset.turnId ?? null;
+    }
+  }
+  return anchors[0]?.dataset.turnId ?? null;
+}
+
 /** 会话标签页：组装消息状态、扩展通道、输入区与附件，并承接发送/审批/导出等会话动作 */
 export function SessionApp() {
   const [state, dispatch] = useReducer(reducer, INITIAL_STATE);
@@ -29,9 +76,20 @@ export function SessionApp() {
   const [cameraOpen, setCameraOpen] = useState(false);
   const [imagePreview, setImagePreview] = useState<ImagePreviewRequest | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   // 仅当用户停留在底部附近时才跟随输出自动滚动；向上翻看历史时保持当前位置
   const followOutputRef = useRef(true);
+  // 点击轮次导航触发平滑滚动期间，暂停滚动监听的跟随/高亮更新
+  const navigatingRef = useRef(false);
+  const stopNavigationRef = useRef<(() => void) | null>(null);
+  const activeSyncFrameRef = useRef<number | null>(null);
+  const turns = useMemo(
+    () => deriveSessionTurns(state.messages, { busy: state.busy }),
+    [state.messages, state.busy],
+  );
+  const turnsRef = useRef(turns);
+  turnsRef.current = turns;
 
   const attachments = useAttachments((message) => setNotice({ level: "error", message }));
   const composer = useComposer();
@@ -45,6 +103,8 @@ export function SessionApp() {
       setCameraOpen(false);
       setNotice(null);
       followOutputRef.current = true;
+      navigatingRef.current = false;
+      setActiveTurnId(null);
     },
     onContextAdded: (item) => composer.appendContext(item),
     onNotice: (next) => setNotice(next),
@@ -60,19 +120,108 @@ export function SessionApp() {
   voiceCancelRef.current = voice.cancel;
 
   useEffect(() => {
+    return () => {
+      stopNavigationRef.current?.();
+      if (activeSyncFrameRef.current !== null) {
+        cancelAnimationFrame(activeSyncFrameRef.current);
+      }
+    };
+  }, []);
+
+  const scheduleActiveSync = () => {
+    if (activeSyncFrameRef.current !== null) {
+      return;
+    }
+    activeSyncFrameRef.current = requestAnimationFrame(() => {
+      activeSyncFrameRef.current = null;
+      if (navigatingRef.current) {
+        return;
+      }
+      const element = listRef.current;
+      if (!element) {
+        return;
+      }
+      const next = resolveActiveTurnId(element);
+      setActiveTurnId((current) => (current === next ? current : next));
+    });
+  };
+
+  useEffect(() => {
     const element = listRef.current;
-    if (element && followOutputRef.current) {
-      element.scrollTop = element.scrollHeight;
+    if (!element || !followOutputRef.current) {
+      return;
+    }
+    element.scrollTop = element.scrollHeight;
+    if (!navigatingRef.current) {
+      const lastTurnId = turnsRef.current[turnsRef.current.length - 1]?.id ?? null;
+      setActiveTurnId((current) => (current === lastTurnId ? current : lastTurnId));
     }
   }, [state.messages, state.pendingApprovals]);
 
   const handleMessagesScroll = () => {
     const element = listRef.current;
-    if (!element) {
+    if (!element || navigatingRef.current) {
       return;
     }
     const distanceToBottom = element.scrollHeight - element.scrollTop - element.clientHeight;
-    followOutputRef.current = distanceToBottom <= 24;
+    followOutputRef.current = distanceToBottom <= FOLLOW_OUTPUT_THRESHOLD_PX;
+    scheduleActiveSync();
+  };
+
+  const selectTurn = (turnId: string) => {
+    const element = listRef.current;
+    if (!element) {
+      return;
+    }
+    const anchor = findTurnAnchor(element, turnId);
+    if (!anchor) {
+      return;
+    }
+    const lastTurnId = turnsRef.current[turnsRef.current.length - 1]?.id ?? null;
+    // 点击最后一轮恢复自动跟随，点击其他轮暂停跟随
+    followOutputRef.current = turnId === lastTurnId;
+    setActiveTurnId(turnId);
+    const maxScrollTop = Math.max(0, element.scrollHeight - element.clientHeight);
+    const targetTop = Math.min(
+      Math.max(
+        0,
+        anchor.getBoundingClientRect().top -
+          element.getBoundingClientRect().top +
+          element.scrollTop -
+          TURN_SCROLL_OFFSET_PX,
+      ),
+      maxScrollTop,
+    );
+    if (Math.abs(targetTop - element.scrollTop) < 1) {
+      return;
+    }
+    stopNavigationRef.current?.();
+    let finished = false;
+    let timer: number | null = null;
+    const finishNavigation = () => {
+      if (finished) {
+        return;
+      }
+      finished = true;
+      navigatingRef.current = false;
+      element.removeEventListener("scrollend", finishNavigation);
+      if (timer !== null) {
+        window.clearTimeout(timer);
+      }
+      if (stopNavigationRef.current === finishNavigation) {
+        stopNavigationRef.current = null;
+      }
+    };
+    navigatingRef.current = true;
+    stopNavigationRef.current = finishNavigation;
+    element.addEventListener("scrollend", finishNavigation, { once: true });
+    timer = window.setTimeout(finishNavigation, TURN_SCROLL_FALLBACK_MS);
+    element.scrollTo({
+      top: targetTop,
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "auto"
+        : "smooth",
+    });
   };
 
   const handleCameraCapture = (file: File) => {
@@ -134,18 +283,29 @@ export function SessionApp() {
   const sessionUsageLines = sessionUsage.breakdown
     ? formatUsageBreakdown(sessionUsage.breakdown)
     : undefined;
+  const resolvedActiveTurnId =
+    activeTurnId && turns.some((turn) => turn.id === activeTurnId)
+      ? activeTurnId
+      : (turns[turns.length - 1]?.id ?? null);
 
   return (
     <ImagePreviewContext.Provider value={{ open: (request) => setImagePreview(request) }}>
-      <div className="agent-root">
+      <div className="agent-root session-root">
         <NoticeBanner notice={notice} onClose={() => setNotice(null)} />
 
         <AskUserContext.Provider value={{ busy: state.busy, answer: answerQuestion }}>
-          <MessageList
-            messages={state.messages}
-            listRef={listRef}
-            onScroll={handleMessagesScroll}
-          />
+          <div className="session-main">
+            <MessageList
+              messages={state.messages}
+              listRef={listRef}
+              onScroll={handleMessagesScroll}
+            />
+            <TurnRail
+              turns={turns}
+              activeTurnId={resolvedActiveTurnId}
+              onSelect={selectTurn}
+            />
+          </div>
         </AskUserContext.Provider>
 
         {state.pendingApprovals.map((request) => (

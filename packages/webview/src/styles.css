@@ -36,6 +36,50 @@ body {
   gap: 10px;
 }
 
+/* 会话布局：消息区与输入区共用居中内容列，两侧留出轮次导航所需的空白 */
+.session-main {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.session-root {
+  --session-content-max-width: 840px;
+  /* 超宽部分只在两侧各留 1/8 作为留白，即此前留白宽度的四分之一 */
+  --session-gutter: max(32px, calc((100% - var(--session-content-max-width)) / 8));
+  /* 输入区比正文内容列左右各宽出 12px，窄面板下至少保留 8px 边距 */
+  --session-composer-gutter: max(8px, calc(var(--session-gutter) - 12px));
+}
+
+.session-root .session-main > .messages {
+  min-width: 0;
+  padding: 10px var(--session-gutter);
+}
+
+.session-root .composer {
+  margin: 0 var(--session-composer-gutter) 8px;
+}
+
+.session-root .composer-stats {
+  margin: 0 var(--session-composer-gutter) 10px;
+}
+
+.session-root .notice {
+  margin: 6px var(--session-gutter) 0;
+}
+
+.session-root .approval-card {
+  margin: 0 var(--session-gutter) 8px;
+}
+
+@media (max-width: 639px) {
+  .session-root {
+    --session-gutter: 16px;
+  }
+}
+
 /* 细滚动条：常显细滑块，无轨道与箭头 */
 /* 重置 VS Code webview 默认层注入的 scrollbar-color，否则原生滚动条会接管并显示箭头 */
 .messages,
@@ -462,6 +506,168 @@ body {
   height: 4px;
   border-radius: 50%;
   background: color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 32%, transparent);
+}
+
+/* 左侧留白中的轮次导航轨 */
+.turn-rail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 4;
+  width: var(--session-gutter);
+  padding: 8px 0;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+@media (min-width: 640px) {
+  .turn-rail {
+    display: flex;
+  }
+}
+
+.turn-rail-list {
+  position: relative;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  max-height: 100%;
+  padding: 4px 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.turn-rail-list::-webkit-scrollbar {
+  display: none;
+}
+
+.turn-rail-item {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 10px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  cursor: pointer;
+}
+
+.turn-rail-item:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder, #007fd4);
+  outline-offset: 1px;
+}
+
+/* 横线刻度：非当前轮为短暗线，当前轮向右延展并提亮 */
+.turn-rail-mark {
+  display: block;
+  width: 12px;
+  height: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 22%, transparent);
+  transition: background-color 0.12s ease, width 0.12s ease;
+}
+
+.turn-rail-item:hover .turn-rail-mark,
+.turn-rail-item:focus-visible .turn-rail-mark {
+  background: color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 45%, transparent);
+}
+
+.turn-rail-item[data-status="error"] .turn-rail-mark {
+  background: var(--vscode-errorForeground, #f48771);
+}
+
+.turn-rail-item.active .turn-rail-mark {
+  width: 20px;
+  background: var(--vscode-foreground, #c8c8c8);
+}
+
+.turn-rail-item.active[data-status="error"] .turn-rail-mark {
+  background: var(--vscode-errorForeground, #f48771);
+}
+
+.turn-rail-item.active[data-status="streaming"] .turn-rail-mark {
+  animation: turn-rail-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes turn-rail-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.turn-rail-tip {
+  position: absolute;
+  z-index: 5;
+  width: 224px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-input-border, rgba(128, 128, 128, 0.35)));
+  background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background, var(--vscode-editor-background)));
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+  transform: translateY(-50%);
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.turn-rail-tip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  opacity: 0.65;
+}
+
+.turn-rail-tip-head.streaming {
+  color: var(--vscode-focusBorder, #007fd4);
+  opacity: 1;
+}
+
+.turn-rail-tip-head.error {
+  color: var(--vscode-errorForeground, #f48771);
+  opacity: 1;
+}
+
+.turn-rail-tip-prompt {
+  font-size: 12px;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.turn-rail-tip-meta {
+  font-size: 11px;
+  opacity: 0.62;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .turn-rail-mark {
+    transition: none;
+  }
+
+  .turn-rail-item.active[data-status="streaming"] .turn-rail-mark {
+    animation: none;
+  }
 }
 
 .message {

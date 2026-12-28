@@ -14,7 +14,7 @@ export function MessageView({ message }: { message: UiMessage }) {
       (part) => part.type === "context" || part.text.trim().length > 0,
     );
     return (
-      <div className="message user-message">
+      <div className="message user-message" data-turn-id={message.id}>
         {message.images && message.images.length > 0 && (
           <div className="message-images">
             {message.images.map((image, index) => (
