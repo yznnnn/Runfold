@@ -13,9 +13,11 @@ import { UsageTip } from "./UsageTip";
 export function AssistantMessageView({ message }: { message: UiAssistantMessage }) {
   const [traceOpen, setTraceOpen] = useState(true);
   const lastStepIndex = message.steps.length - 1;
-  const finalStep = lastStepIndex >= 0 ? message.steps[lastStepIndex] : undefined;
-  // 最后一个 Step 作为本轮最终输出放在执行过程之外，不随「执行过程」一起折叠
-  const traceSteps = message.steps.slice(0, lastStepIndex);
+  // 流式进行中最后一个 Step 仍在执行，按普通步骤留在执行过程内；
+  // 本轮结束后最后一个 Step 才作为最终输出放在执行过程之外，不随「执行过程」一起折叠
+  const finalStep =
+    !message.streaming && lastStepIndex >= 0 ? message.steps[lastStepIndex] : undefined;
+  const traceSteps = message.streaming ? message.steps : message.steps.slice(0, lastStepIndex);
   const traceToolCalls = traceSteps.reduce(
     (total, step) => total + step.toolCalls.length,
     0,
@@ -48,7 +50,7 @@ export function AssistantMessageView({ message }: { message: UiAssistantMessage 
                 step={step}
                 index={index}
                 showHeader
-                isActiveStep={false}
+                isActiveStep={message.streaming && index === traceSteps.length - 1}
               />
             ))}
           </div>
