@@ -1,5 +1,6 @@
 import type { Capability, ToolDefinition } from "@runfold/agent-core";
 import type { McpServerInfo, McpServerStatus, McpToolInfo } from "@runfold/protocol";
+import type { SettingsStore } from "../settings-store.ts";
 import {
   BUILTIN_SEARCH_SERVER,
   McpConfigStore,
@@ -21,7 +22,7 @@ interface ServerRuntime {
 }
 
 export interface McpManagerOptions {
-  dataDir: string;
+  settingsStore: SettingsStore;
   builtinServerPath: string;
   log: (line: string) => void;
 }
@@ -38,7 +39,7 @@ export class McpManager {
   constructor(options: McpManagerOptions) {
     this.log = options.log;
     this.builtinServerPath = options.builtinServerPath;
-    this.store = new McpConfigStore(options.dataDir, options.log);
+    this.store = new McpConfigStore(options.settingsStore, options.log);
   }
 
   onDidChange(listener: () => void): () => void {

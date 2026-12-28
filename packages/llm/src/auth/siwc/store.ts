@@ -58,11 +58,37 @@ function normalizeCredential(raw: unknown): SiwcCredentialRecord | undefined {
   };
 }
 
+/** SIWC 凭据的持久化存储接口：宿主可注入统一 settings.json 适配器，测试/独立使用可用文件实现 */
+export interface SiwcCredentialStorage {
+  read(): Promise<SiwcStoreData | undefined>;
+  write(data: SiwcStoreData): Promise<void>;
+}
+
+/** 把任意持久化结构归一化为 SiwcStoreData；损坏或空数据返回 undefined（按未登录处理） */
+export function normalizeSiwcStoreData(raw: unknown): SiwcStoreData | undefined {
+  if (!raw || typeof raw !== "object") {
+    return undefined;
+  }
+  const parsed = raw as Record<string, unknown>;
+  const extAgentHostId = typeof parsed.extAgentHostId === "string" ? parsed.extAgentHostId : "";
+  const registration = normalizeRegistration(parsed.registration);
+  const credential = normalizeCredential(parsed.credential);
+  if (!extAgentHostId && !registration && !credential) {
+    return undefined;
+  }
+  return {
+    schemaVersion: 1,
+    extAgentHostId,
+    ...(registration ? { registration } : {}),
+    ...(credential ? { credential } : {}),
+  };
+}
+
 /**
  * SIWC 凭据文件存储：单文件保存 host id、账号注册信息与 token 集合。
  * 原子写入并尽量限制为仅当前用户可读写（0600）。
  */
-export class SiwcCredentialStore {
+export class SiwcCredentialStore implements SiwcCredentialStorage {
   constructor(readonly filePath: string) {}
 
   async read(): Promise<SiwcStoreData | undefined> {
@@ -80,22 +106,7 @@ export class SiwcCredentialStore {
     }
     try {
       const parsed = JSON.parse(text) as Record<string, unknown>;
-      if (!parsed || typeof parsed !== "object") {
-        return undefined;
-      }
-      const extAgentHostId =
-        typeof parsed.extAgentHostId === "string" ? parsed.extAgentHostId : "";
-      const registration = normalizeRegistration(parsed.registration);
-      const credential = normalizeCredential(parsed.credential);
-      if (!extAgentHostId && !registration && !credential) {
-        return undefined;
-      }
-      return {
-        schemaVersion: 1,
-        extAgentHostId,
-        ...(registration ? { registration } : {}),
-        ...(credential ? { credential } : {}),
-      };
+      return normalizeSiwcStoreData(parsed);
     } catch {
       // 损坏文件按未登录处理，登录时会重新覆盖
       return undefined;

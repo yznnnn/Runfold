@@ -1,16 +1,13 @@
-import { atomicWriteJson, readJsonWithRetry } from "../storage";
+import type { SettingsStore } from "../settings-store.ts";
 import type { SkillRecord } from "./discovery";
-import { isRecord } from "./frontmatter";
 
-interface SkillsStateFile {
-  schemaVersion: number;
+interface SkillsState {
   disabled: string[];
   approved: string[];
 }
 
 export interface SkillStateStoreOptions {
-  stateFilePath: string;
-  log: (line: string) => void;
+  settingsStore: SettingsStore;
 }
 
 export function currentPlatformName(): string {
@@ -23,30 +20,18 @@ export function currentPlatformName(): string {
   return "linux";
 }
 
-/** 技能启用状态持久化：skills.json 中的 disabled / approved 列表 */
+/** 技能启用状态：统一持久化在 settings.json 的 skills 域（disabled / approved 列表） */
 export class SkillStateStore {
-  private state: SkillsStateFile = { schemaVersion: 1, disabled: [], approved: [] };
+  private state: SkillsState = { disabled: [], approved: [] };
 
   constructor(private readonly options: SkillStateStoreOptions) {}
 
   async load(): Promise<void> {
-    const result = await readJsonWithRetry<Record<string, unknown>>(
-      this.options.stateFilePath,
-      this.options.log,
-    );
-    if (result.status === "ok" && isRecord(result.value)) {
-      this.state = {
-        schemaVersion: 1,
-        disabled: Array.isArray(result.value.disabled)
-          ? result.value.disabled.filter((item): item is string => typeof item === "string")
-          : [],
-        approved: Array.isArray(result.value.approved)
-          ? result.value.approved.filter((item): item is string => typeof item === "string")
-          : [],
-      };
-    } else {
-      this.state = { schemaVersion: 1, disabled: [], approved: [] };
-    }
+    const doc = await this.options.settingsStore.read();
+    this.state = {
+      disabled: [...doc.skills.disabled],
+      approved: [...doc.skills.approved],
+    };
   }
 
   isEnabled(record: SkillRecord): boolean {
@@ -75,19 +60,14 @@ export class SkillStateStore {
       disabled.add(key);
       approved.delete(key);
     }
-    this.state = {
-      schemaVersion: 1,
-      disabled: [...disabled],
-      approved: [...approved],
-    };
-    await this.persist();
+    const next: SkillsState = { disabled: [...disabled], approved: [...approved] };
+    await this.options.settingsStore.update((draft) => {
+      draft.skills = { disabled: [...next.disabled], approved: [...next.approved] };
+    });
+    this.state = next;
   }
 
   private stateKey(record: SkillRecord): string {
     return `${record.source}:${record.name}`;
-  }
-
-  private async persist(): Promise<void> {
-    await atomicWriteJson(this.options.stateFilePath, this.state);
   }
 }

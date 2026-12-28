@@ -8,7 +8,11 @@ export type {
 } from "./types.ts";
 export { SiwcAuthManager } from "./manager.ts";
 export type { SiwcAuthManagerOptions, SiwcLoginOptions } from "./manager.ts";
-export { SiwcCredentialStore } from "./store.ts";
+export {
+  SiwcCredentialStore,
+  normalizeSiwcStoreData,
+  type SiwcCredentialStorage,
+} from "./store.ts";
 export { startCallbackServer } from "./callback-server.ts";
 export type {
   SiwcCallbackResult,

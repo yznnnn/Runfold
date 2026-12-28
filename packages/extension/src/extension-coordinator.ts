@@ -15,6 +15,7 @@ import { ModelSourceService } from "./services/model-source-service";
 import { QuotaService } from "./services/quota-service";
 import { SiwcService } from "./services/siwc-service";
 import { PromptRunner, SessionManager, SessionStore, type SessionRuntime } from "./session";
+import { SettingsStore } from "./settings-store.ts";
 import { SpeechService } from "./speech/speech-service";
 import { SiwcAuthService } from "./siwc-auth-service";
 import { SkillManager } from "./skills/manager";
@@ -28,6 +29,7 @@ const DISABLE_AI_FEATURES_SETTING = "chat.disableAIFeatures";
  * 只负责对象生命周期与依赖装配，具体业务规则由 services 下的服务承担。
  */
 export class ExtensionCoordinator {
+  private readonly settingsStore: SettingsStore;
   private readonly configStore: ConfigStore;
   private readonly siwcAuthService: SiwcAuthService;
   private readonly sessionStore: SessionStore;
@@ -66,15 +68,16 @@ export class ExtensionCoordinator {
     if (proxyUrl) {
       log(`[network] 检测到网络代理 ${describeProxyUrl(proxyUrl)}，模型请求与 ChatGPT 登录将经由代理`);
     }
-    this.configStore = new ConfigStore(context, log);
+    this.settingsStore = new SettingsStore(context, log);
+    this.configStore = new ConfigStore(this.settingsStore);
     this.siwcAuthService = new SiwcAuthService({
-      dataDir: context.globalStorageUri.fsPath,
+      settingsStore: this.settingsStore,
       log,
       fetch: this.modelFetch,
     });
     this.sessionStore = new SessionStore(context.globalStorageUri.fsPath, workspaceRoot, log);
     this.mcpManager = new McpManager({
-      dataDir: context.globalStorageUri.fsPath,
+      settingsStore: this.settingsStore,
       builtinServerPath: path.join(context.extensionUri.fsPath, "dist", "servers", "websearch.js"),
       log,
     });
@@ -82,13 +85,13 @@ export class ExtensionCoordinator {
       builtinDir: path.join(context.extensionUri.fsPath, "skills"),
       userDir: path.join(context.globalStorageUri.fsPath, "skills"),
       projectRoots: workspaceRoot ? [workspaceRoot] : [],
-      stateFilePath: path.join(context.globalStorageUri.fsPath, "skills.json"),
+      settingsStore: this.settingsStore,
       log,
     });
 
     this.browserBridge = new BrowserBridge({
       extensionUri: context.extensionUri,
-      dataDir: context.globalStorageUri.fsPath,
+      settingsStore: this.settingsStore,
       log,
       resolveBesideColumn: (sessionColumn) =>
         this.workspaceActions.resolveBesideColumn(sessionColumn),

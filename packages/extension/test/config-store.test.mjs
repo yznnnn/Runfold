@@ -3,7 +3,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { BrowserSettingsStore } from "../src/browser/settings.ts";
 import { ConfigStore } from "../src/config-store.ts";
+import { McpConfigStore } from "../src/mcp/config.ts";
+import { SettingsStore } from "../src/settings-store.ts";
+import { SkillStateStore } from "../src/skills/state.ts";
 
 function createContext(dir) {
   const globalState = new Map();
@@ -41,7 +45,16 @@ async function withTempStore(run) {
   }
 }
 
-test("旧版单来源 settings 与 credentials 自动迁移为多来源结构", async () => {
+function createStores(context, logs) {
+  const settingsStore = new SettingsStore(context, (line) => logs.push(line));
+  return { settingsStore, configStore: new ConfigStore(settingsStore) };
+}
+
+async function readSettings(dir) {
+  return JSON.parse(await fs.readFile(path.join(dir, "settings.json"), "utf8"));
+}
+
+test("旧版单来源 settings 与 credentials 自动迁移为统一 settings.json", async () => {
   await withTempStore(async ({ dir, logs, context }) => {
     await fs.writeFile(
       path.join(dir, "settings.json"),
@@ -59,7 +72,7 @@ test("旧版单来源 settings 与 credentials 自动迁移为多来源结构", 
       path.join(dir, "credentials.json"),
       JSON.stringify({ schemaVersion: 1, apiKey: "sk-old", searchApiKey: "sk-search" }),
     );
-    const store = new ConfigStore(context, (line) => logs.push(line));
+    const { configStore: store } = createStores(context, logs);
     const sources = await store.listSources();
     assert.equal(sources.length, 1);
     assert.equal(sources[0].name, "MiniMax");
@@ -74,23 +87,26 @@ test("旧版单来源 settings 与 credentials 自动迁移为多来源结构", 
     assert.equal(loaded.apiKey, "sk-old");
     assert.equal(loaded.searchApiKey, "sk-search");
 
-    const settings = JSON.parse(await fs.readFile(path.join(dir, "settings.json"), "utf8"));
-    assert.equal(settings.schemaVersion, 3);
+    const settings = await readSettings(dir);
+    assert.equal(settings.schemaVersion, 4);
     assert.equal(settings.speech.language, "auto");
-    assert.equal(settings.activeSourceId, sources[0].id);
-    assert.equal(settings.sources[0].id, sources[0].id);
-    assert.equal(settings.sources[0].name, "MiniMax");
+    assert.equal(settings.models.activeSourceId, sources[0].id);
+    assert.equal(settings.models.sources[0].id, sources[0].id);
+    assert.equal(settings.models.sources[0].name, "MiniMax");
+    assert.equal(settings.secrets.sourceApiKeys[sources[0].id], "sk-old");
+    assert.equal(settings.secrets.searchApiKey, "sk-search");
+    assert.equal(settings.browser.enabled, false);
+    assert.equal(settings.mcp.servers.websearch.builtin, true);
+    assert.deepEqual(settings.skills, { disabled: [], approved: [] });
 
-    const credentials = JSON.parse(await fs.readFile(path.join(dir, "credentials.json"), "utf8"));
-    assert.equal(credentials.schemaVersion, 2);
-    assert.equal(credentials.sourceApiKeys[sources[0].id], "sk-old");
-    assert.equal(credentials.searchApiKey, "sk-search");
+    const leftovers = await fs.readdir(dir);
+    assert.equal(leftovers.includes("credentials.json"), false);
   });
 });
 
 test("本地语音设置读写：默认值、自定义目录与恢复默认、非法语言忽略", async () => {
-  await withTempStore(async ({ context, logs }) => {
-    const store = new ConfigStore(context, (line) => logs.push(line));
+  await withTempStore(async ({ dir, context, logs }) => {
+    const { configStore: store } = createStores(context, logs);
     assert.deepEqual(await store.getSpeechSettings(), { language: "auto" });
 
     const customDir = path.join(context.globalStorageUri.fsPath, "my-models");
@@ -99,28 +115,32 @@ test("本地语音设置读写：默认值、自定义目录与恢复默认、�
     assert.equal(updated.language, "zh");
     assert.deepEqual(await store.getSpeechSettings(), { language: "zh", modelDir: customDir });
 
-    // 读取 v2 旧设置时自动补齐 speech 并升级 schemaVersion
-    const raw = JSON.parse(
-      await fs.readFile(path.join(context.globalStorageUri.fsPath, "settings.json"), "utf8"),
+    // 读取 v3 旧设置时自动补齐 speech 并升级为统一 v4 结构
+    const raw = await readSettings(dir);
+    await fs.writeFile(
+      path.join(dir, "settings.json"),
+      JSON.stringify({
+        schemaVersion: 3,
+        activeSourceId: raw.models.activeSourceId,
+        searchProvider: raw.models.searchProvider,
+        sources: raw.models.sources,
+      }),
     );
-    raw.schemaVersion = 2;
-    delete raw.speech;
-    await fs.writeFile(path.join(context.globalStorageUri.fsPath, "settings.json"), JSON.stringify(raw));
-    assert.deepEqual(await store.getSpeechSettings(), { language: "auto" });
-    const migrated = JSON.parse(
-      await fs.readFile(path.join(context.globalStorageUri.fsPath, "settings.json"), "utf8"),
-    );
-    assert.equal(migrated.schemaVersion, 3);
+    const { configStore: reloaded } = createStores(context, logs);
+    assert.deepEqual(await reloaded.getSpeechSettings(), { language: "auto" });
+    const migrated = await readSettings(dir);
+    assert.equal(migrated.schemaVersion, 4);
+    assert.equal(migrated.speech.language, "auto");
 
-    const reset = await store.updateSpeechSettings({ modelDir: null, language: "invalid" });
+    const reset = await reloaded.updateSpeechSettings({ modelDir: null, language: "invalid" });
     assert.equal(reset.modelDir, undefined);
     assert.equal(reset.language, "auto");
   });
 });
 
 test("来源增删改切与按来源隔离 API Key", async () => {
-  await withTempStore(async ({ context, logs }) => {
-    const store = new ConfigStore(context, (line) => logs.push(line));
+  await withTempStore(async ({ dir, context, logs }) => {
+    const { configStore: store } = createStores(context, logs);
     const initial = await store.listSources();
     assert.equal(initial.length, 1);
     assert.equal(initial[0].active, true);
@@ -174,17 +194,15 @@ test("来源增删改切与按来源隔离 API Key", async () => {
     assert.equal(sources[0].id, mockId);
     await assert.rejects(() => store.deleteSource(mockId), /至少保留一个模型来源/);
 
-    const credentials = JSON.parse(
-      await fs.readFile(path.join(context.globalStorageUri.fsPath, "credentials.json"), "utf8"),
-    );
-    assert.equal(credentials.sourceApiKeys[created.source.id], undefined);
-    assert.equal(credentials.sourceApiKeys[mockId], "sk-mock");
+    const settings = await readSettings(dir);
+    assert.equal(settings.secrets.sourceApiKeys[created.source.id], undefined);
+    assert.equal(settings.secrets.sourceApiKeys[mockId], "sk-mock");
   });
 });
 
 test("复制来源复用连接与 Key 且保持原激活来源，仅编辑连接参数不重置模型状态", async () => {
-  await withTempStore(async ({ context, logs }) => {
-    const store = new ConfigStore(context, (line) => logs.push(line));
+  await withTempStore(async ({ dir, context, logs }) => {
+    const { configStore: store } = createStores(context, logs);
 
     const created = await store.saveSource({
       provider: "minimax",
@@ -227,17 +245,15 @@ test("复制来源复用连接与 Key 且保持原激活来源，仅编辑连接
     assert.equal(sources.length, 4);
     assert.equal(sources.find((item) => item.id === minimaxId).active, true);
     // 复制出的来源拿到同一份 Key 的独立副本
-    const credentials = JSON.parse(
-      await fs.readFile(path.join(context.globalStorageUri.fsPath, "credentials.json"), "utf8"),
-    );
-    assert.equal(credentials.sourceApiKeys[duplicated.id], "sk-mini");
+    const settings = await readSettings(dir);
+    assert.equal(settings.secrets.sourceApiKeys[duplicated.id], "sk-mini");
     await assert.rejects(() => store.duplicateSource("missing"), /要复制的模型来源不存在/);
   });
 });
 
 test("全局联网搜索设置独立保存且不影响来源列表", async () => {
   await withTempStore(async ({ context, logs }) => {
-    const store = new ConfigStore(context, (line) => logs.push(line));
+    const { configStore: store } = createStores(context, logs);
     const before = await store.listSources();
     await store.saveGlobalSettings({ searchProvider: "off" });
     assert.equal((await store.load()).config.searchProvider, "off");
@@ -248,5 +264,135 @@ test("全局联网搜索设置独立保存且不影响来源列表", async () =>
     const after = await store.listSources();
     assert.equal(after.length, before.length);
     assert.equal(after[0].id, before[0].id);
+  });
+});
+
+test("旧分散文件一次性迁移到单文件各域，后续各域写入互不覆盖", async () => {
+  await withTempStore(async ({ dir, logs, context }) => {
+    const sourceId = "11111111-1111-4111-8111-111111111111";
+    await fs.writeFile(
+      path.join(dir, "settings.json"),
+      JSON.stringify({
+        schemaVersion: 3,
+        activeSourceId: sourceId,
+        searchProvider: "deepseek",
+        sources: [
+          {
+            id: sourceId,
+            name: "MiniMax",
+            provider: "minimax",
+            baseUrl: "https://api.minimax.cn/v1",
+            model: "DeepSeek-Flash",
+            supportsVision: true,
+            contextWindow: 1_048_576,
+            updatedAt: 1,
+          },
+        ],
+        speech: { language: "zh" },
+      }),
+    );
+    await fs.writeFile(
+      path.join(dir, "credentials.json"),
+      JSON.stringify({ schemaVersion: 2, sourceApiKeys: { [sourceId]: "sk-source" }, searchApiKey: "sk-search" }),
+    );
+    await fs.writeFile(
+      path.join(dir, "siwc.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        extAgentHostId: "urn:uuid:host-1",
+        registration: { clientId: "oaiapp_test", email: "user@example.com" },
+      }),
+    );
+    await fs.writeFile(
+      path.join(dir, "mcp.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        servers: {
+          demo: { command: "node", args: ["server.js"], env: { TOKEN: "t" } },
+          websearch: { enabled: false, description: "自定义描述" },
+        },
+      }),
+    );
+    await fs.writeFile(path.join(dir, "browser.json"), JSON.stringify({ schemaVersion: 1, enabled: true }));
+    await fs.writeFile(
+      path.join(dir, "skills.json"),
+      JSON.stringify({ schemaVersion: 1, disabled: ["user:foo"], approved: ["project:bar"] }),
+    );
+
+    const { settingsStore, configStore } = createStores(context, logs);
+
+    const doc = await settingsStore.read();
+    assert.equal(doc.schemaVersion, 4);
+    assert.equal(doc.models.activeSourceId, sourceId);
+    assert.equal(doc.models.sources[0].name, "MiniMax");
+    assert.equal(doc.speech.language, "zh");
+    assert.equal(doc.secrets.sourceApiKeys[sourceId], "sk-source");
+    assert.equal(doc.secrets.searchApiKey, "sk-search");
+    assert.equal(doc.secrets.siwc.extAgentHostId, "urn:uuid:host-1");
+    assert.equal(doc.mcp.servers.demo.command, "node");
+    assert.deepEqual(doc.mcp.servers.demo.env, { TOKEN: "t" });
+    assert.equal(doc.mcp.servers.websearch.enabled, false);
+    assert.equal(doc.mcp.servers.websearch.description, "自定义描述");
+    assert.equal(doc.browser.enabled, true);
+    assert.deepEqual(doc.skills, { disabled: ["user:foo"], approved: ["project:bar"] });
+
+    const leftovers = await fs.readdir(dir);
+    for (const legacy of ["credentials.json", "siwc.json", "mcp.json", "browser.json", "skills.json"]) {
+      assert.equal(leftovers.includes(legacy), false, `${legacy} 应被清理`);
+    }
+
+    // 各域通过同一个 SettingsStore 更新，互不覆盖其他域
+    const mcpStore = new McpConfigStore(settingsStore, (line) => logs.push(line));
+    await mcpStore.load();
+    await mcpStore.setEnabled("demo", false);
+    const browserStore = new BrowserSettingsStore(settingsStore);
+    await browserStore.saveEnabled(false);
+    const skillStore = new SkillStateStore({ settingsStore });
+    await skillStore.load();
+    await skillStore.setEnabled(
+      { source: "user", name: "foo" },
+      true,
+    );
+    await configStore.saveGlobalSettings({ searchProvider: "off" });
+
+    const persisted = await readSettings(dir);
+    assert.equal(persisted.models.searchProvider, "off");
+    assert.equal(persisted.speech.language, "zh");
+    assert.equal(persisted.secrets.sourceApiKeys[sourceId], "sk-source");
+    assert.equal(persisted.secrets.searchApiKey, "sk-search");
+    assert.equal(persisted.secrets.siwc.extAgentHostId, "urn:uuid:host-1");
+    assert.equal(persisted.mcp.servers.demo.enabled, false);
+    assert.equal(persisted.browser.enabled, false);
+    assert.deepEqual(persisted.skills, { disabled: [], approved: ["project:bar"] });
+
+    // 并发更新不同域也按写队列串行合并，不互相覆盖
+    await Promise.all([
+      configStore.saveGlobalSettings({ searchProvider: "deepseek" }),
+      browserStore.saveEnabled(true),
+      mcpStore.setEnabled("demo", true),
+      skillStore.setEnabled({ source: "project", name: "bar" }, false),
+    ]);
+    const afterConcurrent = await readSettings(dir);
+    assert.equal(afterConcurrent.models.searchProvider, "deepseek");
+    assert.equal(afterConcurrent.browser.enabled, true);
+    assert.equal(afterConcurrent.mcp.servers.demo.enabled, true);
+    assert.equal(afterConcurrent.secrets.sourceApiKeys[sourceId], "sk-source");
+    assert.equal(afterConcurrent.secrets.searchApiKey, "sk-search");
+    assert.equal(afterConcurrent.secrets.siwc.extAgentHostId, "urn:uuid:host-1");
+    assert.deepEqual(afterConcurrent.skills, { disabled: ["project:bar"], approved: [] });
+  });
+});
+
+test("旧配置中的 disableCopilotChat 在迁移时被清理并返回给启动逻辑", async () => {
+  await withTempStore(async ({ dir, logs, context }) => {
+    await fs.writeFile(
+      path.join(dir, "settings.json"),
+      JSON.stringify({ schemaVersion: 1, provider: "mock", disableCopilotChat: true }),
+    );
+    const { configStore } = createStores(context, logs);
+    assert.equal(await configStore.consumeLegacyCopilotChatPreference(), true);
+    const settings = await readSettings(dir);
+    assert.equal(settings.schemaVersion, 4);
+    assert.equal("disableCopilotChat" in settings, false);
   });
 });

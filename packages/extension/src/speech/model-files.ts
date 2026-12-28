@@ -15,9 +15,9 @@ export interface SpeechModelPaths {
   tokensPath: string;
 }
 
-/** 默认模型目录：<globalStorage>/speech-models/sense-voice-int8 */
+/** 默认模型目录：<globalStorage>/resources/speech-models/sense-voice-int8 */
 export function defaultSpeechModelDir(globalStorageDir: string): string {
-  return path.join(globalStorageDir, "speech-models", SPEECH_MODEL_ID);
+  return path.join(globalStorageDir, "resources", "speech-models", SPEECH_MODEL_ID);
 }
 
 export function speechModelPaths(modelDir: string): SpeechModelPaths {

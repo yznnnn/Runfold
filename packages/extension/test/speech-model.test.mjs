@@ -5,6 +5,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { ConfigStore } from "../src/config-store.ts";
+import { SettingsStore } from "../src/settings-store.ts";
 import {
   defaultSpeechModelDir,
   isSpeechModelInstalled,
@@ -25,7 +26,7 @@ async function withTempDir(run) {
 test("模型目录约定与安装检测：model.int8.onnx 与 tokens.txt 同时存在且体积达标才视为已安装", async () => {
   await withTempDir(async (dir) => {
     const modelDir = defaultSpeechModelDir(dir);
-    assert.equal(modelDir, path.join(dir, "speech-models", "sense-voice-int8"));
+    assert.equal(modelDir, path.join(dir, "resources", "speech-models", "sense-voice-int8"));
     assert.equal(await isSpeechModelInstalled(modelDir), false);
 
     const paths = speechModelPaths(modelDir);
@@ -106,7 +107,7 @@ test("SpeechService 状态与设置：默认目录、自定义目录切换、恢
 
     const globalState = new Map();
     const secrets = new Map();
-    const configStore = new ConfigStore(
+    const settingsStore = new SettingsStore(
       {
         globalStorageUri: { fsPath: path.join(dataDir, "storage") },
         globalState: {
@@ -128,6 +129,7 @@ test("SpeechService 状态与设置：默认目录、自定义目录切换、恢
       },
       () => {},
     );
+    const configStore = new ConfigStore(settingsStore);
     const customDir = path.join(dataDir, "custom-model");
     const statuses = [];
     const service = new SpeechService({
@@ -192,5 +194,70 @@ test("模型下载：哈希不匹配时报错且不留下目标文件或临时�
       /校验失败/,
     );
     assert.deepEqual(await fs.readdir(dir), []);
+  });
+});
+
+test("旧版 speech-models 目录与指向旧默认目录的 modelDir 在加载时迁移到 resources/", async () => {
+  await withTempDir(async (dir) => {
+    const oldModelDir = path.join(dir, "speech-models", "sense-voice-int8");
+    await fs.mkdir(oldModelDir, { recursive: true });
+    await fs.writeFile(path.join(oldModelDir, "model.int8.onnx"), Buffer.alloc(16));
+    const activeSourceId = "22222222-2222-4222-8222-222222222222";
+    await fs.writeFile(
+      path.join(dir, "settings.json"),
+      JSON.stringify({
+        schemaVersion: 3,
+        activeSourceId,
+        searchProvider: "deepseek",
+        sources: [
+          {
+            id: activeSourceId,
+            name: "Mock",
+            provider: "mock",
+            baseUrl: "https://api.openai.com/v1",
+            model: "gpt-4o-mini",
+            supportsVision: true,
+            contextWindow: 128000,
+            updatedAt: 1,
+          },
+        ],
+        speech: { language: "auto", modelDir: oldModelDir },
+      }),
+    );
+    const globalState = new Map();
+    const secrets = new Map();
+    const settingsStore = new SettingsStore(
+      {
+        globalStorageUri: { fsPath: dir },
+        globalState: {
+          get: (key) => globalState.get(key),
+          update: async (key, value) => {
+            if (value === undefined) {
+              globalState.delete(key);
+            } else {
+              globalState.set(key, value);
+            }
+          },
+        },
+        secrets: {
+          get: async (key) => secrets.get(key),
+          delete: async (key) => {
+            secrets.delete(key);
+          },
+        },
+      },
+      () => {},
+    );
+    const configStore = new ConfigStore(settingsStore);
+    assert.deepEqual(await configStore.getSpeechSettings(), { language: "auto" });
+    assert.equal(await isSpeechModelInstalled(defaultSpeechModelDir(dir)), false);
+    assert.equal(
+      await fs.access(path.join(dir, "resources", "speech-models", "sense-voice-int8", "model.int8.onnx")).then(
+        () => true,
+        () => false,
+      ),
+      true,
+    );
+    assert.equal(await fs.access(path.join(dir, "speech-models")).then(() => true, () => false), false);
   });
 });

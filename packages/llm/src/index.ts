@@ -107,6 +107,7 @@ export {
   SiwcAuthError,
   SiwcAuthManager,
   SiwcCredentialStore,
+  normalizeSiwcStoreData,
   startCallbackServer,
   verifyIdToken,
 } from "./auth/siwc/index.ts";
@@ -116,6 +117,7 @@ export type {
   SiwcCallbackResult,
   SiwcCallbackServer,
   SiwcCredentialRecord,
+  SiwcCredentialStorage,
   SiwcLoginOptions,
   SiwcRegistration,
   SiwcStatus,

@@ -10,6 +10,7 @@ import {
   SiwcAuthError,
   SiwcAuthManager,
   SiwcCredentialStore,
+  normalizeSiwcStoreData,
   buildAuthorizeUrl,
   createPkcePair,
   exchangeAuthorizationCode,
@@ -258,6 +259,8 @@ test("凭据存储：原子读写、损坏文件按未登录处理", async () =>
     };
     await store.write(data);
     assert.deepEqual(await store.read(), data);
+    assert.deepEqual(normalizeSiwcStoreData(data), data);
+    assert.equal(normalizeSiwcStoreData({ extAgentHostId: "" }), undefined);
 
     await fs.writeFile(temp.filePath, "not-json", "utf8");
     assert.equal(await store.read(), undefined);

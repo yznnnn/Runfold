@@ -12,7 +12,7 @@ import {
   revokeRefreshToken,
   type SiwcTokenResponse,
 } from "./oauth.ts";
-import { SiwcCredentialStore } from "./store.ts";
+import { SiwcCredentialStore, type SiwcCredentialStorage } from "./store.ts";
 import {
   SiwcAuthError,
   type SiwcCredentialRecord,
@@ -43,8 +43,10 @@ export interface SiwcLoginOptions {
 }
 
 export interface SiwcAuthManagerOptions {
-  /** 凭据文件路径（宿主传入，如 <globalStorageUri>/siwc.json） */
-  filePath: string;
+  /** 凭据文件路径（宿主未注入 store 时使用，如 <globalStorageUri>/siwc.json） */
+  filePath?: string;
+  /** 宿主注入的凭据存储（如统一 settings.json 的 secrets.siwc 域），优先于 filePath */
+  store?: SiwcCredentialStorage;
   fetchImpl?: typeof fetch;
   /** 测试注入：替换 ID token 校验实现 */
   verifyIdToken?: (
@@ -67,14 +69,20 @@ function parseScopes(scope: string | undefined): string[] {
  * 短期 access token 自动刷新（串行锁 + refresh token 轮换落盘）以及登出吊销。
  */
 export class SiwcAuthManager {
-  private readonly store: SiwcCredentialStore;
+  private readonly store: SiwcCredentialStorage;
   private data?: SiwcStoreData;
   private loading?: Promise<SiwcStoreData>;
   private pendingLogin?: Promise<SiwcStatus>;
   private refreshPromise?: Promise<string>;
 
   constructor(private readonly options: SiwcAuthManagerOptions) {
-    this.store = new SiwcCredentialStore(options.filePath);
+    if (options.store) {
+      this.store = options.store;
+    } else if (options.filePath) {
+      this.store = new SiwcCredentialStore(options.filePath);
+    } else {
+      throw new SiwcAuthError("缺少 SIWC 凭据存储配置", "storage");
+    }
   }
 
   private get now(): number {

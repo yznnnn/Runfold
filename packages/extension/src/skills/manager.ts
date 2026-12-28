@@ -1,6 +1,7 @@
 import * as path from "node:path";
 import type { Capability, ToolDefinition } from "@runfold/agent-core";
 import type { SkillContentResult, SkillInfo, SkillSource } from "@runfold/protocol";
+import type { SettingsStore } from "../settings-store.ts";
 import { discoverSkills, type SkillDirectory, type SkillRecord } from "./discovery";
 import { currentPlatformName, SkillStateStore } from "./state";
 import {
@@ -21,7 +22,7 @@ export interface SkillManagerOptions {
   builtinDir: string;
   userDir: string;
   projectRoots: string[];
-  stateFilePath: string;
+  settingsStore: SettingsStore;
   log: (line: string) => void;
   platform?: string;
 }
@@ -48,8 +49,7 @@ export class SkillManager {
       path.join(root, ".github", "skills"),
     ]);
     this.stateStore = new SkillStateStore({
-      stateFilePath: options.stateFilePath,
-      log: options.log,
+      settingsStore: options.settingsStore,
     });
   }
 

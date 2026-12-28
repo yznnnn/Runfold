@@ -1,30 +1,45 @@
-import * as path from "node:path";
 import * as vscode from "vscode";
 import {
   SiwcAuthManager,
   fetchProviderModels,
+  normalizeSiwcStoreData,
   type ModelMetadata,
+  type SiwcCredentialStorage,
   type SiwcLoginOptions,
   type SiwcStatus,
+  type SiwcStoreData,
 } from "@runfold/llm";
+import type { SettingsStore } from "./settings-store.ts";
 
 export interface SiwcAuthServiceOptions {
-  dataDir: string;
+  settingsStore: SettingsStore;
   log: (line: string) => void;
   /** 可选：经代理转发的 fetch 实现 */
   fetch?: typeof fetch;
 }
 
 /**
- * 宿主侧 SIWC 认证服务：封装凭据存储路径、系统浏览器授权与模型列表拉取，
- * 具体的 OAuth 流程与 token 生命周期由 @runfold/llm 的 SiwcAuthManager 负责。
+ * 宿主侧 SIWC 认证服务：把统一 settings.json 的 secrets.siwc 域适配为凭据存储，
+ * 并封装系统浏览器授权与模型列表拉取；具体 OAuth 流程与 token 生命周期由 @runfold/llm 负责。
  */
 export class SiwcAuthService {
   private readonly manager: SiwcAuthManager;
 
   constructor(private readonly options: SiwcAuthServiceOptions) {
+    const settingsStore = options.settingsStore;
+    const credentialStore: SiwcCredentialStorage = {
+      read: async () => {
+        const doc = await settingsStore.read();
+        return normalizeSiwcStoreData(doc.secrets.siwc);
+      },
+      write: async (data: SiwcStoreData) => {
+        await settingsStore.update((draft) => {
+          draft.secrets.siwc = data;
+        });
+      },
+    };
     this.manager = new SiwcAuthManager({
-      filePath: path.join(options.dataDir, "siwc.json"),
+      store: credentialStore,
       log: (line) => options.log(line),
       ...(options.fetch ? { fetchImpl: options.fetch } : {}),
     });

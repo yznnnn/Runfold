@@ -1,5 +1,4 @@
-import * as path from "node:path";
-import { atomicWriteJson, readJsonWithRetry } from "../storage";
+import type { SettingsStore } from "../settings-store.ts";
 
 export const BUILTIN_SEARCH_SERVER = "websearch";
 export const BUILTIN_SEARCH_DESCRIPTION = "内置多引擎联网搜索（免 API Key，作为联网搜索兜底）";
@@ -96,45 +95,43 @@ function normalizeBuiltinServer(raw: unknown): McpServerConfig {
   };
 }
 
+/** 归一化 MCP 配置域（兼容旧 mcp.json 的 { schemaVersion, servers } 结构） */
+export function normalizeMcpConfig(raw: unknown, log: (line: string) => void): McpConfigFile {
+  const servers: Record<string, McpServerConfig> = {};
+  const record = isRecord(raw) ? raw : undefined;
+  const rawServers = record && isRecord(record.servers) ? record.servers : {};
+  for (const [name, serverRaw] of Object.entries(rawServers)) {
+    if (!SERVER_NAME_PATTERN.test(name)) {
+      log(`[mcp] 忽略非法服务器名：${name}`);
+      continue;
+    }
+    if (name === BUILTIN_SEARCH_SERVER) {
+      continue;
+    }
+    const normalized = normalizeCustomServer(name, serverRaw);
+    if (normalized) {
+      servers[name] = normalized;
+    } else {
+      log(`[mcp] 忽略无效服务器配置：${name}（缺少 command）`);
+    }
+  }
+  servers[BUILTIN_SEARCH_SERVER] = normalizeBuiltinServer(rawServers[BUILTIN_SEARCH_SERVER]);
+  return { schemaVersion: SCHEMA_VERSION, servers };
+}
+
 export class McpConfigStore {
-  readonly filePath: string;
-  private config: McpConfigFile = { schemaVersion: SCHEMA_VERSION, servers: {} };
+  private config: McpConfigFile;
 
   constructor(
-    dataDir: string,
+    private readonly settingsStore: SettingsStore,
     private readonly log: (line: string) => void,
   ) {
-    this.filePath = path.join(dataDir, "mcp.json");
+    this.config = normalizeMcpConfig(undefined, log);
   }
 
   async load(): Promise<McpConfigFile> {
-    const result = await readJsonWithRetry<Record<string, unknown>>(this.filePath, this.log);
-    const servers: Record<string, McpServerConfig> = {};
-    if (result.status === "ok" && isRecord(result.value)) {
-      const rawServers = isRecord(result.value.servers) ? result.value.servers : {};
-      for (const [name, raw] of Object.entries(rawServers)) {
-        if (!SERVER_NAME_PATTERN.test(name)) {
-          this.log(`[mcp] 忽略非法服务器名：${name}`);
-          continue;
-        }
-        if (name === BUILTIN_SEARCH_SERVER) {
-          continue;
-        }
-        const normalized = normalizeCustomServer(name, raw);
-        if (normalized) {
-          servers[name] = normalized;
-        } else {
-          this.log(`[mcp] 忽略无效服务器配置：${name}（缺少 command）`);
-        }
-      }
-    }
-    const previousBuiltin =
-      result.status === "ok" && isRecord(result.value) && isRecord(result.value.servers)
-        ? result.value.servers[BUILTIN_SEARCH_SERVER]
-        : undefined;
-    servers[BUILTIN_SEARCH_SERVER] = normalizeBuiltinServer(previousBuiltin);
-    this.config = { schemaVersion: SCHEMA_VERSION, servers };
-    await this.persist();
+    const doc = await this.settingsStore.read();
+    this.config = normalizeMcpConfig(doc.mcp, this.log);
     return this.config;
   }
 
@@ -189,12 +186,19 @@ export class McpConfigStore {
     if (errors.length > 0) {
       throw new Error(`配置存在错误：${errors.join("；")}`);
     }
-    const builtin = normalizeBuiltinServer(this.config.servers[BUILTIN_SEARCH_SERVER]);
-    this.config = {
+    const next: McpConfigFile = {
       schemaVersion: SCHEMA_VERSION,
-      servers: { ...servers, [BUILTIN_SEARCH_SERVER]: builtin },
+      servers: {
+        ...servers,
+        [BUILTIN_SEARCH_SERVER]: normalizeBuiltinServer(
+          this.config.servers[BUILTIN_SEARCH_SERVER],
+        ),
+      },
     };
-    await this.persist();
+    await this.settingsStore.update((draft) => {
+      draft.mcp = { servers: structuredClone(next.servers) };
+    });
+    this.config = next;
   }
 
   async setEnabled(name: string, enabled: boolean): Promise<void> {
@@ -202,11 +206,11 @@ export class McpConfigStore {
     if (!server) {
       throw new Error(`未找到 MCP 服务器：${name}`);
     }
-    server.enabled = enabled;
-    await this.persist();
-  }
-
-  private async persist(): Promise<void> {
-    await atomicWriteJson(this.filePath, this.config);
+    const servers = structuredClone(this.config.servers);
+    servers[name].enabled = enabled;
+    await this.settingsStore.update((draft) => {
+      draft.mcp = { servers };
+    });
+    this.config = { ...this.config, servers };
   }
 }
