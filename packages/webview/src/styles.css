@@ -476,10 +476,11 @@ body {
 
 .user-message .bubble {
   max-width: 92%;
-  padding: 6px 9px;
-  border-radius: 8px 8px 2px 8px;
-  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.3));
-  background: var(--vscode-input-background, rgba(128, 128, 128, 0.15));
+  padding: 8px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-input-border, rgba(128, 128, 128, 0.35)));
+  background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background, var(--vscode-editor-background)));
+  box-shadow: 0 2px 9px rgba(0, 0, 0, 0.08);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
