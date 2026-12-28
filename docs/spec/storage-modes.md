@@ -7,7 +7,7 @@
 ### 1.1 目标
 
 - 支持三种可切换模式：**本地模式**（纯离线自用）、**客户端模式**（接入中心服务器）、**服务器模式**（本机作为中心服务器）。
-- 任意模式下活跃数据目录的内部结构完全一致，都包含 `settings.json`、`skills/`、`resources/`、`sessions/machines/<machineKey>/<workspaceKey>/`。
+- 任意模式下活跃数据目录的内部结构完全一致，都包含 `settings.json`、`skills/`、`resources/`、`sessions/<machineKey>/<workspaceKey>/`。
 - 所有机器的会话集中归档到中心服务器，便于统一复盘；提供服务器端网页管理页，按机器 / 工作区浏览全部历史会话。
 - 中心服务器可下载语音模型等资源，并向客户端分发；客户端优先从中心获取并校验，缓存到本机。
 - 客户端模式首次连接以服务器配置为准，本地原有本地模式数据保持不变作为备份；客户端断网时仅保留本地缓存只读能力。
@@ -155,18 +155,17 @@
 │     ├─ model.int8.onnx
 │     └─ tokens.txt
 └─ sessions/
-   └─ machines/
-      └─ <machineKey>/
-         ├─ machine.json                  # 可选：服务端注册的机器元数据
-         └─ <workspaceKey>/
-            ├─ index.json                 # 会话列表摘要
-            ├─ <session-id>.jsonl         # 单会话事件日志
-            └─ <session-id>.assets/       # 内容寻址图片附件
-               └─ <asset>
+   └─ <machineKey>/
+      ├─ machine.json                     # 可选：服务端注册的机器元数据
+      └─ <workspaceKey>/
+         ├─ index.json                    # 会话列表摘要
+         ├─ <session-id>.jsonl            # 单会话事件日志
+         └─ <session-id>.assets/          # 内容寻址图片附件
+            └─ <asset>
 ```
 
 - `settings.json` 继续由 `SettingsStore` 读写，分 `models` / `speech` / `browser` / `mcp` / `skills` / `secrets` 域，格式与现有实现一致（见 `persistence.md`）。
-- `SessionStore` 根目录由原来的 `sessions/<workspaceKey>` 改为 `sessions/machines/<machineKey>/<workspaceKey>`；会话日志格式、`index.json`、附件命名规则不变。
+- `SessionStore` 根目录由原来的 `sessions/<workspaceKey>` 改为 `sessions/<machineKey>/<workspaceKey>`；会话日志格式、`index.json`、附件命名规则不变。
 - `machine.json`（服务端注册信息，可选）：
 
 ```json
@@ -180,7 +179,7 @@
 
 由客户端 / 服务器本机在连接或启动服务器时通过注册接口写入；本地模式的机器目录不要求存在。中心复盘页据此展示机器名。
 
-- 每个 `dataDir` 内只有本机命名空间 `machines/<machineKey>/` 属于本机写入；服务器 `dataDir` 额外包含所有接入客户端的机器命名空间，均由各自机器写入。
+- 每个 `dataDir` 内只有本机命名空间 `sessions/<machineKey>/` 属于本机写入；服务器 `dataDir` 额外包含所有接入客户端的机器命名空间，均由各自机器写入。
 - 本机目录建议布局：
 
 ```text
@@ -205,13 +204,13 @@
   → 解析当前模式活跃 dataDir
   → 目录不存在则创建，并创建基础目录（skills/、resources/ 按需）
   → 进入本地模式：settings.json 在首次读写时写入默认 v4 结构；
-    sessions/machines/<machineKey>/<workspaceKey>/ 在首次创建会话时按需创建
+    sessions/<machineKey>/<workspaceKey>/ 在首次创建会话时按需创建
 ```
 
 初始化与不兼容处理：
 
 - 任何模式下活跃 `dataDir` 内部结构必须符合第 5 节布局；`settings.json`、会话 JSONL、附件等格式沿用现有实现。
-- 若活跃 `dataDir` 中已存在旧版根布局（例如根下直接有 `sessions/<workspaceKey>/`、`speech-models/`、`credentials.json` 等）或其他不兼容内容：启动时记录 `[storage]` 警告，并在实例配置界面提示“数据目录结构不兼容，请清空目录或更换数据目录”；**不自动读取、移动、合并或删除**。
+- 若活跃 `dataDir` 中已存在旧版根布局（例如 `sessions/<workspaceKey>/` 下直接有 `index.json` / `*.jsonl`、根下有 `speech-models/`、`credentials.json` 等）或其他不兼容内容：启动时记录 `[storage]` 警告，并在实例配置界面提示“数据目录结构不兼容，请清空目录或更换数据目录”；**不自动读取、移动、合并或删除**。
 - 开发阶段重置数据：停止扩展后删除 `instance.json` 与对应数据目录（`local/`、`client/` 或服务器 `dataDir`）即可重新初始化。
 - 服务器模式自定义 `server.dataDir` 为新建空目录时直接按统一结构创建，不包含历史兼容逻辑；客户端缓存目录首次连接后由服务器同步填充。
 
@@ -298,7 +297,7 @@
 
 - `PUT /api/v1/machines/:machineKey`
   - 请求体：`{ "name": "机器名", "platform": "win32|linux|darwin" }`。
-  - 服务端写入 `sessions/machines/<machineKey>/machine.json`，`lastSeenAt` 取服务端当前时间。
+  - 服务端写入 `sessions/<machineKey>/machine.json`，`lastSeenAt` 取服务端当前时间。
   - `200` 返回写入后的注册信息。
 
 #### 会话（客户端命名空间）
@@ -326,7 +325,7 @@
 #### 中心归档（只读，供管理页使用）
 
 - `GET /api/v1/archive/sessions`
-  - 服务端扫描 `sessions/machines/*/*/index.json`（缺失时可扫描 `.jsonl` 重建摘要，不写回），返回：
+  - 服务端扫描 `sessions/*/*/index.json`（缺失时可扫描 `.jsonl` 重建摘要，不写回），返回：
 
 ```json
 {
@@ -412,7 +411,7 @@
   - `settings.json`：服务器最近一次成功读取 / 写入的副本；
   - `skills/`：服务器技能包缓存，普通用户手工放这里的文件在客户端模式下不作为权威（下一次同步可能被覆盖）；
   - `resources/`：按需下载的资源缓存；
-  - `sessions/machines/<本机 machineKey>/<当前 workspaceKey>/`：本机当前目录的已拉取会话日志、索引与附件缓存。
+  - `sessions/<本机 machineKey>/<当前 workspaceKey>/`：本机当前目录的已拉取会话日志、索引与附件缓存。
 - 其他机器 / 其他工作区的会话不缓存到客户端，只在服务器管理页查看。
 
 ### 8.3 配置写入与冲突重试
@@ -455,7 +454,7 @@ for attempt in 1..3:
     - 索引：`PUT .../index` 带 `If-Match` / `If-None-Match: *`；`412` 时重新 `GET` 索引后重新应用本次索引变化（标题、activeSessionId、stepCount、删除等）并重试，最多 3 次；
     - 删除：`DELETE` 成功后删除本地缓存会话与附件目录。
   - 任一步网络失败：不更新本地缓存，错误向上抛出，复用现有持久化失败提示机制，告知用户当前无法连接中心服务器。
-- **本机机器标识**：会话根路径始终为 `machines/<本机 machineKey>/<workspaceKey>`；新机器天然是全新命名空间，不会与旧机器冲突；同一机器同一目录沿用现有行为。
+- **本机机器标识**：会话根路径始终为 `sessions/<本机 machineKey>/<workspaceKey>`；新机器天然是全新命名空间，不会与旧机器冲突；同一机器同一目录沿用现有行为。
 
 ### 8.6 离线能力矩阵
 
@@ -521,7 +520,7 @@ for attempt in 1..3:
 |---|---|
 | [extension-coordinator.ts](../../packages/extension/src/extension-coordinator.ts) | 启动读取 `instance.json`、解析活跃 `dataDir`；按模式注入本地 / 远程实现；服务器模式启动 / 关闭 HTTP；客户端模式初始化同步服务与连接状态 |
 | [settings-store.ts](../../packages/extension/src/settings-store.ts) | 支持外部传入 `dataDir`；客户端模式 `update` 走服务器条件写重试；本地 / 服务器模式保持直接原子写；ETag 计算 |
-| [session-store.ts](../../packages/extension/src/session/store/session-store.ts) | 根路径加入 `machines/<machineKey>`；客户端模式读写通过远程同步层（缓存 + 服务器先写）；本地 / 服务器模式保持本地文件实现 |
+| [session-store.ts](../../packages/extension/src/session/store/session-store.ts) | 会话根路径改为 `sessions/<machineKey>/<workspaceKey>`；客户端模式读写通过远程同步层（缓存 + 服务器先写）；本地 / 服务器模式保持本地文件实现 |
 | [config-store.ts](../../packages/extension/src/config-store.ts) | 适配 `SettingsStore` 在客户端的条件写语义，接口不变 |
 | [speech-service.ts](../../packages/extension/src/speech/speech-service.ts)、[model-download.ts](../../packages/extension/src/speech/model-download.ts) | 支持资源来源优先级（客户端模式：服务器清单 / 文件 → 上游地址）；资源目录跟随活跃 `dataDir` |
 | [skills/manager.ts](../../packages/extension/src/skills/manager.ts) | 客户端模式从缓存目录扫描，配合技能同步服务刷新清单；扫描规则不变 |
@@ -550,7 +549,7 @@ for attempt in 1..3:
 
 ### 14.1 实施阶段
 
-1. **实例配置与统一目录**：`instance.json`、`machineKey` 生成、活跃 `dataDir` 解析与目录初始化、会话 `sessions/machines/<machineKey>/` 路径改造、现有测试适配。
+1. **实例配置与统一目录**：`instance.json`、`machineKey` 生成、活跃 `dataDir` 解析与目录初始化、会话 `sessions/<machineKey>/` 路径改造、现有测试适配。
 2. **服务器模式**：内嵌 HTTP 服务、鉴权、第 7.4 节 API（settings / skills / machines / sessions / resources）、服务器设置界面与令牌生成、路径与限流安全测试。
 3. **客户端模式**：激活连接、缓存目录同步、设置条件写重试、技能拉取、会话读写同步、只读离线降级、资源从服务器下载与上游回退。
 4. **服务端网页管理页**：`/admin` 静态资源构建、登录、归档列表 / 筛选 / 只读回放 / 导出、语音模型下载入口。
