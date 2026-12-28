@@ -28,6 +28,20 @@ export function AssistantStepView({
   }, [isActiveStep]);
   const reasoningActive =
     isActiveStep && step.content.length === 0 && step.toolCalls.length === 0;
+  // 思考内容有独立的最大高度滚动区，输出中需要自身跟随到底部；用户主动上翻时暂停跟随
+  const reasoningRef = useRef<HTMLDivElement | null>(null);
+  const followReasoningRef = useRef(true);
+  useEffect(() => {
+    if (!reasoningActive) {
+      followReasoningRef.current = true;
+      return;
+    }
+    const element = reasoningRef.current;
+    if (!element || !followReasoningRef.current) {
+      return;
+    }
+    element.scrollTop = element.scrollHeight;
+  }, [step.reasoning, reasoningActive]);
   const stepDurationMs =
     step.startedAt !== undefined && step.endedAt !== undefined
       ? Math.max(0, step.endedAt - step.startedAt)
@@ -42,7 +56,17 @@ export function AssistantStepView({
             <Brain className="fold-icon" size={12} strokeWidth={1.75} aria-hidden="true" />
             <span className="fold-title">思考</span>
           </summary>
-          <div className="fold-body reasoning-content">{step.reasoning}</div>
+          <div
+            className="fold-body reasoning-content"
+            ref={reasoningRef}
+            onScroll={(event) => {
+              const element = event.currentTarget;
+              followReasoningRef.current =
+                element.scrollHeight - element.scrollTop - element.clientHeight <= 24;
+            }}
+          >
+            {step.reasoning}
+          </div>
         </details>
       )}
       {step.content.length > 0 && (
