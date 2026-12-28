@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   ExtensionToWebviewMessage,
   HttpsCertificateInfo,
+  InstanceInfo,
   ModelSourceInfo,
   ProviderPresetInfo,
   PublicConfig,
@@ -29,6 +30,8 @@ export function SettingsApp({ embedded = false }: { embedded?: boolean } = {}) {
     searchProvider: "deepseek",
     searchApiKey: "",
   });
+  const [instance, setInstance] = useState<InstanceInfo | null>(null);
+  const refreshRequestedRef = useRef(false);
 
   useEffect(() => {
     const handler = (event: MessageEvent<ExtensionToWebviewMessage>) => {
@@ -40,7 +43,16 @@ export function SettingsApp({ embedded = false }: { embedded?: boolean } = {}) {
           setSiwc(message.siwc ?? null);
           setSources(message.sources ?? []);
           setSpeech(message.speech ?? null);
+          setInstance(message.instance ?? null);
           setSearchDraft({ searchProvider: message.config.searchProvider, searchApiKey: "" });
+          if (message.instance?.mode === "client" && !refreshRequestedRef.current) {
+            refreshRequestedRef.current = true;
+            vscode.postMessage({ type: "refresh_client_sync" });
+          }
+          break;
+        }
+        case "instance_info": {
+          setInstance(message.instance);
           break;
         }
         case "siwc_status": {
@@ -153,6 +165,8 @@ export function SettingsApp({ embedded = false }: { embedded?: boolean } = {}) {
         httpsCert={httpsCert}
         certDownloaded={certDownloaded}
         onDownloadCertificate={downloadHttpsCertificate}
+        readOnly={instance?.mode === "client"}
+        serverUrl={instance?.client.serverUrl ?? ""}
       />
       {modal && (
         <SourceModal

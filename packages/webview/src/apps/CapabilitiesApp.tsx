@@ -3,6 +3,7 @@ import type {
   CapabilitiesSnapshot,
   CapabilityToolInfo,
   ExtensionToWebviewMessage,
+  InstanceInfo,
   McpServerStatus,
   SkillContentResult,
   ToolGroupId,
@@ -90,12 +91,27 @@ export function CapabilitiesApp({ embedded = false }: { embedded?: boolean } = {
   const [tab, setTab] = useState<CapabilityTab>("tools");
   const [configDraft, setConfigDraft] = useState("");
   const [skillContent, setSkillContent] = useState<SkillContentResult | null>(null);
+  const [instance, setInstance] = useState<InstanceInfo | null>(null);
   const configDirtyRef = useRef(false);
+  const refreshRequestedRef = useRef(false);
+  const readOnly = instance?.mode === "client";
 
   useEffect(() => {
     const handler = (event: MessageEvent<ExtensionToWebviewMessage>) => {
       const message = event.data;
       switch (message.type) {
+        case "init": {
+          setInstance(message.instance ?? null);
+          if (message.instance?.mode === "client" && !refreshRequestedRef.current) {
+            refreshRequestedRef.current = true;
+            vscode.postMessage({ type: "refresh_client_sync" });
+          }
+          break;
+        }
+        case "instance_info": {
+          setInstance(message.instance);
+          break;
+        }
         case "capabilities_snapshot": {
           setSnapshot(message.snapshot);
           if (!configDirtyRef.current) {
@@ -132,6 +148,21 @@ export function CapabilitiesApp({ embedded = false }: { embedded?: boolean } = {
       <NoticeBanner notice={notice} onClose={() => setNotice(null)} />
       <div className="settings-panel capabilities-panel">
         {!embedded && <div className="settings-title">能力管理</div>}
+        {readOnly && (
+          <div className="instance-readonly-banner">
+            客户端模式：配置与技能由中心服务器统一管理
+            {instance?.client.serverUrl ? `（${instance.client.serverUrl}）` : ""}
+            ，当前为只读展示；如需修改请切回本地模式或前往服务器。
+            <button
+              type="button"
+              className="btn secondary"
+              style={{ marginLeft: 8 }}
+              onClick={() => vscode.postMessage({ type: "refresh_client_sync" })}
+            >
+              刷新同步
+            </button>
+          </div>
+        )}
         <div className="capability-tabs" role="tablist" aria-label="能力分类">
           {CAPABILITY_TABS.map((item) => (
             <button
@@ -180,6 +211,7 @@ export function CapabilitiesApp({ embedded = false }: { embedded?: boolean } = {
                       <input
                         type="checkbox"
                         checked={snapshot.browser.enabled}
+                        disabled={readOnly}
                         onChange={(event) =>
                           vscode.postMessage({
                             type: "set_browser_enabled",
@@ -240,9 +272,13 @@ export function CapabilitiesApp({ embedded = false }: { embedded?: boolean } = {
               <span className="capability-section-title">Skills</span>
               <button
                 className="btn secondary"
-                onClick={() => vscode.postMessage({ type: "refresh_skills" })}
+                onClick={() =>
+                  vscode.postMessage(
+                    readOnly ? { type: "refresh_client_sync" } : { type: "refresh_skills" },
+                  )
+                }
               >
-                重新扫描
+                {readOnly ? "刷新同步" : "重新扫描"}
               </button>
             </div>
             {snapshot.skills.length === 0 && (
@@ -264,7 +300,7 @@ export function CapabilitiesApp({ embedded = false }: { embedded?: boolean } = {
                     <input
                       type="checkbox"
                       checked={skill.enabled}
-                      disabled={Boolean(skill.error) || !skill.platformSupported}
+                      disabled={readOnly || Boolean(skill.error) || !skill.platformSupported}
                       onChange={(event) =>
                         vscode.postMessage({
                           type: "set_skill_enabled",
@@ -340,6 +376,7 @@ export function CapabilitiesApp({ embedded = false }: { embedded?: boolean } = {
                     <input
                       type="checkbox"
                       checked={server.enabled}
+                      disabled={readOnly}
                       onChange={(event) =>
                         vscode.postMessage({
                           type: "set_mcp_enabled",
@@ -375,6 +412,7 @@ export function CapabilitiesApp({ embedded = false }: { embedded?: boolean } = {
               className="capability-textarea"
               rows={8}
               spellCheck={false}
+              readOnly={readOnly}
               value={configDraft}
               onChange={(event) => {
                 configDirtyRef.current = true;
@@ -382,7 +420,7 @@ export function CapabilitiesApp({ embedded = false }: { embedded?: boolean } = {
               }}
             />
             <div className="settings-actions">
-              <button className="btn primary" onClick={saveMcpConfig}>
+              <button className="btn primary" disabled={readOnly} onClick={saveMcpConfig}>
                 保存并重连
               </button>
             </div>

@@ -3256,3 +3256,93 @@ button.ask-user-option:hover {
   line-height: 16px;
   white-space: nowrap;
 }
+
+.instance-readonly-banner {
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border-radius: 4px;
+  border: 1px solid var(--vscode-editorWarning-foreground, #cca700);
+  background: var(--vscode-inputValidation-warningBackground, rgba(204, 167, 0, 0.12));
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.instance-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+
+.instance-kv {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 12px;
+  opacity: 0.9;
+}
+
+.instance-kv > span {
+  flex: 0 0 auto;
+  opacity: 0.75;
+}
+
+.instance-kv > code,
+.instance-token {
+  word-break: break-all;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 11px;
+}
+
+.instance-warnings {
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border-radius: 4px;
+  border: 1px solid var(--vscode-inputValidation-errorBorder, #be1100);
+  background: var(--vscode-inputValidation-errorBackground, rgba(190, 17, 0, 0.12));
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.instance-warnings-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.instance-warnings ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.instance-sync-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+
+.speech-status-dot.instance-online {
+  background: var(--vscode-testing-iconPassed, #73c991);
+}
+
+.speech-status-dot.instance-offline {
+  background: var(--vscode-testing-iconFailed, #f14c4c);
+}
+
+.instance-token-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.settings-subtitle {
+  margin: 12px 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.85;
+}

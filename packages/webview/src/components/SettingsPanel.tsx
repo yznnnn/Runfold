@@ -39,7 +39,11 @@ export function SettingsPanel({
   onResetSpeechDir,
   onSpeechLanguageChange,
   onDownloadCertificate,
+  readOnly = false,
+  serverUrl = "",
 }: {
+  readOnly?: boolean;
+  serverUrl?: string;
   sources: readonly ModelSourceInfo[];
   providers: readonly ProviderPresetInfo[];
   config: PublicConfig | null;
@@ -93,11 +97,18 @@ export function SettingsPanel({
 
   return (
     <div className="settings-panel">
+      {readOnly && (
+        <div className="instance-readonly-banner">
+          客户端模式：共享配置由中心服务器统一管理{serverUrl ? `（${serverUrl}）` : ""}，当前为只读展示；如需独立配置请切换到本地模式。
+        </div>
+      )}
       <div className="settings-title-row">
         <div className="settings-title">模型配置</div>
-        <button className="icon-button" title="添加模型配置" aria-label="添加模型配置" onClick={onAddSource}>
-          <Plus size={15} />
-        </button>
+        {!readOnly && (
+          <button className="icon-button" title="添加模型配置" aria-label="添加模型配置" onClick={onAddSource}>
+            <Plus size={15} />
+          </button>
+        )}
       </div>
       <div className="source-list">
         {sources.map((source) => {
@@ -135,6 +146,7 @@ export function SettingsPanel({
                 </div>
                 <div className="source-card-meta">{keyText}</div>
               </div>
+              {!readOnly && (
               <div className="source-card-actions">
                 <button
                   className="icon-button"
@@ -183,6 +195,7 @@ export function SettingsPanel({
                   </button>
                 )}
               </div>
+              )}
             </div>
           );
         })}
@@ -194,6 +207,7 @@ export function SettingsPanel({
         <span>搜索服务</span>
         <select
           value={searchDraft.searchProvider}
+          disabled={readOnly}
           onChange={(event) =>
             onSearchChange({ searchProvider: event.target.value as SearchProviderId })
           }
@@ -208,6 +222,7 @@ export function SettingsPanel({
           <input
             type="password"
             value={searchDraft.searchApiKey}
+            disabled={readOnly}
             onChange={(event) => onSearchChange({ searchApiKey: event.target.value })}
             placeholder={
               config?.hasSearchApiKey
@@ -219,7 +234,7 @@ export function SettingsPanel({
         </label>
       )}
       <div className="settings-actions">
-        <button className="btn primary" onClick={onSaveSearch}>
+        <button className="btn primary" disabled={readOnly} onClick={onSaveSearch}>
           保存搜索设置
         </button>
       </div>
@@ -246,7 +261,7 @@ export function SettingsPanel({
         <span>识别语言</span>
         <select
           value={speech?.language ?? "auto"}
-          disabled={speechDownloading || !speech}
+          disabled={speechDownloading || !speech || readOnly}
           onChange={(event) => onSpeechLanguageChange(event.target.value as SpeechLanguage)}
         >
           <option value="auto">自动检测（中/英/粤/日/韩）</option>
@@ -268,11 +283,19 @@ export function SettingsPanel({
             {speech?.modelInstalled ? "重新下载模型（约 228MB）" : "下载模型（约 228MB）"}
           </button>
         )}
-        <button className="btn secondary" disabled={speechDownloading || !speech} onClick={onChooseSpeechDir}>
+        <button
+          className="btn secondary"
+          disabled={speechDownloading || !speech || readOnly}
+          onClick={onChooseSpeechDir}
+        >
           选择本地目录
         </button>
         {speech?.customDir && (
-          <button className="btn secondary" disabled={speechDownloading} onClick={onResetSpeechDir}>
+          <button
+            className="btn secondary"
+            disabled={speechDownloading || readOnly}
+            onClick={onResetSpeechDir}
+          >
             恢复默认目录
           </button>
         )}

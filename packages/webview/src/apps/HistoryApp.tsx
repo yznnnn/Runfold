@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import type { SessionSummary } from "@runfold/agent-core";
 import type { ExtensionToWebviewMessage } from "@runfold/protocol";
+import { InstancePanel } from "../components/InstancePanel";
 import { NoticeBanner, type NoticeState } from "../components/NoticeBanner";
 import { SessionHistoryPanel } from "../components/SessionHistoryPanel";
 import { vscode } from "../vscodeApi";
 import { CapabilitiesApp } from "./CapabilitiesApp";
 import { SettingsApp } from "./SettingsApp";
 
-type SettingsTab = "model" | "capabilities";
+type SettingsTab = "model" | "capabilities" | "instance";
 
 export function HistoryApp() {
   const [notice, setNotice] = useState<NoticeState | null>(null);
@@ -176,9 +177,24 @@ export function HistoryApp() {
               >
                 能力
               </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={settingsTab === "instance"}
+                className={`settings-tab${settingsTab === "instance" ? " active" : ""}`}
+                onClick={() => setSettingsTab("instance")}
+              >
+                运行模式
+              </button>
             </div>
             <div className="settings-drawer-body">
-              {settingsTab === "model" ? <SettingsApp embedded /> : <CapabilitiesApp embedded />}
+              {settingsTab === "model" ? (
+                <SettingsApp embedded />
+              ) : settingsTab === "capabilities" ? (
+                <CapabilitiesApp embedded />
+              ) : (
+                <InstancePanel />
+              )}
             </div>
           </section>
         </div>
