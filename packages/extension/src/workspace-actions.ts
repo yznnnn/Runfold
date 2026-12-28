@@ -66,6 +66,71 @@ export class WorkspaceActions {
     await vscode.env.openExternal(uri);
   }
 
+  /** 解析上下文中引用的工作区文件：精确路径不存在时按路径后缀反查，多候选时让用户选择 */
+  private async resolveContextPath(
+    workspaceFolder: vscode.WorkspaceFolder,
+    relativePath: string,
+  ): Promise<string | null> {
+    const exactUri = vscode.Uri.joinPath(workspaceFolder.uri, ...relativePath.split("/"));
+    try {
+      const stat = await vscode.workspace.fs.stat(exactUri);
+      if (stat.type !== vscode.FileType.Directory) {
+        return relativePath;
+      }
+    } catch {
+      // 精确路径不存在，继续按后缀在工作区内反查（模型常只写文件名）
+    }
+    if (/[*?[\]{}()!]/.test(relativePath)) {
+      return null;
+    }
+    const decode = (value: string): string => {
+      try {
+        return decodeURIComponent(value);
+      } catch {
+        return value;
+      }
+    };
+    const rootPath = decode(workspaceFolder.uri.path).replace(/\/+$/, "");
+    let candidates: string[] = [];
+    try {
+      const found = await vscode.workspace.findFiles(
+        `**/${relativePath}`,
+        "**/{node_modules,.git,dist,out,build,release,coverage}/**",
+        20,
+      );
+      candidates = found
+        .map((uri) => {
+          const filePath = decode(uri.path);
+          return filePath.startsWith(`${rootPath}/`) ? filePath.slice(rootPath.length + 1) : "";
+        })
+        .filter(Boolean)
+        .filter((value, index, all) => all.indexOf(value) === index);
+    } catch (error) {
+      this.options.output.appendLine(
+        `[context] 在工作区中查找 ${relativePath} 失败：${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    if (candidates.length === 0) {
+      return null;
+    }
+    if (candidates.length === 1) {
+      return candidates[0]!;
+    }
+    candidates.sort((a, b) => a.length - b.length || a.localeCompare(b));
+    const picked = await vscode.window.showQuickPick(
+      candidates.map((candidate) => {
+        const dir = path.posix.dirname(candidate);
+        return {
+          label: path.posix.basename(candidate),
+          description: dir === "." ? undefined : dir,
+          candidate,
+        };
+      }),
+      { placeHolder: `找到多个名为 ${relativePath} 的文件，请选择要打开的文件` },
+    );
+    return picked?.candidate ?? null;
+  }
+
   /** 打开上下文引用的文件；选区上下文会同时选中对应行范围 */
   async openContext(runtime: SessionRuntime, raw: ChatContextItem): Promise<void> {
     try {
@@ -78,8 +143,14 @@ export class WorkspaceActions {
         vscode.window.showWarningMessage("请先打开工作区文件夹");
         return;
       }
-      const uri = vscode.Uri.joinPath(workspaceFolder.uri, ...context.path.split("/"));
-      if (/\.(docx|xlsx|pptx)$/i.test(context.path)) {
+      const targetPath = await this.resolveContextPath(workspaceFolder, context.path);
+      if (!targetPath) {
+        this.options.output.appendLine(`[context] 未在工作区中找到文件：${context.path}`);
+        vscode.window.showWarningMessage(`未在工作区中找到文件：${context.path}`);
+        return;
+      }
+      const uri = vscode.Uri.joinPath(workspaceFolder.uri, ...targetPath.split("/"));
+      if (/\.(docx|xlsx|pptx)$/i.test(targetPath)) {
         const reveal = this.officeAnchorFromContext(context);
         await this.options.officeManager.openUri(uri, {
           viewColumn: this.resolveContextTargetColumn(runtime),
