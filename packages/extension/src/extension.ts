@@ -3,7 +3,7 @@ import { BROWSER_VIEW_TYPE } from "./browser/panel";
 import { ExtensionCoordinator } from "./extension-coordinator";
 import { registerRuntimeTabSerializer } from "./panels/runtime-tab.ts";
 import { SESSION_VIEW_TYPE } from "./session";
-import { isSafeFileId } from "./storage";
+import { isSafeFileId } from "@runfold/storage";
 import { HISTORY_VIEW_TYPE, WebviewViewProvider } from "./webview-view-host";
 
 function resolveRuntimeTabId(state: unknown): string | undefined {
@@ -18,6 +18,11 @@ export function activate(context: vscode.ExtensionContext): void {
   void coordinator.restoreCopilotChatOnStartup().catch((error) => {
     output.appendLine(
       `[config] 恢复 Copilot Chat 设置失败：${error instanceof Error ? error.message : String(error)}`,
+    );
+  });
+  void coordinator.startup().catch((error) => {
+    output.appendLine(
+      `[storage] 启动存储失败：${error instanceof Error ? error.message : String(error)}`,
     );
   });
 

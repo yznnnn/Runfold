@@ -11,7 +11,7 @@ import { isPermissionMode } from "../../permissions/policy.ts";
 import type { SkillManager } from "../../skills/manager";
 import { normalizeImages, normalizeQuestionResponse } from "../../webview-input.ts";
 import type { WebviewViewHost } from "../../webview-view-host";
-import type { SessionStore } from "../store/session-store";
+import type { SessionStore } from "@runfold/storage";
 import type { SessionInteractions } from "./interactions";
 import type { SessionRuntime } from "./session-runtime";
 

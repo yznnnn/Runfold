@@ -218,6 +218,9 @@ importers:
       '@runfold/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@runfold/storage':
+        specifier: workspace:*
+        version: link:../storage
       '@types/vscode':
         specifier: ^1.150.0
         version: 1.150.0
@@ -243,6 +246,18 @@ importers:
       '@runfold/agent-core':
         specifier: workspace:*
         version: link:../agent-core
+
+  packages/storage:
+    dependencies:
+      '@runfold/agent-core':
+        specifier: workspace:*
+        version: link:../agent-core
+      '@runfold/llm':
+        specifier: workspace:*
+        version: link:../llm
+      '@runfold/protocol':
+        specifier: workspace:*
+        version: link:../protocol
 
   packages/webview:
     dependencies:

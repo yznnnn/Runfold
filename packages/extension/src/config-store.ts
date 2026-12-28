@@ -18,7 +18,7 @@ import {
   type SettingsStore,
   type SpeechSettings,
   type StoredSource,
-} from "./settings-store.ts";
+} from "@runfold/storage";
 
 export { DEFAULT_CONFIG, normalizeContextWindow };
 export type { SpeechSettings };

@@ -16,7 +16,7 @@ import type { WebviewViewHost } from "../../webview-view-host";
 import type { SessionManager } from "../runtime/session-manager";
 import type { SessionRuntime } from "../runtime/session-runtime";
 import { resolveMaxOutputTokens } from "../runtime/context-budget";
-import type { SessionStore } from "../store/session-store";
+import type { SessionStore } from "@runfold/storage";
 import { expandSkillCommand } from "./skill-command";
 import { TitleGenerator } from "./title-generator";
 import { TurnRecorder } from "./turn-recorder";

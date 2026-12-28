@@ -8,9 +8,9 @@ import {
   computeMachineFingerprint,
   loadOrCreateInstanceConfig,
   resolveActiveDataDir,
-} from "../src/instance-config.ts";
-import { SessionStore } from "../src/session/store/session-store.ts";
-import { workspaceKey } from "../src/storage.ts";
+  SessionStore,
+  workspaceKey,
+} from "@runfold/storage";
 
 async function withTempDir(run) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "runfold-instance-"));

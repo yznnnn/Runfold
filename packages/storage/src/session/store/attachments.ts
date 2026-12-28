@@ -2,7 +2,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { sniffImageMime, type ImageAttachment } from "@runfold/agent-core";
-import { atomicWriteFile } from "../../storage.ts";
+import { atomicWriteFile } from "../../core/storage.ts";
 import { ASSET_NAME_PATTERN } from "./log-format.ts";
 
 const IMAGE_MIME_TO_EXTENSION: Record<string, string> = {
@@ -23,6 +23,11 @@ const EXTENSION_TO_IMAGE_MIME: Record<string, string> = {
 
 const DATA_URL_PATTERN = /^data:([^;]+);base64,([\s\S]+)$/;
 
+export interface PreparedAsset {
+  asset: string;
+  bytes: Buffer;
+}
+
 /** 会话附件的磁盘存取：按内容寻址落盘，读取时还原为 data URL */
 export class AttachmentStore {
   constructor(
@@ -30,7 +35,8 @@ export class AttachmentStore {
     private readonly log: (line: string) => void,
   ) {}
 
-  async save(sessionId: string, image: ImageAttachment): Promise<string | null> {
+  /** 解析图片并计算内容寻址文件名；不落盘，供客户端模式先上传服务器再写缓存 */
+  prepare(image: ImageAttachment): PreparedAsset | null {
     const match = DATA_URL_PATTERN.exec(image.dataUrl);
     if (!match) {
       return null;
@@ -49,14 +55,55 @@ export class AttachmentStore {
     }
     // 内容寻址：同一张图片（相同压缩结果）在会话内只落盘一次
     const asset = `${crypto.createHash("sha256").update(bytes).digest("hex").slice(0, 24)}.${extension}`;
+    return { asset, bytes };
+  }
+
+  /** 写入缓存文件（已存在则跳过） */
+  async writePrepared(sessionId: string, asset: string, bytes: Buffer): Promise<void> {
+    if (!ASSET_NAME_PATTERN.test(asset)) {
+      return;
+    }
     const dir = this.assetsDir(sessionId);
     const target = path.join(dir, asset);
     if (await fileExists(target)) {
-      return asset;
+      return;
     }
     await fs.mkdir(dir, { recursive: true });
     await atomicWriteFile(target, bytes);
-    return asset;
+  }
+
+  async save(sessionId: string, image: ImageAttachment): Promise<string | null> {
+    const prepared = this.prepare(image);
+    if (!prepared) {
+      return null;
+    }
+    await this.writePrepared(sessionId, prepared.asset, prepared.bytes);
+    return prepared.asset;
+  }
+
+  /** 读取缓存附件原始字节；缺失时返回 null */
+  async readBytes(sessionId: string, asset: string): Promise<Buffer | null> {
+    if (!ASSET_NAME_PATTERN.test(asset)) {
+      return null;
+    }
+    try {
+      return await fs.readFile(path.join(this.assetsDir(sessionId), asset));
+    } catch {
+      return null;
+    }
+  }
+
+  /** 把附件原始字节还原为 data URL */
+  toDataUrl(asset: string, bytes: Buffer): string | null {
+    if (!ASSET_NAME_PATTERN.test(asset)) {
+      return null;
+    }
+    const extension = path.extname(asset).slice(1).toLowerCase();
+    const mime = EXTENSION_TO_IMAGE_MIME[extension];
+    if (!mime) {
+      return null;
+    }
+    return `data:${mime};base64,${bytes.toString("base64")}`;
   }
 
   async read(sessionId: string, asset: string): Promise<string | null> {

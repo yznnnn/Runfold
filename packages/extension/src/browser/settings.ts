@@ -1,4 +1,4 @@
-import type { SettingsStore } from "../settings-store.ts";
+import type { SettingsStore } from "@runfold/storage";
 
 /** 浏览器能力开关：统一保存在 settings.json 的 browser 域 */
 export class BrowserSettingsStore {

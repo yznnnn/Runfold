@@ -5,13 +5,13 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { ConfigStore } from "../src/config-store.ts";
-import { SettingsStore } from "../src/settings-store.ts";
 import {
   defaultSpeechModelDir,
+  downloadSpeechModelFiles,
   isSpeechModelInstalled,
+  SettingsStore,
   speechModelPaths,
-} from "../src/speech/model-files.ts";
-import { downloadSpeechModelFiles } from "../src/speech/model-download.ts";
+} from "@runfold/storage";
 import { SpeechService } from "../src/speech/speech-service.ts";
 
 async function withTempDir(run) {

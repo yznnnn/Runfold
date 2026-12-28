@@ -3,7 +3,7 @@ import { once } from "node:events";
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as path from "node:path";
-import { SPEECH_MODEL_FILE, SPEECH_TOKENS_FILE } from "./model-files.ts";
+import { SPEECH_MODEL_FILE, SPEECH_TOKENS_FILE } from "./speech-model-files.ts";
 
 export interface SpeechModelFileSpec {
   name: string;

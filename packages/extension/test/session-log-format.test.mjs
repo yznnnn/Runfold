@@ -1,14 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildModelHistory,
   deriveTitle,
   normalizeGeneratedTitle,
   normalizeSummary,
   parseLogFile,
   summarizeLog,
+  toReplayEvents,
   toToolCallLogRecord,
-} from "../src/session/store/log-parser.ts";
-import { buildModelHistory, toReplayEvents } from "../src/session/store/replay.ts";
+} from "@runfold/storage";
 
 function headerLine(overrides = {}) {
   return JSON.stringify({

@@ -8,7 +8,7 @@ import {
 } from "@runfold/agent-core";
 import { DEFAULT_PERMISSION_MODE } from "../../permissions/policy";
 import { CapabilityToolkit } from "../../tools/index";
-import type { LoadedSession } from "../store/session-store";
+import type { LoadedSession } from "@runfold/storage";
 import { resolveMaxOutputTokens } from "./context-budget";
 
 export const SESSION_VIEW_TYPE = "runfold.session";

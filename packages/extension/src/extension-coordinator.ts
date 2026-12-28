@@ -2,21 +2,21 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { createProxyFetch } from "@runfold/llm";
+import { loadOrCreateInstanceConfig, SettingsStore } from "@runfold/storage";
 import { BrowserBridge } from "./browser/bridge";
-import { ConfigStore } from "./config-store";
+import { ConfigStore, toPublicConfig } from "./config-store";
 import { HtmlExporter } from "./export-html";
 import { describeRuntimeEnvironment } from "./host";
-import { loadOrCreateInstanceConfig } from "./instance-config.ts";
 import { McpManager } from "./mcp/manager";
 import { describeProxyUrl, resolveNetworkProxy } from "./network-proxy";
 import { OfficeManager } from "./office/manager";
 import { CapabilityService } from "./services/capability-service";
+import { InstanceService } from "./services/instance-service";
 import { ModelCatalogService } from "./services/model-catalog-service";
 import { ModelSourceService } from "./services/model-source-service";
 import { QuotaService } from "./services/quota-service";
 import { SiwcService } from "./services/siwc-service";
 import { PromptRunner, SessionManager, SessionStore, type SessionRuntime } from "./session";
-import { SettingsStore } from "./settings-store.ts";
 import { SpeechService } from "./speech/speech-service";
 import { SiwcAuthService } from "./siwc-auth-service";
 import { SkillManager } from "./skills/manager";
@@ -51,6 +51,7 @@ export class ExtensionCoordinator {
   readonly webviewViewHost: WebviewViewHost;
   private readonly sessionManager: SessionManager;
   private readonly promptRunner: PromptRunner;
+  private readonly instanceService: InstanceService;
   private initPromise?: Promise<void>;
 
   constructor(
@@ -69,19 +70,42 @@ export class ExtensionCoordinator {
     if (proxyUrl) {
       log(`[network] 检测到网络代理 ${describeProxyUrl(proxyUrl)}，模型请求与 ChatGPT 登录将经由代理`);
     }
-    const instance = loadOrCreateInstanceConfig(context.globalStorageUri.fsPath, log);
+    const globalStorageDir = context.globalStorageUri.fsPath;
+    const instance = loadOrCreateInstanceConfig(globalStorageDir, log);
     const dataDir = instance.dataDir;
+    const mode = instance.config.mode;
     log(
-      `[storage] 当前模式 ${instance.config.mode}，数据目录 ${dataDir}，机器标识 ${instance.config.machineKey}`,
+      `[storage] 当前模式 ${mode}，数据目录 ${dataDir}，机器标识 ${instance.config.machineKey}`,
     );
-    this.settingsStore = new SettingsStore(context, log, dataDir);
+    this.settingsStore = new SettingsStore(context, log, dataDir, { readOnly: mode === "client" });
     this.configStore = new ConfigStore(this.settingsStore);
     this.siwcAuthService = new SiwcAuthService({
       settingsStore: this.settingsStore,
       log,
       fetch: this.modelFetch,
     });
-    this.sessionStore = new SessionStore(dataDir, instance.config.machineKey, workspaceRoot, log);
+    this.instanceService = new InstanceService({
+      context,
+      log,
+      adminDir: path.join(context.extensionUri.fsPath, "dist", "admin"),
+      instanceRoot: globalStorageDir,
+      instance,
+      settingsStore: this.settingsStore,
+      skillsDir: path.join(dataDir, "skills"),
+      ...(workspaceRoot ? { workspaceRoot } : {}),
+      ...(this.modelFetch ? { upstreamFetch: this.modelFetch } : {}),
+      speech: {
+        getStatus: () => this.speechService.getStatus(),
+        startDownload: () => this.speechService.startDownload(),
+      },
+    });
+    this.sessionStore = new SessionStore(
+      dataDir,
+      instance.config.machineKey,
+      workspaceRoot,
+      log,
+      this.instanceService.createSessionTransport(),
+    );
     this.mcpManager = new McpManager({
       settingsStore: this.settingsStore,
       builtinServerPath: path.join(context.extensionUri.fsPath, "dist", "servers", "websearch.js"),
@@ -195,6 +219,7 @@ export class ExtensionCoordinator {
       configStore: this.configStore,
       log,
       ...(this.modelFetch ? { fetchImpl: this.modelFetch } : {}),
+      resolveDownloadFetch: () => this.instanceService.resolveSpeechDownloadFetch(),
       chooseDirectory: async () => {
         const picked = await vscode.window.showOpenDialog({
           canSelectFiles: false,
@@ -261,6 +286,14 @@ export class ExtensionCoordinator {
         },
         broadcastSessionList: () => this.sessionManager.broadcastSessionList(),
         broadcastCapabilities: () => this.capabilityService.broadcast(),
+        getInstanceInfo: () => this.instanceService.getInstanceInfo(),
+        saveInstanceConfig: (patch) => this.instanceService.saveInstanceConfig(patch),
+        setClientToken: (token) => this.instanceService.setClientToken(token),
+        regenerateServerToken: () => this.instanceService.regenerateServerToken(),
+        reloadWindow: async () => {
+          await vscode.commands.executeCommand("workbench.action.reloadWindow");
+        },
+        refreshClientSync: () => this.instanceService.refreshClientSync(),
       },
     });
 
@@ -323,6 +356,7 @@ export class ExtensionCoordinator {
       modelFetch: this.modelFetch,
     });
 
+    this.instanceService.setOnClientRefreshed(() => this.reloadAfterClientSync());
     this.mcpManager.onDidChange(() => {
       void this.capabilityService.notifyChanged();
     });
@@ -337,6 +371,7 @@ export class ExtensionCoordinator {
     void this.mcpManager.dispose();
     this.browserBridge.dispose();
     this.officeManager.dispose();
+    void this.instanceService.dispose().catch(() => undefined);
   }
 
   /** 执行本地语音转写并把结果（或错误）回发给发起请求的会话面板 */
@@ -387,6 +422,7 @@ export class ExtensionCoordinator {
   }
 
   private async initStorage(): Promise<void> {
+    await this.instanceService.initialize();
     await this.sessionStore.init();
     await Promise.all([this.skillManager.init(), this.mcpManager.init()]);
     await this.browserBridge.init();
@@ -394,6 +430,44 @@ export class ExtensionCoordinator {
     this.capabilityService.broadcast();
     void this.modelCatalogService.refreshConfiguredProviderModels().catch(() => undefined);
     void this.siwcService.ensureModelsLoaded().catch(() => undefined);
+  }
+
+  /** 客户端配置 / 技能刷新后让各 store 重新加载并刷新界面 */
+  private async reloadAfterClientSync(): Promise<void> {
+    await this.sessionStore.init();
+    await this.skillManager.refresh();
+    await this.mcpManager.refresh();
+    await this.browserBridge.reload();
+    try {
+      const { config, apiKey, searchApiKey } = await this.configStore.load();
+      const publicConfig = toPublicConfig(config, apiKey, searchApiKey);
+      this.webviewViewHost.post("history", { type: "config_saved", config: publicConfig });
+      for (const runtime of this.sessionManager.listRuntimes()) {
+        this.webviewViewHost.postToRuntime(runtime, { type: "config_saved", config: publicConfig });
+      }
+      const sources = await this.modelSourceService.getSources();
+      this.webviewViewHost.post("history", { type: "sources_updated", sources });
+      for (const runtime of this.sessionManager.listRuntimes()) {
+        this.webviewViewHost.postToRuntime(runtime, { type: "sources_updated", sources });
+      }
+      await this.speechService.refreshStatus();
+      void this.modelCatalogService.refreshConfiguredProviderModels().catch(() => undefined);
+      void this.siwcService.ensureModelsLoaded().catch(() => undefined);
+    } catch (error) {
+      this.output.appendLine(
+        `[sync] 刷新界面配置失败：${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    this.sessionManager.broadcastSessionList();
+    this.capabilityService.broadcast();
+  }
+
+  /** 激活时调用：服务器模式立即启动 HTTP 服务，客户端模式立即连接同步；本地模式保持懒初始化 */
+  async startup(): Promise<void> {
+    if (this.instanceService.isLocalMode()) {
+      return;
+    }
+    await this.ensureInitialized();
   }
 
   async createNewSession(): Promise<void> {

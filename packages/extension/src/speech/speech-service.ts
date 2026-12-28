@@ -7,8 +7,8 @@ import {
   downloadSpeechModelFiles,
   SPEECH_MODEL_TOTAL_BYTES,
   type SpeechDownloadProgress,
-} from "./model-download.ts";
-import { defaultSpeechModelDir, isSpeechModelInstalled, speechModelPaths } from "./model-files.ts";
+} from "@runfold/storage";
+import { defaultSpeechModelDir, isSpeechModelInstalled, speechModelPaths } from "@runfold/storage";
 import { SpeechWorkerClient } from "./worker-client.ts";
 
 const SUPPORTED_LANGUAGES: readonly SpeechLanguage[] = ["auto", "zh", "en"];
@@ -23,6 +23,8 @@ export interface SpeechServiceOptions {
   configStore: ConfigStore;
   log: (line: string) => void;
   fetchImpl?: typeof fetch;
+  /** 客户端模式：解析中心服务器资源下载用的 fetch；返回 null 时回退上游地址 */
+  resolveDownloadFetch?: () => Promise<typeof fetch | null>;
   chooseDirectory?: () => Promise<string | undefined>;
   onStatusChange?: (status: SpeechStatusInfo) => void;
 }
@@ -147,10 +149,20 @@ export class SpeechService {
       totalBytes: SPEECH_MODEL_TOTAL_BYTES,
     };
     this.lastError = undefined;
+    let downloadFetch = this.options.fetchImpl;
+    if (this.options.resolveDownloadFetch) {
+      try {
+        downloadFetch = (await this.options.resolveDownloadFetch()) ?? downloadFetch;
+      } catch (error) {
+        this.options.log(
+          `[speech] 解析中心服务器资源下载失败，回退上游地址：${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
     const initial = await this.refreshStatus();
     void downloadSpeechModelFiles({
       targetDir,
-      ...(this.options.fetchImpl ? { fetchImpl: this.options.fetchImpl } : {}),
+      ...(downloadFetch ? { fetchImpl: downloadFetch } : {}),
       signal: controller.signal,
       log: this.options.log,
       onProgress: (progress: SpeechDownloadProgress) => {

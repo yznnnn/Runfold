@@ -1,12 +1,12 @@
 import type { Capability, ToolDefinition } from "@runfold/agent-core";
 import type { McpServerInfo, McpServerStatus, McpToolInfo } from "@runfold/protocol";
-import type { SettingsStore } from "../settings-store.ts";
 import {
   BUILTIN_SEARCH_SERVER,
   McpConfigStore,
   type McpConfigFile,
   type McpServerConfig,
-} from "./config";
+  type SettingsStore,
+} from "@runfold/storage";
 import { StdioMcpClient, type McpToolDescriptor } from "./stdio-client";
 import { createMcpToolDefinition } from "./tool-adapter";
 

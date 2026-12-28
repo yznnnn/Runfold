@@ -1,7 +1,7 @@
 import * as path from "node:path";
 import type { Capability, ToolDefinition } from "@runfold/agent-core";
 import type { SkillContentResult, SkillInfo, SkillSource } from "@runfold/protocol";
-import type { SettingsStore } from "../settings-store.ts";
+import type { SettingsStore } from "@runfold/storage";
 import { discoverSkills, type SkillDirectory, type SkillRecord } from "./discovery";
 import { currentPlatformName, SkillStateStore } from "./state";
 import {

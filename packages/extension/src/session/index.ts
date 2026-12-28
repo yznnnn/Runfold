@@ -13,7 +13,7 @@ export {
   buildModelHistory,
   type AppendUserInput,
   type LoadedSession,
-} from "./store/session-store";
+} from "@runfold/storage";
 export { PromptRunner, type PromptRunnerOptions } from "./run/prompt-runner";
 export { TurnRecorder } from "./run/turn-recorder";
 export { TitleGenerator } from "./run/title-generator";

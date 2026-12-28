@@ -26,7 +26,7 @@
     "version:minor": "node scripts/bump-version.mjs minor",
     "version:major": "node scripts/bump-version.mjs major",
     "release:local": "pnpm run check && pnpm run test && pnpm run package",
-    "test": "pnpm run test:core && pnpm run test:llm && pnpm run test:webview && pnpm run test:markdown && pnpm run test:toolkit && pnpm run test:permission && pnpm run test:reliability && pnpm run test:mcp && pnpm run test:websearch && pnpm run test:browser && pnpm run test:browser-viewport && pnpm run test:browser-refs && pnpm run test:browser-tools && pnpm run test:session-log && pnpm run test:config && pnpm run test:network && pnpm run test:quota && pnpm run test:speech",
+    "test": "pnpm run test:core && pnpm run test:llm && pnpm run test:webview && pnpm run test:markdown && pnpm run test:toolkit && pnpm run test:permission && pnpm run test:reliability && pnpm run test:mcp && pnpm run test:websearch && pnpm run test:browser && pnpm run test:browser-viewport && pnpm run test:browser-refs && pnpm run test:browser-tools && pnpm run test:session-log && pnpm run test:config && pnpm run test:network && pnpm run test:quota && pnpm run test:speech && pnpm run test:storage-modes",
     "test:core": "node --experimental-transform-types --test packages/agent-core/test/loop.test.mjs packages/agent-core/test/context.test.mjs packages/agent-core/test/system-prompt.test.mjs",
     "test:llm": "node --experimental-transform-types --test packages/llm/test/llm.test.mjs packages/llm/test/anthropic.test.mjs packages/llm/test/responses.test.mjs packages/llm/test/catalog.test.mjs packages/llm/test/provider-api.test.mjs packages/llm/test/siwc.test.mjs",
     "test:webview": "node --experimental-transform-types --test packages/webview/test/session-state.test.mjs packages/webview/test/composer-segments.test.mjs",
@@ -46,6 +46,7 @@
     "test:network": "node --experimental-transform-types --test packages/extension/test/network-proxy.test.mjs",
     "test:quota": "node --experimental-transform-types --test packages/extension/test/source-quota.test.mjs",
     "test:speech": "node --experimental-transform-types --test packages/extension/test/speech-model.test.mjs",
+    "test:storage-modes": "node --experimental-transform-types --test packages/extension/test/storage-modes.test.mjs",
     "eval:windows-skill": "node scripts/eval-windows-skill.mjs --mode both --markdown docs/windows-skill-eval.md"
   },
   "devDependencies": {

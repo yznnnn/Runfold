@@ -6,6 +6,8 @@ import type {
   ProviderPresetInfo,
   SaveGlobalSettingsInput,
   HttpsCertificateInfo,
+  InstanceConfigPatch,
+  InstanceInfo,
   SaveSourceInput,
   SiwcStatusInfo,
   SpeechLanguage,
@@ -51,6 +53,12 @@ export interface WebviewViewActions {
   getHttpsCertificate(): Promise<HttpsCertificateInfo>;
   broadcastSessionList(): void;
   broadcastCapabilities(): void;
+  getInstanceInfo(): Promise<InstanceInfo>;
+  saveInstanceConfig(patch: InstanceConfigPatch): Promise<void>;
+  setClientToken(token: string): Promise<void>;
+  regenerateServerToken(): Promise<void>;
+  reloadWindow(): Promise<void>;
+  refreshClientSync(): Promise<void>;
 }
 
 export interface WebviewViewHostOptions {
@@ -149,6 +157,7 @@ export class WebviewViewHost {
       const siwc = await actions.getSiwcStatus();
       const sources = await actions.getSources();
       const speech = await actions.getSpeechStatus();
+      const instance = await actions.getInstanceInfo();
       this.post(kind, {
         type: "init",
         config: toPublicConfig(config, apiKey, searchApiKey),
@@ -159,6 +168,7 @@ export class WebviewViewHost {
         ...(siwc ? { siwc } : {}),
         sources,
         speech,
+        instance,
       });
       actions.broadcastSessionList();
       actions.broadcastCapabilities();
@@ -214,6 +224,85 @@ export class WebviewViewHost {
       case "get_https_certificate": {
         const certificate = await actions.getHttpsCertificate();
         this.post(kind, { type: "https_certificate", certificate });
+        break;
+      }
+      case "get_instance_info": {
+        this.post(kind, { type: "instance_info", instance: await actions.getInstanceInfo() });
+        break;
+      }
+      case "save_instance_config": {
+        try {
+          await actions.saveInstanceConfig(message.patch);
+          this.post(kind, {
+            type: "notice",
+            level: "info",
+            message: "实例配置已保存，请重载窗口后生效",
+          });
+        } catch (error) {
+          this.post(kind, {
+            type: "notice",
+            level: "error",
+            message: error instanceof Error ? error.message : String(error),
+          });
+        }
+        this.post(kind, { type: "instance_info", instance: await actions.getInstanceInfo() });
+        break;
+      }
+      case "set_client_token": {
+        try {
+          await actions.setClientToken(message.token);
+          this.post(kind, {
+            type: "notice",
+            level: "info",
+            message: "客户端访问令牌已保存，请重载窗口后生效",
+          });
+        } catch (error) {
+          this.post(kind, {
+            type: "notice",
+            level: "error",
+            message: error instanceof Error ? error.message : String(error),
+          });
+        }
+        this.post(kind, { type: "instance_info", instance: await actions.getInstanceInfo() });
+        break;
+      }
+      case "regenerate_server_token": {
+        try {
+          await actions.regenerateServerToken();
+          this.post(kind, {
+            type: "notice",
+            level: "info",
+            message: "服务器访问令牌已重新生成，请重载窗口后使用新令牌",
+          });
+        } catch (error) {
+          this.post(kind, {
+            type: "notice",
+            level: "error",
+            message: error instanceof Error ? error.message : String(error),
+          });
+        }
+        this.post(kind, { type: "instance_info", instance: await actions.getInstanceInfo() });
+        break;
+      }
+      case "reload_window": {
+        await actions.reloadWindow();
+        break;
+      }
+      case "refresh_client_sync": {
+        try {
+          await actions.refreshClientSync();
+          const instance = await actions.getInstanceInfo();
+          this.post(kind, { type: "instance_info", instance });
+          if (instance.sync && !instance.sync.online && instance.sync.error) {
+            this.post(kind, { type: "notice", level: "error", message: instance.sync.error });
+          }
+        } catch (error) {
+          this.post(kind, {
+            type: "notice",
+            level: "error",
+            message: error instanceof Error ? error.message : String(error),
+          });
+        }
         break;
       }
       case "open_url": {

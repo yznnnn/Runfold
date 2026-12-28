@@ -279,6 +279,80 @@ function atomicWriteJsonSync(filePath: string, value: unknown, mode: number): vo
   }
 }
 
+export const CLIENT_TOKEN_SECRET_KEY = "runfold.clientToken";
+export const SERVER_TOKEN_SECRET_KEY = "runfold.serverToken";
+
+export interface InstanceConfigPatch {
+  machineName?: string;
+  mode?: InstanceMode;
+  local?: { dataDir?: string | null };
+  client?: { serverUrl?: string; dataDir?: string | null };
+  server?: { dataDir?: string | null; host?: string; port?: number };
+}
+
+/** 把实例配置补丁合并进现有配置（字段格式由调用方先校验，不在此做磁盘读写） */
+export function applyInstancePatch(
+  config: InstanceConfig,
+  patch: InstanceConfigPatch,
+): InstanceConfig {
+  const machineName =
+    patch.machineName !== undefined ? normalizeText(patch.machineName) ?? config.machineName : config.machineName;
+  return {
+    schemaVersion: INSTANCE_SCHEMA_VERSION,
+    machineKey: config.machineKey,
+    machineName,
+    mode: patch.mode !== undefined ? normalizeMode(patch.mode) : config.mode,
+    local: {
+      dataDir:
+        patch.local?.dataDir !== undefined ? normalizeDir(patch.local.dataDir) : config.local.dataDir,
+    },
+    client: {
+      serverUrl:
+        patch.client?.serverUrl !== undefined
+          ? normalizeText(patch.client.serverUrl) ?? ""
+          : config.client.serverUrl,
+      dataDir:
+        patch.client?.dataDir !== undefined ? normalizeDir(patch.client.dataDir) : config.client.dataDir,
+    },
+    server: {
+      dataDir:
+        patch.server?.dataDir !== undefined ? normalizeDir(patch.server.dataDir) : config.server.dataDir,
+      host:
+        patch.server?.host !== undefined
+          ? normalizeText(patch.server.host) ?? config.server.host
+          : config.server.host,
+      port: patch.server?.port !== undefined ? patch.server.port : config.server.port,
+    },
+  };
+}
+
+/** 校验实例配置的字段合法性；返回错误信息列表，空数组表示通过 */
+export function validateInstanceConfig(config: InstanceConfig): string[] {
+  const errors: string[] = [];
+  if (!MACHINE_KEY_PATTERN.test(config.machineKey)) {
+    errors.push("machineKey 格式非法");
+  }
+  if (config.mode === "client") {
+    if (!config.client.serverUrl) {
+      errors.push("客户端模式需要填写服务器地址");
+    } else if (!/^https?:\/\/[^/\s]+/i.test(config.client.serverUrl)) {
+      errors.push("服务器地址必须是合法的 http:// 或 https:// 地址");
+    }
+  }
+  if (!Number.isInteger(config.server.port) || config.server.port < 1024 || config.server.port > 65535) {
+    errors.push("服务器端口必须在 1024–65535 之间");
+  }
+  if (!config.server.host) {
+    errors.push("服务器监听地址不能为空");
+  }
+  return errors;
+}
+
+/** 原子写入 instance.json（尽量 0600） */
+export function saveInstanceConfig(filePath: string, config: InstanceConfig): void {
+  atomicWriteJsonSync(filePath, config, INSTANCE_FILE_MODE);
+}
+
 /**
  * 读取 <globalStorageUri>/instance.json；不存在时生成 machineKey 与默认本地模式配置并落盘。
  * 同时解析当前模式活跃数据目录并确保其存在。

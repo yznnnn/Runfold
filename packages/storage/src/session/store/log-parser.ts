@@ -10,7 +10,7 @@ import {
   type TokenUsage,
   type TurnFinishReason,
 } from "@runfold/agent-core";
-import { isSafeFileId } from "../../storage.ts";
+import { isSafeFileId } from "../../core/storage.ts";
 
 const TITLE_MAX_LENGTH = 40;
 

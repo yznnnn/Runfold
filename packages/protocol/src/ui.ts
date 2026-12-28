@@ -147,6 +147,44 @@ export interface SessionDetails {
   exists: boolean;
 }
 
+export type InstanceMode = "local" | "client" | "server";
+
+export interface InstanceSyncStatus {
+  online: boolean;
+  lastSyncAt?: number;
+  error?: string;
+}
+
+/** 本机实例配置视图（下发给设置界面展示与编辑） */
+export interface InstanceInfo {
+  filePath: string;
+  machineKey: string;
+  machineName: string;
+  mode: InstanceMode;
+  dataDir: string;
+  warnings: string[];
+  local: { dataDir: string | null };
+  client: { serverUrl: string; dataDir: string | null; hasToken: boolean };
+  server: {
+    dataDir: string | null;
+    host: string;
+    port: number;
+    running: boolean;
+    error?: string;
+    /** 仅服务器模式回显本机令牌，供复制到客户端 */
+    token?: string;
+  };
+  sync?: InstanceSyncStatus;
+}
+
+export interface InstanceConfigPatch {
+  machineName?: string;
+  mode?: InstanceMode;
+  local?: { dataDir?: string | null };
+  client?: { serverUrl?: string; dataDir?: string | null };
+  server?: { dataDir?: string | null; host?: string; port?: number };
+}
+
 export type SkillSource = "builtin" | "user" | "project";
 
 export interface McpToolInfo {
@@ -284,7 +322,13 @@ export type WebviewToExtensionMessage =
   | { type: "choose_speech_model_dir" }
   | { type: "reset_speech_model_dir" }
   | { type: "set_speech_language"; language: SpeechLanguage }
-  | { type: "get_https_certificate" };
+  | { type: "get_https_certificate" }
+  | { type: "get_instance_info" }
+  | { type: "save_instance_config"; patch: InstanceConfigPatch }
+  | { type: "set_client_token"; token: string }
+  | { type: "regenerate_server_token" }
+  | { type: "reload_window" }
+  | { type: "refresh_client_sync" };
 
 /** 扩展宿主 → 界面消息 */
 export type ExtensionToWebviewMessage =
@@ -298,9 +342,12 @@ export type ExtensionToWebviewMessage =
       siwc?: SiwcStatusInfo;
       sources?: readonly ModelSourceInfo[];
       speech?: SpeechStatusInfo;
+      /** 本机实例配置与运行模式（客户端模式下配置只读） */
+      instance?: InstanceInfo;
       /** 当前会话的权限挡位（仅会话面板下发） */
       permissionMode?: PermissionMode;
     }
+  | { type: "instance_info"; instance: InstanceInfo }
   | { type: "permission_mode"; mode: PermissionMode }
   | { type: "speech_status"; speech: SpeechStatusInfo }
   | { type: "transcribe_result"; requestId: string; text?: string; error?: string }

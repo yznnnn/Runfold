@@ -1,4 +1,4 @@
-import type { SettingsStore } from "../settings-store.ts";
+import type { SettingsStore } from "./settings-store.ts";
 
 export const BUILTIN_SEARCH_SERVER = "websearch";
 export const BUILTIN_SEARCH_DESCRIPTION = "内置多引擎联网搜索（免 API Key，作为联网搜索兜底）";

@@ -10,7 +10,7 @@ import type {
 } from "@runfold/agent-core";
 import type { WebviewViewHost } from "../../webview-view-host";
 import type { SessionRuntime } from "../runtime/session-runtime";
-import type { SessionStore } from "../store/session-store";
+import type { SessionStore } from "@runfold/storage";
 
 const MAX_UI_TOOL_RESULT = 12000;
 

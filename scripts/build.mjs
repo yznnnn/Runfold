@@ -28,6 +28,14 @@ if (!watch) {
 }
 fs.mkdirSync(distDir, { recursive: true });
 
+/** 服务器模式 /admin 静态管理页：原样复制到 dist/admin，不依赖外网 */
+function copyAdminAssets() {
+  fs.cpSync(path.join(root, "packages/storage/src/server/admin"), path.join(distDir, "admin"), {
+    recursive: true,
+  });
+}
+copyAdminAssets();
+
 function copyKatexAssets() {
   const katexDist = path.join(resolvePackageDir(webviewRequire, "katex"), "dist");
   fs.copyFileSync(path.join(katexDist, "katex.min.css"), path.join(distDir, "katex.min.css"));

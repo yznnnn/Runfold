@@ -76,6 +76,44 @@ export function isSafeFileId(value: string): boolean {
   return SAFE_ID_PATTERN.test(value);
 }
 
+export const SAFE_MACHINE_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export const SAFE_ASSET_PATTERN = /^[0-9a-f]{24}\.(png|jpg|jpeg|webp|gif)$/;
+
+export function isSafeMachineKey(value: string): boolean {
+  return SAFE_MACHINE_KEY_PATTERN.test(value);
+}
+
+export function isSafeAssetName(value: string): boolean {
+  return SAFE_ASSET_PATTERN.test(value);
+}
+
+/** 校验相对路径：禁止绝对路径、反斜杠、空字节、空段与 `.`/`..` 段 */
+export function isSafeRelativePath(relative: string): boolean {
+  if (!relative || relative.includes("\\") || relative.includes("\0") || relative.startsWith("/")) {
+    return false;
+  }
+  const segments = relative.split("/");
+  return segments.every(
+    (segment) => segment.length > 0 && segment !== "." && segment !== ".." && !segment.includes(":"),
+  );
+}
+
+/** 解析相对路径到根目录内的绝对路径；越界或非法时返回 null */
+export function resolveInside(root: string, relative: string): string | null {
+  if (!isSafeRelativePath(relative)) {
+    return null;
+  }
+  const base = path.resolve(root);
+  const resolved = path.resolve(base, relative);
+  if (resolved === base) {
+    return null;
+  }
+  const prefix = base.endsWith(path.sep) ? base : `${base}${path.sep}`;
+  const normalized = process.platform === "win32" ? resolved.toLowerCase() : resolved;
+  const normalizedPrefix = process.platform === "win32" ? prefix.toLowerCase() : prefix;
+  return normalized.startsWith(normalizedPrefix) ? resolved : null;
+}
+
 /** 按工作区路径生成稳定的会话目录名：<目录名>-<哈希前 8 位> */
 export function workspaceKey(workspaceRoot: string | undefined): string {
   if (!workspaceRoot || !workspaceRoot.trim()) {

@@ -3,7 +3,7 @@ import * as vscode from "vscode";
 import { BrowserManager } from "./manager";
 import { BrowserPanelManager } from "./panel";
 import type { BrowserPanelCommand } from "@runfold/protocol";
-import type { SettingsStore } from "../settings-store.ts";
+import type { SettingsStore } from "@runfold/storage";
 import { BrowserSettingsStore } from "./settings";
 
 /** 地址栏输入规范化：没有协议时本地地址默认 http，其余默认 https */
@@ -69,6 +69,11 @@ export class BrowserBridge {
   }
 
   async init(): Promise<void> {
+    this.browserEnabled = await this.browserSettings.loadEnabled();
+  }
+
+  /** 客户端模式刷新配置后重新加载浏览器开关 */
+  async reload(): Promise<void> {
     this.browserEnabled = await this.browserSettings.loadEnabled();
   }
 

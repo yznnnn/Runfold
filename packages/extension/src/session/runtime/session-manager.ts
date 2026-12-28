@@ -15,13 +15,13 @@ import type { ConfigStore } from "../../config-store";
 import { resolveToolPermission } from "../../permissions/policy";
 import { evaluatePermission } from "../../permissions/service";
 import type { SkillManager } from "../../skills/manager";
-import { isSafeFileId } from "../../storage";
+import { isSafeFileId } from "@runfold/storage";
 import type { WebviewViewHost } from "../../webview-view-host";
 import { SessionInteractions } from "./interactions";
 import { SessionMessageRouter } from "./message-router";
 import { SessionPanelHost } from "./panel-host";
 import { createSessionRuntime, type SessionRuntime } from "./session-runtime";
-import type { SessionStore } from "../store/session-store";
+import type { SessionStore } from "@runfold/storage";
 
 export { SESSION_VIEW_TYPE, type SessionRuntime } from "./session-runtime";
 

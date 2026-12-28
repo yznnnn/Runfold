@@ -24,6 +24,7 @@
     "@runfold/agent-core": "workspace:*",
     "@runfold/llm": "workspace:*",
     "@runfold/protocol": "workspace:*",
+    "@runfold/storage": "workspace:*",
     "@types/vscode": "^1.150.0"
   },
   "engines": {

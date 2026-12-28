@@ -9,7 +9,7 @@ import {
   type SiwcStatus,
   type SiwcStoreData,
 } from "@runfold/llm";
-import type { SettingsStore } from "./settings-store.ts";
+import type { SettingsStore } from "@runfold/storage";
 
 export interface SiwcAuthServiceOptions {
   settingsStore: SettingsStore;

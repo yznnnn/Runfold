@@ -2,7 +2,7 @@ import type * as vscode from "vscode";
 import type { AgentConfig } from "@runfold/agent-core";
 import { createModelClient } from "@runfold/llm";
 import type { SessionManager } from "../runtime/session-manager";
-import type { SessionStore } from "../store/session-store";
+import type { SessionStore } from "@runfold/storage";
 
 const TITLE_TIMEOUT_MS = 15000;
 const TITLE_SYSTEM_PROMPT =
