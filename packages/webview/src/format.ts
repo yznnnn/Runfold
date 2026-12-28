@@ -87,3 +87,20 @@ export function truncateText(text: string, limit: number): string {
 export function formatTokenCount(value: number): string {
   return value.toLocaleString("en-US");
 }
+
+/** 上下文窗口长度紧凑展示，例如 128000 → 128K、1048576 → 1M */
+export function formatContextWindow(tokens: number | undefined): string {
+  if (!tokens || !Number.isFinite(tokens) || tokens <= 0) {
+    return "";
+  }
+  if (tokens % 1_048_576 === 0) {
+    return `${tokens / 1_048_576}M`;
+  }
+  if (tokens % 1_000_000 === 0) {
+    return `${tokens / 1_000_000}M`;
+  }
+  if (tokens % 1000 === 0) {
+    return `${tokens / 1000}K`;
+  }
+  return formatTokenCount(tokens);
+}

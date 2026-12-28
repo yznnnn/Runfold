@@ -9,6 +9,7 @@ import type {
   SaveSourceInput,
   SiwcStatusInfo,
 } from "@runfold/protocol";
+import { formatContextWindow, formatTokenCount } from "../format";
 import { ProviderIcon } from "./ProviderIcon";
 
 interface SourceDraft {
@@ -130,7 +131,13 @@ export function SourceModal({
     }
   }
   const modelOptions = [...modelById.values()];
-  const paramFields = modelById.get(draft.model)?.paramFields ?? [];
+  const draftModel = modelById.get(draft.model);
+  const paramFields = draftModel?.paramFields ?? [];
+  const contextWindow =
+    draftModel?.contextWindow ??
+    (mode === "edit" && source && source.provider === draft.provider && source.model === draft.model
+      ? source.contextWindow
+      : activePreset?.defaultContextWindow);
 
   const update = (patch: Partial<SourceDraft>) => {
     setDraft((current) => {
@@ -301,6 +308,14 @@ export function SourceModal({
             )}
           </div>
         </label>
+        {contextWindow !== undefined && (
+          <div className="field">
+            <span>上下文长度</span>
+            <div className="field-static" title="按模型元数据自动带出，不可手动修改">
+              {formatContextWindow(contextWindow)}（{formatTokenCount(contextWindow)} tokens）
+            </div>
+          </div>
+        )}
         {paramFields.length > 0 && (
           <div className="param-section">
             <div className="param-section-title">模型参数</div>

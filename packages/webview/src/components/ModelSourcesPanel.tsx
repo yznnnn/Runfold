@@ -5,7 +5,7 @@ import type {
   ProviderPresetInfo,
   SiwcStatusInfo,
 } from "@runfold/protocol";
-import { formatParamSummary } from "../format";
+import { formatContextWindow, formatParamSummary, formatTokenCount } from "../format";
 import { ProviderIcon } from "./ProviderIcon";
 
 /** 模型来源列表：模型配置的唯一编辑入口，参数与连接信息都在来源卡片内调整 */
@@ -59,6 +59,17 @@ export function ModelSourcesPanel({
             : source.hasApiKey
               ? "API Key 已保存"
               : "未配置 API Key";
+          const contextSummary = formatContextWindow(source.contextWindow);
+          const paramsText = formatParamSummary(source.params);
+          const summary = [paramsText, contextSummary ? `上下文 ${contextSummary}` : ""]
+            .filter(Boolean)
+            .join(" · ");
+          const summaryTitle = [
+            summary,
+            contextSummary ? `${formatTokenCount(source.contextWindow)} tokens` : "",
+          ]
+            .filter(Boolean)
+            .join(" · ");
           return (
             <div key={source.id} className="source-card">
               <div className="source-card-body">
@@ -69,9 +80,9 @@ export function ModelSourcesPanel({
                 <div className="source-card-model" title="该配置对应的模型（编辑卡片可修改）">
                   {source.model}
                 </div>
-                {formatParamSummary(source.params) && (
-                  <div className="source-card-params" title={formatParamSummary(source.params)}>
-                    {formatParamSummary(source.params)}
+                {summary && (
+                  <div className="source-card-params" title={summaryTitle}>
+                    {summary}
                   </div>
                 )}
                 {source.quota && (
@@ -143,7 +154,7 @@ export function ModelSourcesPanel({
         <div className="settings-hint">
           每条模型配置包含连接参数、模型以及该模型支持的全部可调参数（推理强度、温度、Top P、最大输出、详略程度、服务等级、思考预算等，按模型能力展示），是唯一事实来源；
           对话输入框右下角的选择器只是这些配置卡片的投影，只负责切换当前使用的模型，参数只能在这里调整。
-          要使用同厂商的另一个模型或不同参数组合，可复制卡片后修改。模型的视觉与上下文窗口能力按上游元数据自动带出，参数预填厂商推荐默认值。
+          要使用同厂商的另一个模型或不同参数组合，可复制卡片后修改。模型的视觉与上下文窗口能力按上游元数据自动带出（上下文长度以「上下文 128K / 1M」形式展示在卡片上，不可手动修改），参数预填厂商推荐默认值。
           DeepSeek 与 MiniMax 会按各配置已保存的 API Key 自动拉取上游模型列表作为模型建议。
           「ChatGPT 订阅（SIWC）」使用全局 OAuth 登录，多张卡片共享同一账号，模型与参数能力随账号动态拉取。
         </div>

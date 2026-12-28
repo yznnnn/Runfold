@@ -2255,6 +2255,17 @@ button.ask-user-option:hover {
   border-color: var(--vscode-focusBorder, #007fd4);
 }
 
+.field-static {
+  padding: 5px 7px;
+  border-radius: 4px;
+  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.35));
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  opacity: 0.75;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
 .select-with-icon {
   position: relative;
   display: flex;
