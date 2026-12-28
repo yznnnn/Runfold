@@ -1,4 +1,4 @@
-import { chromium, type Browser, type BrowserContext } from "playwright-core";
+import type { Browser, BrowserContext } from "playwright-core";
 import { browserMissingMessage, buildDesktopUserAgent, detectBrowser } from "./launcher";
 import type { BrowserPanelEvent } from "@runfold/protocol";
 import { isBlockedRequestUrl } from "./security";
@@ -299,6 +299,8 @@ export class BrowserManager {
       args.push("--no-sandbox");
     }
     try {
+      // playwright-core 延迟加载：避免扩展宿主在模块加载期访问 navigator 触发兼容报错
+      const { chromium } = await import("playwright-core");
       const browser = await chromium.launch({
         executablePath: detected.executablePath,
         headless: true,
