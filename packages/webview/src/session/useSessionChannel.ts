@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 
 import type { ChatContextItem } from "@runfold/agent-core";
 import type {
   AvailableSkillInfo,
+  ContextUsageInfo,
   ExtensionToWebviewMessage,
   ModelSourceInfo,
   PermissionMode,
@@ -31,6 +32,8 @@ export interface SessionChannel {
   sources: readonly ModelSourceInfo[];
   speech: SpeechStatusInfo | null;
   permissionMode: PermissionMode;
+  /** 当前会话在当前模型下的上下文占用投影 */
+  contextUsage: ContextUsageInfo | null;
   setDetails: Dispatch<SetStateAction<SessionDetails | null>>;
 }
 
@@ -46,6 +49,7 @@ export function useSessionChannel(options: SessionChannelOptions): SessionChanne
   const [sources, setSources] = useState<readonly ModelSourceInfo[]>([]);
   const [speech, setSpeech] = useState<SpeechStatusInfo | null>(null);
   const [permissionMode, setPermissionMode] = useState<PermissionMode>("conservative");
+  const [contextUsage, setContextUsage] = useState<ContextUsageInfo | null>(null);
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
@@ -126,7 +130,12 @@ export function useSessionChannel(options: SessionChannelOptions): SessionChanne
           setConfig(message.config);
           break;
         }
+        case "context_usage": {
+          setContextUsage(message.usage);
+          break;
+        }
         case "session_loaded": {
+          setContextUsage(null);
           optionsRef.current.dispatch({ type: "load_session", events: message.events });
           optionsRef.current.onSessionLoaded();
           break;
@@ -191,6 +200,7 @@ export function useSessionChannel(options: SessionChannelOptions): SessionChanne
     sources,
     speech,
     permissionMode,
+    contextUsage,
     setDetails,
   };
 }

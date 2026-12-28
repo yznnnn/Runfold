@@ -14,7 +14,7 @@ import { VsCodeAgentHost } from "../../host";
 import type { SkillManager } from "../../skills/manager";
 import type { WebviewViewHost } from "../../webview-view-host";
 import type { SessionManager } from "../runtime/session-manager";
-import type { SessionRuntime } from "../runtime/session-runtime";
+import { readContextUsage, type SessionRuntime } from "../runtime/session-runtime";
 import { resolveMaxOutputTokens } from "../runtime/context-budget";
 import type { SessionStore } from "@runfold/storage";
 import { expandSkillCommand } from "./skill-command";
@@ -124,11 +124,28 @@ export class PromptRunner {
       viewHost,
     });
 
+    const postContextUsage = (): void => {
+      viewHost.postToRuntime(runtime, {
+        type: "context_usage",
+        usage: readContextUsage(runtime),
+      });
+    };
+    // 步骤推进或工具执行后刷新上下文占用投影（消息已写入或刚完成裁剪决策）
+    const CONTEXT_USAGE_EVENTS = new Set<AgentEvent["type"]>([
+      "assistant_start",
+      "tool_start",
+      "done",
+      "aborted",
+      "error",
+    ]);
     const onEvent = (event: AgentEvent): void => {
       if (runId !== runtime.runSeq) {
         return;
       }
       recorder.handleEvent(event);
+      if (CONTEXT_USAGE_EVENTS.has(event.type)) {
+        postContextUsage();
+      }
     };
 
     try {
@@ -233,6 +250,7 @@ export class PromptRunner {
         runtime.abortController = undefined;
         // 落盘完成且忙碌状态解除后，才向前端下发终止事件
         recorder.releaseTerminal();
+        postContextUsage();
         void this.options.refreshQuota();
         sessionManager.releaseRuntime(runtime);
         sessionManager.broadcastSessionList();

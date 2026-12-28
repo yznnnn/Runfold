@@ -2,13 +2,20 @@ import { estimateImageTokens, type ImageAttachment } from "@runfold/agent-core";
 import { useEffect, useRef, useState } from "react";
 import type {
   AvailableSkillInfo,
+  ContextUsageInfo,
   ModelSourceInfo,
   PermissionMode,
   PublicConfig,
 } from "@runfold/protocol";
 import { Check, Info, Loader2, Mic, Shield, Sparkles, Square, Zap, ZoomIn } from "lucide-react";
 import { MAX_ATTACHMENTS } from "../image";
-import { configModelLabel, formatParamSummary, imageMetaTitle } from "../format";
+import {
+  configModelLabel,
+  formatContextWindow,
+  formatParamSummary,
+  formatTokenCount,
+  imageMetaTitle,
+} from "../format";
 import { formatTokenSpeed, type SessionUsageSummary, type UsageBreakdownLines } from "../usage";
 import type { ComposerController } from "../session/useComposer";
 import type { VoiceInputState } from "../session/useVoiceInput";
@@ -27,6 +34,7 @@ export interface SessionComposerProps {
   composer: ComposerController;
   usage: SessionUsageSummary;
   usageLines?: UsageBreakdownLines;
+  contextUsage?: ContextUsageInfo | null;
   onAddFiles(files: File[]): void;
   onRemoveAttachment(index: number): void;
   onOpenImage(request: ImagePreviewRequest): void;
@@ -77,6 +85,48 @@ const PERMISSION_MODE_OPTIONS: readonly PermissionModeOption[] = [
   },
 ];
 
+/** 上下文占用进度条：分子为当前模型下会话历史的请求投影，分母为当前模型窗口 */
+function ContextUsageMeter({ usage }: { usage: ContextUsageInfo }) {
+  const { contextWindow, estimatedTokens, inputBudgetTokens } = usage;
+  if (!Number.isFinite(contextWindow) || contextWindow <= 0) {
+    return null;
+  }
+  const ratio = Math.min(1, Math.max(0, estimatedTokens / contextWindow));
+  const rawPercent = ratio * 100;
+  const percentText = rawPercent > 0 && rawPercent < 1 ? "<1%" : `${Math.round(rawPercent)}%`;
+  const warning = usage.droppedTurns > 0 || usage.overBudget;
+  const tooltipLines = [
+    "当前会话历史在当前模型下的上下文占用（估算，切换模型会按新窗口重算）",
+    `已用 ${formatTokenCount(estimatedTokens)} / 窗口 ${formatContextWindow(contextWindow)}（${formatTokenCount(contextWindow)} tokens，${percentText}）`,
+    `可用输入预算 ${formatTokenCount(inputBudgetTokens)}，超出后会自动省略较早历史`,
+  ];
+  if (usage.droppedTurns > 0) {
+    tooltipLines.push(
+      `下次请求将省略较早 ${usage.droppedTurns} 个回合（${formatTokenCount(usage.droppedMessages)} 条消息）`,
+    );
+  }
+  if (usage.prunedToolResults > 0) {
+    tooltipLines.push(`已清理 ${formatTokenCount(usage.prunedToolResults)} 条工具结果`);
+  }
+  if (usage.omittedImages > 0) {
+    tooltipLines.push(`已省略 ${formatTokenCount(usage.omittedImages)} 张图片`);
+  }
+  if (usage.overBudget) {
+    tooltipLines.push("当前仍超出输入预算，最新回合会继续被裁剪");
+  }
+  return (
+    <span className={`composer-context${warning ? " warn" : ""}`} title={tooltipLines.join("\n")}>
+      <span className="composer-context-track" aria-hidden="true">
+        <span
+          className="composer-context-fill"
+          style={{ width: `${Math.min(100, Math.max(0, ratio * 100)).toFixed(1)}%` }}
+        />
+      </span>
+      <span>上下文 {percentText}</span>
+    </span>
+  );
+}
+
 function hasAcknowledgedFreeMode(): boolean {
   try {
     return localStorage.getItem(FREE_MODE_ACK_KEY) === "1";
@@ -104,6 +154,7 @@ export function SessionComposer({
   composer,
   usage,
   usageLines,
+  contextUsage,
   onAddFiles,
   onRemoveAttachment,
   onOpenImage,
@@ -683,14 +734,20 @@ export function SessionComposer({
           </div>
         </div>
       </div>
-      {usageLines && (
+      {(usageLines || contextUsage) && (
         <div className="composer-stats">
-          {usage.turns} 回合
-          {usage.speed !== undefined && ` · 生成速度 ${formatTokenSpeed(usage.speed)}`}
-          {` · ${usageLines.total} · `}
-          <UsageTip text={usageLines.input} tip={usageLines.inputTip} />
-          {" · "}
-          <UsageTip text={usageLines.output} tip={usageLines.outputTip} />
+          {contextUsage && <ContextUsageMeter usage={contextUsage} />}
+          {contextUsage && usageLines && " · "}
+          {usageLines && (
+            <>
+              {usage.turns} 回合
+              {usage.speed !== undefined && ` · 生成速度 ${formatTokenSpeed(usage.speed)}`}
+              {` · ${usageLines.total} · `}
+              <UsageTip text={usageLines.input} tip={usageLines.inputTip} />
+              {" · "}
+              <UsageTip text={usageLines.output} tip={usageLines.outputTip} />
+            </>
+          )}
         </div>
       )}
     </>

@@ -13,7 +13,7 @@ import { normalizeImages, normalizeQuestionResponse } from "../../webview-input.
 import type { WebviewViewHost } from "../../webview-view-host";
 import type { SessionStore } from "@runfold/storage";
 import type { SessionInteractions } from "./interactions";
-import type { SessionRuntime } from "./session-runtime";
+import { readContextUsage, type SessionRuntime } from "./session-runtime.ts";
 
 export interface SessionMessageRouterOptions {
   viewHost: WebviewViewHost;
@@ -91,6 +91,10 @@ export class SessionMessageRouter {
           type: "session_loaded",
           sessionId: runtime.sessionId,
           events: loaded?.events ?? [],
+        });
+        viewHost.postToRuntime(runtime, {
+          type: "context_usage",
+          usage: readContextUsage(runtime),
         });
         runtime.webviewReady = true;
         for (const context of runtime.pendingContexts.splice(0)) {

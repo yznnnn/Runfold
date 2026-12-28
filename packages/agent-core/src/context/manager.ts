@@ -40,6 +40,8 @@ export interface ContextManagerOptions {
 }
 
 export interface ContextStats {
+  /** 当前生效的模型上下文窗口大小（tokens） */
+  contextWindow: number;
   /** 本次请求可用的输入 token 预算 */
   inputBudgetTokens: number;
   /** 估算的最终请求输入 tokens（已应用校准系数，含工具定义） */
@@ -236,6 +238,7 @@ export class ContextManager {
       return {
         messages: projected,
         stats: {
+          contextWindow: this.contextWindow,
           inputBudgetTokens,
           estimatedTokens,
           rawEstimatedTokens: Math.ceil(rawEstimatedTokens),

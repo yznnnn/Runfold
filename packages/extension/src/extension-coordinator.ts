@@ -210,7 +210,8 @@ export class ExtensionCoordinator {
         if (config.provider === "openai-siwc") {
           void this.siwcService.ensureModelsLoaded();
         }
-        // 来源切换或联网搜索开关变化会影响工具启用状态，同步刷新能力快照
+        // 来源切换或联网搜索开关变化会影响工具启用状态，同步刷新各会话运行时与上下文占用
+        void this.sessionManager.refreshAfterCapabilitiesChange();
         this.capabilityService.broadcast();
       },
     });
@@ -459,6 +460,7 @@ export class ExtensionCoordinator {
       for (const runtime of this.sessionManager.listRuntimes()) {
         this.webviewViewHost.postToRuntime(runtime, { type: "sources_updated", sources });
       }
+      await this.sessionManager.refreshAfterCapabilitiesChange();
       await this.speechService.refreshStatus();
       void this.modelCatalogService.refreshConfiguredProviderModels().catch(() => undefined);
       void this.siwcService.ensureModelsLoaded().catch(() => undefined);

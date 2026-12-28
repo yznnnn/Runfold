@@ -1,4 +1,4 @@
-import { ContextManager, DEFAULT_MAX_CONTEXT_IMAGES } from "./context/index.ts";
+import { ContextManager, DEFAULT_MAX_CONTEXT_IMAGES, type ContextStats } from "./context/index.ts";
 import { buildToolImageMessageContent } from "./image.ts";
 import type { ModelClient } from "./llm/types.ts";
 import { DEFAULT_SYSTEM_PROMPT } from "./system-prompt.ts";
@@ -81,6 +81,12 @@ export class AgentSession {
   reset(): void {
     this.messages.length = 0;
     this.messages.push({ role: "system", content: this.systemPrompt });
+  }
+
+  /** 估算当前完整历史在当前模型配置下的上下文占用；只做投影，不修改会话历史 */
+  getContextStats(): ContextStats {
+    const specs = this.toolRegistry.list().map((tool) => tool.spec);
+    return this.contextManager.buildRequest(this.messages, specs).stats;
   }
 
   /** 用持久化的历史消息恢复会话上下文；系统提示词始终使用当前生成版本并放在首位 */

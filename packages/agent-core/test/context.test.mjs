@@ -322,6 +322,38 @@ test("使用真实 usage 校准估算比例，小样本忽略", () => {
   assert.equal(fresh.buildRequest(messages).stats.calibration, 1);
 });
 
+test("AgentSession.getContextStats 按当前窗口投影占用，切换模型不修改历史", () => {
+  const session = new AgentSession({
+    toolRegistry: { list: () => [], get: () => undefined },
+    systemPrompt: "SYS",
+    contextWindow: 1_000_000,
+    maxOutputTokens: 100,
+  });
+  const history = [];
+  for (let i = 0; i < 10; i += 1) {
+    history.push({ role: "user", content: "u".repeat(40000) });
+    history.push({ role: "assistant", content: "a".repeat(40000) });
+  }
+  session.hydrate(history);
+  const historyLength = session.messages.length;
+
+  const large = session.getContextStats();
+  assert.equal(large.contextWindow, 1_000_000);
+  assert.equal(large.droppedTurns, 0);
+  assert.ok(large.estimatedTokens > 100000);
+  assert.equal(session.messages.length, historyLength);
+
+  session.setContextWindow(32000);
+  const small = session.getContextStats();
+  assert.equal(small.contextWindow, 32000);
+  assert.ok(small.droppedTurns >= 1);
+  assert.ok(small.estimatedTokens <= small.inputBudgetTokens);
+  assert.equal(session.messages.length, historyLength);
+
+  session.setContextWindow(1_000_000);
+  assert.equal(session.getContextStats().droppedTurns, 0);
+});
+
 test("AgentSession 集成：请求按预算裁剪并记录日志，会话历史保持完整", async () => {
   const logs = [];
   const host = {

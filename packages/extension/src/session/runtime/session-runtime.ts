@@ -4,8 +4,10 @@ import {
   type AgentConfig,
   type Capability,
   type ChatContextItem,
+  type ContextStats,
   type PermissionMode,
 } from "@runfold/agent-core";
+import type { ContextUsageInfo } from "@runfold/protocol";
 import { DEFAULT_PERMISSION_MODE } from "../../permissions/policy";
 import { CapabilityToolkit } from "../../tools/index";
 import type { LoadedSession } from "@runfold/storage";
@@ -39,6 +41,25 @@ export interface SessionRuntimeDeps {
     sessionId?: string,
   ): Capability[];
   buildSystemPromptFromCapabilities(capabilities: readonly Capability[]): string;
+}
+
+/** 把上下文投影统计转换为下发给界面的轻量快照 */
+export function toContextUsageInfo(stats: ContextStats): ContextUsageInfo {
+  return {
+    estimatedTokens: stats.estimatedTokens,
+    inputBudgetTokens: stats.inputBudgetTokens,
+    contextWindow: stats.contextWindow,
+    droppedTurns: stats.droppedTurns,
+    droppedMessages: stats.droppedMessages,
+    prunedToolResults: stats.prunedToolResults,
+    omittedImages: stats.omittedImages,
+    overBudget: stats.overBudget,
+  };
+}
+
+/** 读取会话当前模型配置下的上下文占用投影 */
+export function readContextUsage(runtime: SessionRuntime): ContextUsageInfo {
+  return toContextUsageInfo(runtime.session.getContextStats());
 }
 
 function maxTurnNumber(events: Array<{ turnId: string }>): number {

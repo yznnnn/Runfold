@@ -139,6 +139,22 @@ export interface SpeechStatusInfo {
   error?: string;
 }
 
+/** 当前会话历史在当前激活模型下的上下文占用投影快照 */
+export interface ContextUsageInfo {
+  /** 按当前模型窗口投影并应用裁剪后的请求输入 tokens（含工具定义，估算） */
+  estimatedTokens: number;
+  /** 当前模型可用的输入 token 预算（窗口减去输出预留与安全余量） */
+  inputBudgetTokens: number;
+  /** 当前模型上下文窗口大小 */
+  contextWindow: number;
+  droppedTurns: number;
+  droppedMessages: number;
+  prunedToolResults: number;
+  omittedImages: number;
+  /** 应用全部治理后仍超出输入预算 */
+  overBudget: boolean;
+}
+
 export interface SessionDetails {
   sessionId: string;
   /** 会话 JSONL 文件的绝对路径 */
@@ -360,6 +376,7 @@ export type ExtensionToWebviewMessage =
   | { type: "approval_request"; request: ApprovalRequest }
   | { type: "approval_resolved"; requestId: string; approved: boolean }
   | { type: "config_saved"; config: PublicConfig }
+  | { type: "context_usage"; usage: ContextUsageInfo }
   | {
       type: "session_list";
       activeId: string | null;

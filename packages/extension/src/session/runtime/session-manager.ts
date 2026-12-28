@@ -20,7 +20,8 @@ import type { WebviewViewHost } from "../../webview-view-host";
 import { SessionInteractions } from "./interactions";
 import { SessionMessageRouter } from "./message-router";
 import { SessionPanelHost } from "./panel-host";
-import { createSessionRuntime, type SessionRuntime } from "./session-runtime";
+import { resolveMaxOutputTokens } from "./context-budget";
+import { createSessionRuntime, readContextUsage, type SessionRuntime } from "./session-runtime";
 import type { SessionStore } from "@runfold/storage";
 
 export { SESSION_VIEW_TYPE, type SessionRuntime } from "./session-runtime";
@@ -280,6 +281,7 @@ export class SessionManager {
     }
   }
 
+  /** 能力或模型配置变化后，同步各空闲会话运行时的工具、提示词与模型窗口并重算上下文占用 */
   async refreshAfterCapabilitiesChange(): Promise<void> {
     try {
       const { config, searchApiKey } = await this.options.configStore.load();
@@ -296,6 +298,13 @@ export class SessionManager {
         runtime.session.setSystemPrompt(
           this.options.buildSystemPromptFromCapabilities(capabilities),
         );
+        runtime.session.setSupportsVision(config.supportsVision);
+        runtime.session.setContextWindow(config.contextWindow);
+        runtime.session.setMaxOutputTokens(resolveMaxOutputTokens(config));
+        this.options.viewHost.postToRuntime(runtime, {
+          type: "context_usage",
+          usage: readContextUsage(runtime),
+        });
       }
     } catch (error) {
       this.options.output.appendLine(

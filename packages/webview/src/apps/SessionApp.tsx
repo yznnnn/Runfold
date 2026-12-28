@@ -162,6 +162,7 @@ export function SessionApp() {
           composer={composer}
           usage={sessionUsage}
           usageLines={sessionUsageLines}
+          contextUsage={channel.contextUsage}
           onAddFiles={(files) => void attachments.addFiles(files)}
           onRemoveAttachment={attachments.removeAt}
           onOpenImage={(request) => setImagePreview(request)}

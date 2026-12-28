@@ -1871,6 +1871,36 @@ button.ask-user-option:hover {
   display: none;
 }
 
+.composer-context {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  vertical-align: middle;
+  cursor: default;
+  font-variant-numeric: tabular-nums;
+}
+
+.composer-context-track {
+  display: inline-block;
+  width: 46px;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(128, 128, 128, 0.3);
+  overflow: hidden;
+}
+
+.composer-context-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--vscode-progressBar-background, #0e70c0);
+  transition: width 0.2s ease;
+}
+
+.composer-context.warn .composer-context-fill {
+  background: var(--vscode-charts-orange, #d18616);
+}
+
 .composer-model-wrap {
   position: relative;
   min-width: 0;
