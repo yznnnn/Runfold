@@ -22,7 +22,7 @@ import type { SkillManager } from "./skills/manager";
 export const HISTORY_VIEW_TYPE = "runfold.history";
 
 export type ViewKind = "history";
-export type WebviewKind = "session" | ViewKind;
+export type WebviewKind = "session" | ViewKind | "settings";
 
 /** 视图宿主向应用层转发动作的接口：由组合根绑定到各 manager */
 export interface WebviewViewActions {
@@ -71,14 +71,30 @@ export interface WebviewViewHostOptions {
 }
 
 /**
- * 侧边栏 Webview 宿主：只承载会话历史视图（内置模型/能力设置抽屉），
- * 负责 HTML 渲染、消息路由与事件广播，具体业务动作通过 `WebviewViewActions` 交给应用层。
+ * 侧边栏 Webview 宿主：承载会话历史视图，并为编辑器区设置面板提供
+ * 同一套 HTML 渲染与消息路由；具体业务动作通过 `WebviewViewActions` 交给应用层。
  */
 export class WebviewViewHost {
   private readonly views = new Map<ViewKind, vscode.WebviewView>();
-  private pendingOpenSettings = false;
+  private readonly settingsSinks = new Set<(message: ExtensionToWebviewMessage) => void>();
 
   constructor(private readonly options: WebviewViewHostOptions) {}
+
+  /** 注册设置面板接收广播（配置 / 来源 / 能力 / 语音 / 通知等）；返回解绑函数 */
+  registerSettingsSink(sink: (message: ExtensionToWebviewMessage) => void): () => void {
+    this.settingsSinks.add(sink);
+    return () => {
+      this.settingsSinks.delete(sink);
+    };
+  }
+
+  /** 向侧栏会话视图与设置面板广播配置 / 能力 / 语音 / 通知等消息 */
+  postToSettings(message: ExtensionToWebviewMessage): void {
+    this.post("history", message);
+    for (const sink of this.settingsSinks) {
+      sink(message);
+    }
+  }
 
   resolveView(kind: ViewKind, webviewView: vscode.WebviewView): void {
     this.views.set(kind, webviewView);
@@ -113,15 +129,6 @@ export class WebviewViewHost {
     this.post("history", message);
   }
 
-  /** 请求打开设置抽屉；视图尚未加载时等其 init 后再下发，避免消息丢失 */
-  requestOpenSettings(): void {
-    if (this.views.has("history")) {
-      this.post("history", { type: "open_settings" });
-      return;
-    }
-    this.pendingOpenSettings = true;
-  }
-
   postToRuntime(
     runtime: { panel?: vscode.WebviewPanel },
     message: ExtensionToWebviewMessage,
@@ -150,6 +157,21 @@ export class WebviewViewHost {
     kind: ViewKind,
     message: WebviewToExtensionMessage,
   ): Promise<void> {
+    await this.dispatchMessage(message, (reply) => this.post(kind, reply));
+  }
+
+  /** 供编辑器区设置面板复用同一套消息处理与响应回发 */
+  async handlePanelMessage(
+    message: WebviewToExtensionMessage,
+    post: (message: ExtensionToWebviewMessage) => void,
+  ): Promise<void> {
+    await this.dispatchMessage(message, post);
+  }
+
+  private async dispatchMessage(
+    message: WebviewToExtensionMessage,
+    post: (message: ExtensionToWebviewMessage) => void,
+  ): Promise<void> {
     const { actions, configStore, mcpManager, skillManager } = this.options;
     if (message.type === "init") {
       await actions.ensureInitialized();
@@ -158,7 +180,7 @@ export class WebviewViewHost {
       const sources = await actions.getSources();
       const speech = await actions.getSpeechStatus();
       const instance = await actions.getInstanceInfo();
-      this.post(kind, {
+      post({
         type: "init",
         config: toPublicConfig(config, apiKey, searchApiKey),
         providers: actions.getProviders(),
@@ -172,10 +194,6 @@ export class WebviewViewHost {
       });
       actions.broadcastSessionList();
       actions.broadcastCapabilities();
-      if (this.pendingOpenSettings) {
-        this.pendingOpenSettings = false;
-        this.post(kind, { type: "open_settings" });
-      }
       return;
     }
 
@@ -223,65 +241,65 @@ export class WebviewViewHost {
       }
       case "get_https_certificate": {
         const certificate = await actions.getHttpsCertificate();
-        this.post(kind, { type: "https_certificate", certificate });
+        post({ type: "https_certificate", certificate });
         break;
       }
       case "get_instance_info": {
-        this.post(kind, { type: "instance_info", instance: await actions.getInstanceInfo() });
+        post({ type: "instance_info", instance: await actions.getInstanceInfo() });
         break;
       }
       case "save_instance_config": {
         try {
           await actions.saveInstanceConfig(message.patch);
-          this.post(kind, {
+          post({
             type: "notice",
             level: "info",
             message: "实例配置已保存，请重载窗口后生效",
           });
         } catch (error) {
-          this.post(kind, {
+          post({
             type: "notice",
             level: "error",
             message: error instanceof Error ? error.message : String(error),
           });
         }
-        this.post(kind, { type: "instance_info", instance: await actions.getInstanceInfo() });
+        post({ type: "instance_info", instance: await actions.getInstanceInfo() });
         break;
       }
       case "set_client_token": {
         try {
           await actions.setClientToken(message.token);
-          this.post(kind, {
+          post({
             type: "notice",
             level: "info",
             message: "客户端访问令牌已保存，请重载窗口后生效",
           });
         } catch (error) {
-          this.post(kind, {
+          post({
             type: "notice",
             level: "error",
             message: error instanceof Error ? error.message : String(error),
           });
         }
-        this.post(kind, { type: "instance_info", instance: await actions.getInstanceInfo() });
+        post({ type: "instance_info", instance: await actions.getInstanceInfo() });
         break;
       }
       case "regenerate_server_token": {
         try {
           await actions.regenerateServerToken();
-          this.post(kind, {
+          post({
             type: "notice",
             level: "info",
             message: "服务器访问令牌已重新生成，请重载窗口后使用新令牌",
           });
         } catch (error) {
-          this.post(kind, {
+          post({
             type: "notice",
             level: "error",
             message: error instanceof Error ? error.message : String(error),
           });
         }
-        this.post(kind, { type: "instance_info", instance: await actions.getInstanceInfo() });
+        post({ type: "instance_info", instance: await actions.getInstanceInfo() });
         break;
       }
       case "reload_window": {
@@ -292,12 +310,12 @@ export class WebviewViewHost {
         try {
           await actions.refreshClientSync();
           const instance = await actions.getInstanceInfo();
-          this.post(kind, { type: "instance_info", instance });
+          post({ type: "instance_info", instance });
           if (instance.sync && !instance.sync.online && instance.sync.error) {
-            this.post(kind, { type: "notice", level: "error", message: instance.sync.error });
+            post({ type: "notice", level: "error", message: instance.sync.error });
           }
         } catch (error) {
-          this.post(kind, {
+          post({
             type: "notice",
             level: "error",
             message: error instanceof Error ? error.message : String(error),
@@ -341,7 +359,7 @@ export class WebviewViewHost {
             }
           }
         } catch (error) {
-          this.post(kind, {
+          post({
             type: "notice",
             level: "error",
             message: error instanceof Error ? error.message : String(error),
@@ -360,7 +378,7 @@ export class WebviewViewHost {
           switch (message.type) {
             case "save_mcp_config": {
               await mcpManager.saveCustomConfig(message.configJson);
-              this.post(kind, {
+              post({
                 type: "notice",
                 level: "info",
                 message: "MCP 配置已保存并重新连接",
@@ -373,12 +391,12 @@ export class WebviewViewHost {
             }
             case "refresh_mcp": {
               await mcpManager.refresh();
-              this.post(kind, { type: "notice", level: "info", message: "MCP 连接已刷新" });
+              post({ type: "notice", level: "info", message: "MCP 连接已刷新" });
               break;
             }
             case "set_browser_enabled": {
               await actions.setBrowserEnabled(message.enabled);
-              this.post(kind, {
+              post({
                 type: "notice",
                 level: "info",
                 message: message.enabled
@@ -393,17 +411,17 @@ export class WebviewViewHost {
             }
             case "refresh_skills": {
               await skillManager.refresh();
-              this.post(kind, { type: "notice", level: "info", message: "技能列表已刷新" });
+              post({ type: "notice", level: "info", message: "技能列表已刷新" });
               break;
             }
             case "read_skill": {
               const result = await skillManager.getContent(message.name);
-              this.post(kind, { type: "skill_content", result });
+              post({ type: "skill_content", result });
               break;
             }
           }
         } catch (error) {
-          this.post(kind, {
+          post({
             type: "notice",
             level: "error",
             message: error instanceof Error ? error.message : String(error),

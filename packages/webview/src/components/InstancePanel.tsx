@@ -41,7 +41,7 @@ function toDraft(info: InstanceInfo): DraftState {
   };
 }
 
-export function InstancePanel() {
+export function InstancePanel({ embedded = false }: { embedded?: boolean } = {}) {
   const [info, setInfo] = useState<InstanceInfo | null>(null);
   const [draft, setDraft] = useState<DraftState | null>(null);
   const [notice, setNotice] = useState<NoticeState | null>(null);
@@ -126,8 +126,8 @@ export function InstancePanel() {
 
   if (!info || !draft) {
     return (
-      <div className="settings-panel">
-        <NoticeBanner notice={notice} onClose={() => setNotice(null)} />
+      <div className={embedded ? "instance-panel" : "settings-panel instance-panel"}>
+        {!embedded && <NoticeBanner notice={notice} onClose={() => setNotice(null)} />}
         <div className="settings-hint">正在读取实例配置…</div>
       </div>
     );
@@ -137,8 +137,8 @@ export function InstancePanel() {
   const isClient = info.mode === "client";
 
   return (
-    <div className="settings-panel instance-panel">
-      <NoticeBanner notice={notice} onClose={() => setNotice(null)} />
+    <div className={embedded ? "instance-panel" : "settings-panel instance-panel"}>
+      {!embedded && <NoticeBanner notice={notice} onClose={() => setNotice(null)} />}
       <div className="settings-title">运行模式</div>
       <div className="instance-summary">
         <div>

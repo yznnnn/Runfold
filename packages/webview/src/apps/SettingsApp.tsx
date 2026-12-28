@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Settings, Sparkles, Wrench } from "lucide-react";
 import type {
   ExtensionToWebviewMessage,
   HttpsCertificateInfo,
@@ -9,14 +10,29 @@ import type {
   SiwcStatusInfo,
   SpeechStatusInfo,
 } from "@runfold/protocol";
+import { ModelSourcesPanel } from "../components/ModelSourcesPanel";
 import { NoticeBanner, type NoticeState } from "../components/NoticeBanner";
-import { SettingsPanel, type SearchDraft } from "../components/SettingsPanel";
 import { SourceModal } from "../components/SourceModal";
+import { SystemSettingsPanel, type SearchDraft } from "../components/SystemSettingsPanel";
 import { vscode } from "../vscodeApi";
+import { CapabilitiesApp } from "./CapabilitiesApp";
 
 type ModalState = { mode: "add" } | { mode: "edit"; source: ModelSourceInfo };
 
-export function SettingsApp({ embedded = false }: { embedded?: boolean } = {}) {
+export type SettingsSection = "model" | "capabilities" | "system";
+
+const SETTINGS_SECTIONS: ReadonlyArray<{
+  id: SettingsSection;
+  label: string;
+  icon: typeof Settings;
+}> = [
+  { id: "model", label: "模型", icon: Sparkles },
+  { id: "capabilities", label: "能力", icon: Wrench },
+  { id: "system", label: "系统", icon: Settings },
+];
+
+/** 设置应用：编辑器区设置面板，左竖导航切换 模型 / 能力 / 系统 */
+export function SettingsApp() {
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [providers, setProviders] = useState<readonly ProviderPresetInfo[]>([]);
   const [sources, setSources] = useState<readonly ModelSourceInfo[]>([]);
@@ -31,6 +47,7 @@ export function SettingsApp({ embedded = false }: { embedded?: boolean } = {}) {
     searchApiKey: "",
   });
   const [instance, setInstance] = useState<InstanceInfo | null>(null);
+  const [section, setSection] = useState<SettingsSection>("model");
   const refreshRequestedRef = useRef(false);
 
   useEffect(() => {
@@ -130,67 +147,100 @@ export function SettingsApp({ embedded = false }: { embedded?: boolean } = {}) {
   };
 
   const activeSource = sources.find((source) => source.active);
+  const readOnly = instance?.mode === "client";
+  const serverUrl = instance?.client.serverUrl ?? "";
 
-  const content = (
-    <>
-      <NoticeBanner notice={notice} onClose={() => setNotice(null)} />
-      <SettingsPanel
-        sources={sources}
-        providers={providers}
-        config={config}
-        siwc={siwc}
-        speech={speech}
-        searchDraft={searchDraft}
-        onAddSource={() => setModal({ mode: "add" })}
-        onEditSource={(source) => setModal({ mode: "edit", source })}
-        onDuplicateSource={(id) => vscode.postMessage({ type: "duplicate_source", id })}
-        onDeleteSource={(id) => vscode.postMessage({ type: "delete_source", id })}
-        onSearchChange={(patch) => setSearchDraft((current) => ({ ...current, ...patch }))}
-        onSaveSearch={() =>
-          vscode.postMessage({
-            type: "save_global_settings",
-            settings: {
-              searchProvider: searchDraft.searchProvider,
-              searchApiKey: searchDraft.searchApiKey.trim() || undefined,
-            },
-          })
-        }
-        onDownloadSpeech={() => vscode.postMessage({ type: "download_speech_model" })}
-        onCancelSpeechDownload={() => vscode.postMessage({ type: "cancel_speech_download" })}
-        onChooseSpeechDir={() => vscode.postMessage({ type: "choose_speech_model_dir" })}
-        onResetSpeechDir={() => vscode.postMessage({ type: "reset_speech_model_dir" })}
-        onSpeechLanguageChange={(language) =>
-          vscode.postMessage({ type: "set_speech_language", language })
-        }
-        httpsCert={httpsCert}
-        certDownloaded={certDownloaded}
-        onDownloadCertificate={downloadHttpsCertificate}
-        readOnly={instance?.mode === "client"}
-        serverUrl={instance?.client.serverUrl ?? ""}
-      />
-      {modal && (
-        <SourceModal
-          key={modal.mode === "edit" ? `edit-${modal.source.id}` : "add"}
-          mode={modal.mode}
-          source={modal.mode === "edit" ? modal.source : undefined}
-          providers={providers}
-          siwc={siwc}
-          defaultProviderId={activeSource?.provider ?? "mock"}
-          onClose={() => setModal(null)}
-          onSubmit={(input) => {
-            vscode.postMessage({ type: "save_source", source: input });
-            setModal(null);
-          }}
-          onSiwcLogin={siwcLogin}
-          onSiwcLogout={siwcLogout}
-          onOpenUrl={(url) => vscode.postMessage({ type: "open_url", url })}
-        />
-      )}
-    </>
+  const modelPanel = (
+    <ModelSourcesPanel
+      sources={sources}
+      providers={providers}
+      siwc={siwc}
+      readOnly={readOnly}
+      serverUrl={serverUrl}
+      onAddSource={() => setModal({ mode: "add" })}
+      onEditSource={(source) => setModal({ mode: "edit", source })}
+      onDuplicateSource={(id) => vscode.postMessage({ type: "duplicate_source", id })}
+      onDeleteSource={(id) => vscode.postMessage({ type: "delete_source", id })}
+    />
   );
-  return embedded ? (
-    <div className="drawer-pane">{content}</div>
-  ) : (
-    <div className="agent-root">{content}</div>
+
+  const systemPanel = (
+    <SystemSettingsPanel
+      config={config}
+      speech={speech}
+      httpsCert={httpsCert}
+      certDownloaded={certDownloaded}
+      searchDraft={searchDraft}
+      onSearchChange={(patch) => setSearchDraft((current) => ({ ...current, ...patch }))}
+      onSaveSearch={() =>
+        vscode.postMessage({
+          type: "save_global_settings",
+          settings: {
+            searchProvider: searchDraft.searchProvider,
+            searchApiKey: searchDraft.searchApiKey.trim() || undefined,
+          },
+        })
+      }
+      onDownloadSpeech={() => vscode.postMessage({ type: "download_speech_model" })}
+      onCancelSpeechDownload={() => vscode.postMessage({ type: "cancel_speech_download" })}
+      onChooseSpeechDir={() => vscode.postMessage({ type: "choose_speech_model_dir" })}
+      onResetSpeechDir={() => vscode.postMessage({ type: "reset_speech_model_dir" })}
+      onSpeechLanguageChange={(language) =>
+        vscode.postMessage({ type: "set_speech_language", language })
+      }
+      onDownloadCertificate={downloadHttpsCertificate}
+      readOnly={readOnly}
+      serverUrl={serverUrl}
+    />
+  );
+
+  const sourceModal = modal && (
+    <SourceModal
+      key={modal.mode === "edit" ? `edit-${modal.source.id}` : "add"}
+      mode={modal.mode}
+      source={modal.mode === "edit" ? modal.source : undefined}
+      providers={providers}
+      siwc={siwc}
+      defaultProviderId={activeSource?.provider ?? "mock"}
+      onClose={() => setModal(null)}
+      onSubmit={(input) => {
+        vscode.postMessage({ type: "save_source", source: input });
+        setModal(null);
+      }}
+      onSiwcLogin={siwcLogin}
+      onSiwcLogout={siwcLogout}
+      onOpenUrl={(url) => vscode.postMessage({ type: "open_url", url })}
+    />
+  );
+
+  return (
+    <div className="settings-page">
+      <NoticeBanner notice={notice} onClose={() => setNotice(null)} />
+      <div className="settings-page-body">
+        <nav className="settings-nav" role="tablist" aria-label="设置分类">
+          {SETTINGS_SECTIONS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={section === item.id}
+              className={`settings-nav-item${section === item.id ? " active" : ""}`}
+              onClick={() => setSection(item.id)}
+            >
+              <item.icon size={14} strokeWidth={1.75} aria-hidden="true" />
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="settings-page-content">
+          {section === "model"
+            ? modelPanel
+            : section === "capabilities"
+              ? <CapabilitiesApp embedded />
+              : systemPanel}
+        </div>
+      </div>
+      {sourceModal}
+    </div>
   );
 }

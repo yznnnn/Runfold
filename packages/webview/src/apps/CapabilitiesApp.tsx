@@ -145,7 +145,7 @@ export function CapabilitiesApp({ embedded = false }: { embedded?: boolean } = {
 
   const content = (
     <>
-      <NoticeBanner notice={notice} onClose={() => setNotice(null)} />
+      {!embedded && <NoticeBanner notice={notice} onClose={() => setNotice(null)} />}
       <div className="settings-panel capabilities-panel">
         {!embedded && <div className="settings-title">能力管理</div>}
         {readOnly && (

@@ -355,7 +355,6 @@ export type ExtensionToWebviewMessage =
   | { type: "siwc_status"; siwc: SiwcStatusInfo }
   | { type: "sources_updated"; sources: readonly ModelSourceInfo[] }
   | { type: "providers_updated"; providers: readonly ProviderPresetInfo[] }
-  | { type: "open_settings" }
   | { type: "available_skills"; skills: AvailableSkillInfo[] }
   | { type: "agent_event"; event: AgentEvent }
   | { type: "approval_request"; request: ApprovalRequest }

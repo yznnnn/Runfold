@@ -10,6 +10,7 @@ import { describeRuntimeEnvironment } from "./host";
 import { McpManager } from "./mcp/manager";
 import { describeProxyUrl, resolveNetworkProxy } from "./network-proxy";
 import { OfficeManager } from "./office/manager";
+import { SettingsPanelHost } from "./panels/settings-panel.ts";
 import { CapabilityService } from "./services/capability-service";
 import { InstanceService } from "./services/instance-service";
 import { ModelCatalogService } from "./services/model-catalog-service";
@@ -20,7 +21,7 @@ import { PromptRunner, SessionManager, SessionStore, type SessionRuntime } from 
 import { SpeechService } from "./speech/speech-service";
 import { SiwcAuthService } from "./siwc-auth-service";
 import { SkillManager } from "./skills/manager";
-import { HISTORY_VIEW_TYPE, WebviewViewHost } from "./webview-view-host";
+import { WebviewViewHost } from "./webview-view-host";
 import { WorkspaceActions } from "./workspace-actions";
 
 const DISABLE_AI_FEATURES_SETTING = "chat.disableAIFeatures";
@@ -49,6 +50,7 @@ export class ExtensionCoordinator {
   private readonly modelSourceService: ModelSourceService;
   private readonly speechService: SpeechService;
   readonly webviewViewHost: WebviewViewHost;
+  private readonly settingsPanelHost?: SettingsPanelHost;
   private readonly sessionManager: SessionManager;
   private readonly promptRunner: PromptRunner;
   private readonly instanceService: InstanceService;
@@ -150,7 +152,7 @@ export class ExtensionCoordinator {
       output: this.output,
       hasHistoryView: () => this.webviewViewHost.hasView("history"),
       postSnapshot: (snapshot) => {
-        this.webviewViewHost.post("history", { type: "capabilities_snapshot", snapshot });
+        this.webviewViewHost.postToSettings({ type: "capabilities_snapshot", snapshot });
       },
       refreshRuntimes: () => this.sessionManager.refreshAfterCapabilitiesChange(),
       postAvailableSkills: (skills) => {
@@ -166,7 +168,7 @@ export class ExtensionCoordinator {
       output: this.output,
       modelFetch: this.modelFetch,
       postProviders: (providers) => {
-        this.webviewViewHost.post("history", { type: "providers_updated", providers });
+        this.webviewViewHost.postToSettings({ type: "providers_updated", providers });
       },
     });
 
@@ -175,7 +177,7 @@ export class ExtensionCoordinator {
       catalog: this.modelCatalogService,
       output: this.output,
       postStatus: (siwc) => {
-        this.webviewViewHost.post("history", { type: "siwc_status", siwc });
+        this.webviewViewHost.postToSettings({ type: "siwc_status", siwc });
       },
       notify: (level, message) => this.postNotice(level, message),
     });
@@ -192,13 +194,13 @@ export class ExtensionCoordinator {
       quota: this.quotaService,
       output: this.output,
       postSources: (sources) => {
-        this.webviewViewHost.post("history", { type: "sources_updated", sources });
+        this.webviewViewHost.postToSettings({ type: "sources_updated", sources });
         for (const runtime of this.sessionManager.listRuntimes()) {
           this.webviewViewHost.postToRuntime(runtime, { type: "sources_updated", sources });
         }
       },
       postConfig: (config) => {
-        this.webviewViewHost.post("history", { type: "config_saved", config });
+        this.webviewViewHost.postToSettings({ type: "config_saved", config });
         for (const runtime of this.sessionManager.listRuntimes()) {
           this.webviewViewHost.postToRuntime(runtime, { type: "config_saved", config });
         }
@@ -231,7 +233,7 @@ export class ExtensionCoordinator {
         return picked?.[0]?.fsPath;
       },
       onStatusChange: (speech) => {
-        this.webviewViewHost.post("history", { type: "speech_status", speech });
+        this.webviewViewHost.postToSettings({ type: "speech_status", speech });
         for (const runtime of this.sessionManager.listRuntimes()) {
           this.webviewViewHost.postToRuntime(runtime, { type: "speech_status", speech });
         }
@@ -295,6 +297,12 @@ export class ExtensionCoordinator {
         },
         refreshClientSync: () => this.instanceService.refreshClientSync(),
       },
+    });
+
+    this.settingsPanelHost = new SettingsPanelHost({
+      extensionUri: context.extensionUri,
+      viewHost: this.webviewViewHost,
+      output: this.output,
     });
 
     this.sessionManager = new SessionManager({
@@ -367,6 +375,7 @@ export class ExtensionCoordinator {
   }
 
   dispose(): void {
+    this.settingsPanelHost?.dispose();
     this.speechService.dispose();
     void this.mcpManager.dispose();
     this.browserBridge.dispose();
@@ -441,12 +450,12 @@ export class ExtensionCoordinator {
     try {
       const { config, apiKey, searchApiKey } = await this.configStore.load();
       const publicConfig = toPublicConfig(config, apiKey, searchApiKey);
-      this.webviewViewHost.post("history", { type: "config_saved", config: publicConfig });
+      this.webviewViewHost.postToSettings({ type: "config_saved", config: publicConfig });
       for (const runtime of this.sessionManager.listRuntimes()) {
         this.webviewViewHost.postToRuntime(runtime, { type: "config_saved", config: publicConfig });
       }
       const sources = await this.modelSourceService.getSources();
-      this.webviewViewHost.post("history", { type: "sources_updated", sources });
+      this.webviewViewHost.postToSettings({ type: "sources_updated", sources });
       for (const runtime of this.sessionManager.listRuntimes()) {
         this.webviewViewHost.postToRuntime(runtime, { type: "sources_updated", sources });
       }
@@ -474,12 +483,9 @@ export class ExtensionCoordinator {
     await this.sessionManager.createNewSession();
   }
 
-  /** 打开侧栏内的设置抽屉（命令面板或视图标题栏齿轮触发） */
+  /** 在编辑器区打开设置面板（命令面板或视图标题栏齿轮触发） */
   async openSettings(): Promise<void> {
-    void vscode.commands
-      .executeCommand(`${HISTORY_VIEW_TYPE}.focus`)
-      .then(undefined, () => undefined);
-    this.webviewViewHost.requestOpenSettings();
+    this.settingsPanelHost?.open();
   }
 
   async reviveSessionPanel(panel: vscode.WebviewPanel, sessionId: string): Promise<void> {
@@ -509,7 +515,7 @@ export class ExtensionCoordinator {
 
   /** 向设置界面与所有会话面板广播通知 */
   private postNotice(level: "info" | "error", message: string): void {
-    this.webviewViewHost.post("history", { type: "notice", level, message });
+    this.webviewViewHost.postToSettings({ type: "notice", level, message });
     for (const runtime of this.sessionManager.listRuntimes()) {
       this.webviewViewHost.postToRuntime(runtime, { type: "notice", level, message });
     }
