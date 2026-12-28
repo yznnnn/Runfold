@@ -88,6 +88,7 @@ body {
 .tool-details pre,
 .markdown-body pre,
 .markdown-body .code-block-body,
+.markdown-table-wrap,
 .reasoning-content,
 .fold-block pre,
 .approval-preview {
@@ -101,6 +102,7 @@ body {
 .tool-details pre::-webkit-scrollbar,
 .markdown-body pre::-webkit-scrollbar,
 .markdown-body .code-block-body::-webkit-scrollbar,
+.markdown-table-wrap::-webkit-scrollbar,
 .reasoning-content::-webkit-scrollbar,
 .fold-block pre::-webkit-scrollbar,
 .approval-preview::-webkit-scrollbar {
@@ -114,6 +116,7 @@ body {
 .tool-details pre::-webkit-scrollbar-track,
 .markdown-body pre::-webkit-scrollbar-track,
 .markdown-body .code-block-body::-webkit-scrollbar-track,
+.markdown-table-wrap::-webkit-scrollbar-track,
 .reasoning-content::-webkit-scrollbar-track,
 .fold-block pre::-webkit-scrollbar-track,
 .approval-preview::-webkit-scrollbar-track,
@@ -123,6 +126,7 @@ body {
 .tool-details pre::-webkit-scrollbar-corner,
 .markdown-body pre::-webkit-scrollbar-corner,
 .markdown-body .code-block-body::-webkit-scrollbar-corner,
+.markdown-table-wrap::-webkit-scrollbar-corner,
 .reasoning-content::-webkit-scrollbar-corner,
 .fold-block pre::-webkit-scrollbar-corner,
 .approval-preview::-webkit-scrollbar-corner {
@@ -135,6 +139,7 @@ body {
 .tool-details pre::-webkit-scrollbar-thumb,
 .markdown-body pre::-webkit-scrollbar-thumb,
 .markdown-body .code-block-body::-webkit-scrollbar-thumb,
+.markdown-table-wrap::-webkit-scrollbar-thumb,
 .reasoning-content::-webkit-scrollbar-thumb,
 .fold-block pre::-webkit-scrollbar-thumb,
 .approval-preview::-webkit-scrollbar-thumb {
@@ -148,6 +153,7 @@ body {
 .tool-details pre::-webkit-scrollbar-thumb:hover,
 .markdown-body pre::-webkit-scrollbar-thumb:hover,
 .markdown-body .code-block-body::-webkit-scrollbar-thumb:hover,
+.markdown-table-wrap::-webkit-scrollbar-thumb:hover,
 .reasoning-content::-webkit-scrollbar-thumb:hover,
 .fold-block pre::-webkit-scrollbar-thumb:hover,
 .approval-preview::-webkit-scrollbar-thumb:hover {
@@ -160,6 +166,7 @@ body {
 .tool-details pre::-webkit-scrollbar-button,
 .markdown-body pre::-webkit-scrollbar-button,
 .markdown-body .code-block-body::-webkit-scrollbar-button,
+.markdown-table-wrap::-webkit-scrollbar-button,
 .reasoning-content::-webkit-scrollbar-button,
 .fold-block pre::-webkit-scrollbar-button,
 .approval-preview::-webkit-scrollbar-button {
@@ -1303,25 +1310,60 @@ body {
 }
 
 .markdown-table-wrap {
-  margin: 8px 0;
+  margin: 10px 0;
   overflow-x: auto;
 }
 
+/* 三线表：顶线与底线为重线、栏目线为细线，正文行间不加静态分隔线；按内容自适应宽度，超出正文列宽时再撑满并换行 */
 .markdown-body table {
+  width: auto;
+  max-width: 100%;
   border-collapse: collapse;
+  border-top: 2px solid color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 46%, transparent);
+  border-bottom: 2px solid color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 46%, transparent);
   font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
 }
 
 .markdown-body th,
 .markdown-body td {
-  padding: 4px 8px;
-  border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.3));
+  padding: 5px 10px;
+  border: none;
   text-align: left;
+  vertical-align: top;
+  /* 覆盖 .assistant-bubble 继承的 anywhere，避免数字与代码标识符被逐字折断 */
+  overflow-wrap: break-word;
+}
+
+/* 首列多用于行标识，保持单行，避免被长文本列挤成逐字换行 */
+.markdown-body th:first-child,
+.markdown-body td:first-child {
+  white-space: nowrap;
 }
 
 .markdown-body th {
-  background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.15));
+  border-bottom: 1px solid color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 26%, transparent);
   font-weight: 600;
+}
+
+/* 恢复 GFM 对齐语法：align 属性优先级低于普通声明，需显式覆盖 */
+.markdown-body th[align="center"],
+.markdown-body td[align="center"] {
+  text-align: center;
+}
+
+.markdown-body th[align="right"],
+.markdown-body td[align="right"] {
+  text-align: right;
+}
+
+.markdown-body tbody tr {
+  transition: background-color 0.12s ease;
+}
+
+.markdown-body tbody tr:hover {
+  background: color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 4%, transparent);
 }
 
 .markdown-body .katex {
