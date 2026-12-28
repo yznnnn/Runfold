@@ -29,7 +29,7 @@
          └─ <asset-name>
 ```
 
-- `globalStorageUri` 是 VS Code / code-server 为扩展分配的数据目录。本机开发环境对应 `dev-env/code-server/data/user-data/User/globalStorage/<扩展 id>/`，首次写入时自动创建。
+- `globalStorageUri` 是 VS Code / code-server 为扩展分配的数据目录。本机测试环境对应 `dev/windows/data/user-data/User/globalStorage/<扩展 id>/`（Linux 容器内为 `/home/coder/.local/share/code-server/User/globalStorage/<扩展 id>/`），首次写入时自动创建。
 - 数据保存在服务端磁盘，浏览器刷新、断线重连、扩展宿主重启都不会丢失；换浏览器访问同一 code-server 看到的也是同一份数据。
 
 ### 工作区 key
@@ -138,7 +138,7 @@ ChatGPT 订阅（SIWC）的 OAuth 凭据独立存放在 `siwc.json`，与 `crede
 ```json
 {
   "schemaVersion": 1,
-  "workspaceRoot": "C:\\Users\\<user>\\project\\code-server-agent\\dev-env\\workspace",
+  "workspaceRoot": "C:\\Users\\<user>\\project\\code-server-agent",
   "activeSessionId": "8f1c2d3e-...",
   "sessions": [
     {
@@ -170,7 +170,7 @@ ChatGPT 订阅（SIWC）的 OAuth 凭据独立存放在 `siwc.json`，与 `crede
 #### 会话头（第一行）
 
 ```json
-{"type":"session","schemaVersion":2,"id":"8f1c2d3e-...","workspaceRoot":"C:\\Users\\<user>\\project\\code-server-agent\\dev-env\\workspace","createdAt":1766000000000}
+{"type":"session","schemaVersion":2,"id":"8f1c2d3e-...","workspaceRoot":"C:\\Users\\<user>\\project\\code-server-agent","createdAt":1766000000000}
 ```
 
 - 会话文件在首次真正发送用户输入时才创建（新会话但未发言不落盘），头部只写一次、不修改。

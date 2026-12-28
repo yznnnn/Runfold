@@ -617,4 +617,4 @@ extension     → agent-runtime、llm、protocol、agent-core（组装依赖）
 - `docs/llm-providers.md`：协议适配器、厂商预设与新增来源流程。
 - `docs/mcp-and-skills.md`：MCP、Skills 的发现、配置和能力接入。
 - `docs/browser-control.md`：浏览器控制、画面投影和资源生命周期。
-- `docs/dev-env.md`：code-server 本地实验环境与运行方式。
+- `docs/dev-env.md`：Windows / Linux 本地测试环境与运行方式。

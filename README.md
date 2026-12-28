@@ -46,7 +46,7 @@ Runfold 由标准 VS Code 扩展、React Webview 和自研的 TypeScript Agent C
 - **会话管理**：每个会话是独立编辑器标签页，支持并排/拆分、历史列表、重命名、删除、自动标题与 JSONL 持久化
 - **多模态与导出**：单条消息最多附 4 张图片；对话可导出为可离线打开的独立 HTML
 - **语音输入**：输入框麦克风录音，经本地离线语音识别（sherpa-onnx WASM，模型按需下载）转写后插入光标处，全程不经过厂商接口
-- **本地实验环境（可选）**：`dev-env/` 下的 code-server 运行时、数据与示例工作区，不影响项目源码；已加入 `.gitignore`，不随仓库分发
+- **本地测试环境（可选）**：Windows 本机与 Linux Docker（Ubuntu 26.04）两个 code-server 环境，端口分别为 41880 / 41881，密码均为 `123`；定义与脚本收束在 `dev/`，运行数据已加入 `.gitignore`，不随仓库分发
 
 ## 目录结构
 
@@ -103,11 +103,17 @@ design/
 scripts/
   build.mjs            # esbuild 构建扩展与 Webview
   package.mjs          # vsce 打包 VSIX
-  install-extension.mjs
-  code-server.ps1      # 本地 code-server 启动 / CLI 包装脚本
-dev-env/
-  code-server/         # code-server 运行时与数据（已 gitignore）
-  workspace/           # code-server 打开的示例工作区，Agent 在此读写文件
+dev/
+  windows/
+    code-server.mjs    # Windows 测试环境启动 / CLI 包装脚本
+    https-proxy.mjs    # Windows 测试环境 HTTPS 反向代理
+    install-extension.mjs
+    runtime/           # gitignore：code-server 运行时
+    data/              # gitignore：配置、用户数据、扩展与 TLS
+  linux/
+    Dockerfile         # Linux 测试环境镜像（Ubuntu 26.04 + code-server）
+    entrypoint.sh      # 容器入口：自动安装扩展并启动 code-server
+  scratch/             # gitignore：本地临时调试产物
 ```
 
 ## 快速开始
@@ -138,29 +144,36 @@ pnpm run build
 pnpm run package   # 生成 dist/runfold-<version>.vsix
 ```
 
-### 本地实验环境（可选）
+### 本地测试环境（可选）
 
-`dev-env/` 下的本地实验环境（code-server 4.151.0 独立包、数据目录与示例工作区）已加入 `.gitignore`，不随仓库分发。如需在 Windows 本地启动预置环境：
+测试环境不指定工作区，默认打开空窗口；脚本与 Dockerfile 位于 `dev/`，运行时数据已加入 `.gitignore`，不随仓库分发。完整步骤见 [docs/dev-env.md](docs/dev-env.md)。
 
-1. 下载 code-server 4.151.0 的 `windows-amd64.tar.gz`，解压到 `dev-env/code-server/`，确保存在：
+**Windows（本机，41880）**
+
+1. 下载 code-server 4.151.0 的 `windows-amd64.tar.gz`，解压到 `dev/windows/runtime/`，确保存在：
 
    ```text
-   dev-env/code-server/code-server-4.151.0-windows-amd64/lib/node.exe
-   dev-env/code-server/code-server-4.151.0-windows-amd64/out/node/entry.js
+   dev/windows/runtime/code-server-4.151.0-windows-amd64/lib/node.exe
+   dev/windows/runtime/code-server-4.151.0-windows-amd64/out/node/entry.js
    ```
 
-2. 安装扩展并启动（需要 PowerShell 7）：
+2. 安装扩展并启动：
 
    ```powershell
    pnpm run install:ext   # 把 dist/runfold-<version>.vsix 安装到本地 code-server
-   pwsh scripts/code-server.ps1
+   node dev/windows/code-server.mjs
    ```
 
-3. 打开 http://127.0.0.1:8080/ ，在 Activity Bar 中点击 **Runfold** 图标打开 Agent 面板。
+3. 打开 https://<本机IP>:41880/ （或 https://127.0.0.1:41880/），密码 `123`，在 Activity Bar 中点击 **Runfold** 图标打开 Agent 面板。
 
-- 默认端口 `8080`，可用 `$env:CODE_SERVER_PORT = 9080` 覆盖
-- 启动脚本默认启用密码认证与局域网 HTTPS，仅需本机访问时设置 `$env:CODE_SERVER_HOST = "127.0.0.1"`
-- 完整初始化步骤、HTTPS/证书说明与问题排查见 [docs/dev-env.md](docs/dev-env.md)
+**Linux（Docker / Ubuntu 26.04，41881）**
+
+```powershell
+docker build -f dev/linux/Dockerfile -t runfold-ubuntu26 dev
+docker run -d --name runfold-ubuntu26 -p 41881:8080 -v "${PWD}\dist:/mnt/dist:ro" runfold-ubuntu26
+```
+
+打开 http://<本机IP>:41881/ （或 http://127.0.0.1:41881/），密码 `123`。挂载 `dist` 后容器启动时会自动安装最新 VSIX；重新执行 `pnpm run package` 后 `docker restart runfold-ubuntu26` 即可更新扩展。
 
 ### 使用 Agent
 
@@ -218,9 +231,9 @@ pnpm run release:local # 本地发布前校验：check + test + package
 code-server CLI 也可以直接通过脚本调用：
 
 ```powershell
-pwsh scripts/code-server.ps1 --version
-pwsh scripts/code-server.ps1 --list-extensions --show-versions
-pwsh scripts/code-server.ps1 --install-extension .\dist\runfold-<version>.vsix --force
+node dev/windows/code-server.mjs --version
+node dev/windows/code-server.mjs --list-extensions --show-versions
+node dev/windows/code-server.mjs --install-extension .\dist\runfold-<version>.vsix --force
 ```
 
 ## 设计思路
@@ -238,9 +251,9 @@ pwsh scripts/code-server.ps1 --install-extension .\dist\runfold-<version>.vsix -
 
 code-server 4.151 的 Windows 版会把命令行传入的文件夹路径（`C:\...`）直接放进 `?folder=`，浏览器端 `URI.parse` 会把 `C:` 误判为 URI scheme，导致 Explorer 报 `Unable to resolve resource`。
 
-[scripts/code-server.ps1](scripts/code-server.ps1) 已做兼容处理：Windows 下不传文件夹位置参数，而是把 `/C:/...` 形式的路径写入 `dev-env/code-server/data/user-data/coder.json` 的 `query.folder`，让服务端重定向出可用的 `folder` 查询参数。
+[dev/windows/code-server.mjs](dev/windows/code-server.mjs) 不再传入工作区路径，并使用 `--ignore-last-opened` 让服务端忽略上次打开的目录，避免触发该问题；需要工作区时在 code-server 界面中手动打开目录即可。
 
-更完整的实验环境启动步骤、问题排查和注意事项见 [docs/dev-env.md](docs/dev-env.md)。
+更完整的测试环境启动步骤、HTTPS/证书说明和注意事项见 [docs/dev-env.md](docs/dev-env.md)。
 
 ## 后续方向
 
