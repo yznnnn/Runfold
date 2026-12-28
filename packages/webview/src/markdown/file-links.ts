@@ -88,6 +88,22 @@ export function parseFileReference(raw: string): ChatContextItem | null {
   return toFileContext(text, startLine, endLine);
 }
 
+/**
+ * 行内代码自动链接只接受显式路径（含目录分隔符，如 `src/app.ts` 或 `./package.json`）；
+ * 裸文件名缺少定位信息，按普通文本处理，避免被误解析到工作区根目录。
+ */
+export function parseInlineFileReference(raw: string): ChatContextItem | null {
+  if (typeof raw !== "string") return null;
+  const pathPart = raw
+    .trim()
+    .replace(/#L?\d+(?:-L?\d+)?$/i, "")
+    .replace(/:\d+(?:-\d+)?$/, "");
+  if (!pathPart.includes("/") && !pathPart.includes("\\")) {
+    return null;
+  }
+  return parseFileReference(raw);
+}
+
 export function fileReferenceHref(item: ChatContextItem): string {
   const href = item.path
     .split("/")
@@ -113,7 +129,7 @@ export function rehypeFileLinks() {
           continue;
         }
         if (child.tagName === "code" && !inLink && child.children.length > 0) {
-          const item = parseFileReference(textOf(child));
+          const item = parseInlineFileReference(textOf(child));
           if (item) {
             node.children[i] = createElement(
               "a",

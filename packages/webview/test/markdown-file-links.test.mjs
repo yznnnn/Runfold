@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fileReferenceHref, parseFileReference } from "../src/markdown/file-links.ts";
+import {
+  fileReferenceHref,
+  parseFileReference,
+  parseInlineFileReference,
+} from "../src/markdown/file-links.ts";
 
 test("parseFileReference 识别工作区相对路径与行号后缀", () => {
   assert.deepEqual(parseFileReference("src/app.ts"), { kind: "file", path: "src/app.ts" });
@@ -61,6 +65,33 @@ test("parseFileReference 排除常见对象成员访问但保留 .log 文件", (
   assert.deepEqual(parseFileReference("logs/app.log"), { kind: "file", path: "logs/app.log" });
   // 目录形式时不再当作成员访问
   assert.deepEqual(parseFileReference("src/console.log"), { kind: "file", path: "src/console.log" });
+});
+
+test("行内代码自动链接只接受显式路径，裸文件名不生成链接", () => {
+  assert.equal(parseInlineFileReference("agent.ts"), null);
+  assert.equal(parseInlineFileReference("storage-modes.md"), null);
+  assert.equal(parseInlineFileReference("package.json"), null);
+  assert.equal(parseInlineFileReference("agent.ts:13-15"), null);
+  assert.equal(parseInlineFileReference("console.log"), null);
+  assert.equal(parseInlineFileReference("https://example.test/app.ts"), null);
+
+  assert.deepEqual(parseInlineFileReference("src/app.ts"), { kind: "file", path: "src/app.ts" });
+  assert.deepEqual(parseInlineFileReference("./package.json"), {
+    kind: "file",
+    path: "package.json",
+  });
+  assert.deepEqual(parseInlineFileReference("src/app.ts:13-15"), {
+    kind: "selection",
+    path: "src/app.ts",
+    startLine: 13,
+    endLine: 15,
+  });
+  assert.deepEqual(parseInlineFileReference("src/app.ts#L7"), {
+    kind: "selection",
+    path: "src/app.ts",
+    startLine: 7,
+    endLine: 7,
+  });
 });
 
 test("fileReferenceHref 编码路径分段并生成行号锚点", () => {
