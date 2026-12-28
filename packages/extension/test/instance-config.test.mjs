@@ -109,6 +109,7 @@ test("不兼容的旧布局目录仅记录警告，不读取、移动或删除�
     const storageRoot = path.join(dir, "storage");
     const localDir = path.join(dir, "legacy-local");
     await fs.mkdir(path.join(localDir, "sessions", "old-workspace"), { recursive: true });
+    await fs.writeFile(path.join(localDir, "sessions", "old-workspace", "index.json"), "{}");
     await fs.writeFile(path.join(localDir, "credentials.json"), "{}");
     await fs.writeFile(
       path.join(localDir, "settings.json"),
@@ -133,7 +134,7 @@ test("不兼容的旧布局目录仅记录警告，不读取、移动或删除�
   });
 });
 
-test("SessionStore 将会话写入 sessions/machines/<machineKey>/<workspaceKey>/", async () => {
+test("SessionStore 将会话写入 sessions/<machineKey>/<workspaceKey>/", async () => {
   await withTempDir(async (dir) => {
     const workspaceRoot = path.join(dir, "workspace");
     await fs.mkdir(workspaceRoot, { recursive: true });
@@ -142,7 +143,7 @@ test("SessionStore 将会话写入 sessions/machines/<machineKey>/<workspaceKey>
     await store.init();
     const sessionId = store.createSessionId();
     await store.appendUser(sessionId, { turnId: "t1", ts: 1766000000000, content: "hello" });
-    const expectedDir = path.join(dir, "sessions", "machines", machineKey, workspaceKey(workspaceRoot));
+    const expectedDir = path.join(dir, "sessions", machineKey, workspaceKey(workspaceRoot));
     assert.equal(
       await fs.stat(path.join(expectedDir, `${sessionId}.jsonl`)).then((stat) => stat.isFile()),
       true,

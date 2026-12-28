@@ -226,14 +226,31 @@ function detectIncompatibleLayout(dataDir: string): string[] {
   }
   try {
     for (const entry of fs.readdirSync(path.join(dataDir, "sessions"), { withFileTypes: true })) {
-      if (entry.isDirectory() && entry.name !== "machines") {
-        issues.push(`sessions/ 下存在旧布局目录 ${entry.name}`);
+      if (!entry.isDirectory()) {
+        continue;
+      }
+      if (looksLikeLegacyWorkspaceDir(path.join(dataDir, "sessions", entry.name))) {
+        issues.push(`sessions/ 下存在旧布局工作区目录 ${entry.name}`);
       }
     }
   } catch {
     // sessions 目录尚未创建
   }
   return issues;
+}
+
+/** 旧布局把工作区目录直接放在 sessions/ 下，其中含 index.json / *.jsonl / *.assets；新布局第一层是机器目录 */
+function looksLikeLegacyWorkspaceDir(dir: string): boolean {
+  try {
+    return fs.readdirSync(dir, { withFileTypes: true }).some((entry) => {
+      if (entry.isFile()) {
+        return entry.name === "index.json" || entry.name.endsWith(".jsonl");
+      }
+      return entry.isDirectory() && entry.name.endsWith(".assets");
+    });
+  } catch {
+    return false;
+  }
 }
 
 function atomicWriteJsonSync(filePath: string, value: unknown, mode: number): void {

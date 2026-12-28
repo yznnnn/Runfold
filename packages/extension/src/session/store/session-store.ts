@@ -66,13 +66,7 @@ export class SessionStore {
       throw new Error("非法的机器标识");
     }
     this.workspaceRoot = workspaceRoot ?? "";
-    this.rootDir = path.join(
-      dataDir,
-      "sessions",
-      "machines",
-      machineKey,
-      workspaceKey(workspaceRoot),
-    );
+    this.rootDir = path.join(dataDir, "sessions", machineKey, workspaceKey(workspaceRoot));
     this.attachments = new AttachmentStore(this.rootDir, log);
     this.index = new SessionIndexStore(this.rootDir, this.workspaceRoot, log);
   }
