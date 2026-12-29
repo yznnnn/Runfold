@@ -1,12 +1,14 @@
 import * as crypto from "node:crypto";
 import * as vscode from "vscode";
-import { BrowserManager } from "@runfold/agent-runtime/browser/manager";
 import { BrowserPanelManager } from "./panel";
 import type { BrowserPanelCommand } from "@runfold/protocol";
 import type { SettingsStore } from "@runfold/storage";
-import { BrowserSettingsStore } from "@runfold/agent-runtime/browser/settings";
 import { asWebviewPanel } from "../session/panel-adapter.ts";
-import type { SessionPanelHandle } from "@runfold/agent-runtime";
+import {
+  BrowserManager,
+  BrowserSettingsStore,
+  type SessionPanelHandle,
+} from "@runfold/agent-runtime";
 
 /** 地址栏输入规范化：没有协议时本地地址默认 http，其余默认 https */
 function normalizeBrowserAddress(raw: string): string {

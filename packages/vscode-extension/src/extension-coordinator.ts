@@ -2,27 +2,33 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { createProxyFetch } from "@runfold/llm";
-import { loadOrCreateInstanceConfig, SettingsStore } from "@runfold/storage";
+import { loadOrCreateInstanceConfig, SessionStore, SettingsStore } from "@runfold/storage";
+import {
+  CapabilityService,
+  ConfigStore,
+  describeProxyUrl,
+  InstanceService,
+  McpManager,
+  MediaCaptureService,
+  ModelCatalogService,
+  ModelSourceService,
+  PromptRunner,
+  QuotaService,
+  resolveNetworkProxy,
+  SessionManager,
+  SessionMediaController,
+  type SessionRuntime,
+  SiwcService,
+  SkillManager,
+  SpeechService,
+  toPublicConfig,
+} from "@runfold/agent-runtime";
 import { BrowserBridge } from "./browser/bridge";
-import { ConfigStore, toPublicConfig } from "@runfold/agent-runtime/config-store";
 import { HtmlExporter } from "./export-html";
 import { describeRuntimeEnvironment, VsCodeAgentHost } from "./host";
-import { McpManager } from "@runfold/agent-runtime/mcp/manager";
-import { MediaCaptureService } from "@runfold/agent-runtime/media/capture-service";
-import { describeProxyUrl, resolveNetworkProxy } from "@runfold/agent-runtime/network-proxy";
 import { OfficeManager } from "./office/manager";
 import { SettingsPanelHost } from "./panels/settings-panel.ts";
-import { CapabilityService } from "@runfold/agent-runtime/services/capability-service";
-import { InstanceService } from "@runfold/agent-runtime/services/instance-service";
-import { ModelCatalogService } from "@runfold/agent-runtime/services/model-catalog-service";
-import { ModelSourceService } from "@runfold/agent-runtime/services/model-source-service";
-import { QuotaService } from "@runfold/agent-runtime/services/quota-service";
-import { SiwcService } from "@runfold/agent-runtime/services/siwc-service";
-import { PromptRunner, SessionManager, SessionStore, type SessionRuntime } from "./session";
-import { SessionMediaController } from "@runfold/agent-runtime/session/runtime/media-controller";
-import { SpeechService } from "@runfold/agent-runtime/speech/speech-service";
 import { SiwcAuthService } from "./siwc-auth-service";
-import { SkillManager } from "@runfold/agent-runtime/skills/manager";
 import { WebviewViewHost } from "./webview-view-host";
 import { WorkspaceActions } from "./workspace-actions";
 import { SessionPanelHost } from "./session/runtime/panel-host";

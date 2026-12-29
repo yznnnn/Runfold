@@ -396,7 +396,7 @@ vscode-extension → agent-runtime、agent-core、llm、protocol、storage（组
 - `agent-core` 不导入 `vscode`、React、具体厂商 SDK、文件存储实现或 UI 协议。它可以要求一次审批，但不需要知道审批卡片长什么样。
 - `agent-runtime` 不导入 `vscode`、`vscode-extension`、`webview` 或 `WebviewPanel`。它通过 `SessionPanelPort`、`SessionViewSink`、`AgentHost` 工厂、能力端口与回调使用宿主能力，直接输出 `protocol` 的跨边界消息。
 - `protocol` 描述跨进程、跨网络、跨宿主的边界消息与 API DTO，不做通用类型仓库，也不包含运行时类、方法回调、`Buffer` 或 Node HTTP 类型。同进程模块之间直接调用接口。
-- `vscode-extension` 是宿主适配层与组合根：创建并连接具体实现，实现面板/编辑器/密钥/系统浏览器等 VS Code 能力并控制生命周期。跨包通过包导出引用，不绕过公开入口读取其他包的内部路径（workspace 源码阶段按 `package.json` 子路径映射引用）。
+- `vscode-extension` 是宿主适配层与组合根：创建并连接具体实现，实现面板/编辑器/密钥/系统浏览器等 VS Code 能力并控制生命周期。跨包以 `package.json` 的 `exports` 为公共边界；`@runfold/agent-runtime` 只开放根入口 `"."`，禁止 `"./*"` 通配导出和包外深路径引用（由架构测试检查）。
 
 ### 5. 当前 Runtime 边界落地情况
 

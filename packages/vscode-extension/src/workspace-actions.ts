@@ -4,7 +4,7 @@ import * as vscode from "vscode";
 import { normalizeContextItem, type ChatContextItem } from "@runfold/agent-core";
 import type { OfficeSelectionAnchor } from "@runfold/protocol";
 import type { OfficeManager } from "./office/manager";
-import type { SessionRuntime } from "./session";
+import type { SessionRuntime } from "@runfold/agent-runtime";
 import { asWebviewPanel } from "./session/panel-adapter.ts";
 
 export interface WorkspaceActionsOptions {

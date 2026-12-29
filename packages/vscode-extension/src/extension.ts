@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import { BROWSER_VIEW_TYPE } from "./browser/panel";
 import { ExtensionCoordinator } from "./extension-coordinator";
 import { registerRuntimeTabSerializer } from "./panels/runtime-tab.ts";
-import { SESSION_VIEW_TYPE } from "./session";
+import { SESSION_VIEW_TYPE } from "@runfold/agent-runtime";
 import { isSafeFileId } from "@runfold/storage";
 import { HISTORY_VIEW_TYPE, WebviewViewProvider } from "./webview-view-host";
 

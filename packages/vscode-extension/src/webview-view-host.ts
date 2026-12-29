@@ -14,12 +14,15 @@ import type {
   SpeechStatusInfo,
   WebviewToExtensionMessage,
 } from "@runfold/protocol";
-import { toPublicConfig, type ConfigStore } from "@runfold/agent-runtime/config-store";
-import type { McpManager } from "@runfold/agent-runtime/mcp/manager";
 import { renderWebviewHtml } from "./panels/html.ts";
 import { asWebviewPanel } from "./session/panel-adapter.ts";
-import type { SessionPanelHandle } from "@runfold/agent-runtime";
-import type { SkillManager } from "@runfold/agent-runtime/skills/manager";
+import {
+  toPublicConfig,
+  type ConfigStore,
+  type McpManager,
+  type SessionPanelHandle,
+  type SkillManager,
+} from "@runfold/agent-runtime";
 
 export const HISTORY_VIEW_TYPE = "runfold.history";
 

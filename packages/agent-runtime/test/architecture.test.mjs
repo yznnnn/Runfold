@@ -7,12 +7,13 @@ import { fileURLToPath } from "node:url";
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const srcRoot = path.join(packageRoot, "src");
 
-function walk(dir) {
+function walk(dir, exts = [".ts"]) {
   const out = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (["node_modules", "dist"].includes(entry.name)) continue;
     const file = path.join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...walk(file));
-    else if (file.endsWith(".ts")) out.push(file);
+    if (entry.isDirectory()) out.push(...walk(file, exts));
+    else if (exts.some((ext) => file.endsWith(ext))) out.push(file);
   }
   return out;
 }
@@ -37,4 +38,20 @@ test("@runfold/agent-runtime 源码不依赖 vscode、扩展宿主包或越出�
   const pkg = JSON.parse(fs.readFileSync(path.join(packageRoot, "package.json"), "utf8"));
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
   assert.equal(deps["@runfold/vscode-extension"], undefined);
+  assert.deepEqual(pkg.exports, { ".": "./src/index.ts" }, "Runtime 只允许根入口公共导出");
+});
+
+test("包外代码只从 @runfold/agent-runtime 根入口导入，不引用内部深路径", () => {
+  const packagesDir = path.dirname(packageRoot);
+  for (const sibling of fs.readdirSync(packagesDir, { withFileTypes: true })) {
+    if (!sibling.isDirectory() || sibling.name === "agent-runtime") continue;
+    for (const file of walk(path.join(packagesDir, sibling.name), [".ts", ".tsx", ".mjs"])) {
+      const text = fs.readFileSync(file, "utf8");
+      assert.equal(
+        text.includes("@runfold/agent-runtime/"),
+        false,
+        `包外文件不应深路径引用 Runtime：${file}`,
+      );
+    }
+  }
 });

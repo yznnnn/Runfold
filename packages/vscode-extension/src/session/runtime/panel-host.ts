@@ -3,8 +3,8 @@ import type { SessionSummary } from "@runfold/agent-core";
 import { RunfoldPanel, type PanelDisposeReason } from "../../panels/base.ts";
 import { RuntimeTabHost } from "../../panels/runtime-tab.ts";
 import type { WebviewViewHost } from "../../webview-view-host";
-import { SESSION_VIEW_TYPE, type SessionRuntime } from "@runfold/agent-runtime/session/runtime/session-runtime";
 import { asWebviewPanel } from "../panel-adapter.ts";
+import { SESSION_VIEW_TYPE, type SessionRuntime } from "@runfold/agent-runtime";
 
 export interface SessionPanelHostCallbacks {
   /** Webview 原始消息到达（已完成错误兜底的转发；消息内容由路由器运行时校验） */
