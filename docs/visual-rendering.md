@@ -160,6 +160,7 @@ board.create('text', [-1, -2.5, () => '变换后长度 = ' + (a.Value() * Math.s
 新增类型只需新增一个 `VisualRenderer` 适配器、注册一行、补一份 `references/` 文档，模型侧依然是 ```` ```runfoldViz-xxx ```` + 对应代码。除首批 Mermaid / JSXGraph 外，现已实现：
 
 - **`runfoldViz-dot`（代码模块依赖图）**：模型写原生 Graphviz DOT 文本，适配器通过 `@hpcc-js/wasm-graphviz`（WASM 内嵌单文件，纯浏览器离线运行）渲染 SVG，并对 SVG 做脚本、外链与事件属性清理；支持 `PALETTE.*` 属性占位符替换与主题默认样式注入。外层支持复制 SVG、下载 SVG/PNG 与全屏查看。
+- **`runfoldViz-smiles`（分子结构）**：模型只输出一个 SMILES 字符串（`//` 注释可选），适配器通过 SmilesDrawer 离线解析并绘制 SVG；碳/文字/氢随主题配色，杂原子使用标准元素色；支持复制、下载与静态全屏，一个代码块对应一个分子。
 - **`runfoldViz-cytoscape`（关系网络图）**：复用共享 JS 沙箱底座预置 Cytoscape.js，注入已初始化的 `cy`、默认主题样式与自动 `breadthfirst` 布局；模型通过 `cy.add`、`cy.layout`、`cy.on('tap', ...)` 实现力导向/同心圆布局与点击高亮邻居；快照为静态 PNG（`<img>`）参与全屏与导出。
 - **`runfoldViz-echarts`（数据图表）**：沙箱内预置 ECharts（SVG 渲染器）与主题色板注入，模型调用 `chart.setOption(...)` 输出柱状/折线/饼图/散点图；SVG 快照用于复制、下载与导出，全屏弹窗支持交互重挂。
 - **`runfoldViz-three`（3D 场景）**：共享沙箱内预置 Three.js 场景、相机、`OrbitControls` 与基础灯光，模型直接向 `scene` 添加几何体或箭头；宿主负责持续渲染、`renderer.dispose()` 与 WebGL 上下文释放，快照为 PNG。
@@ -299,8 +300,9 @@ packages/webview/src/visual/
     ├── engines/           # JSXGraph / Cytoscape / ECharts / Three.js 引擎适配
     ├── mermaid.ts         # runfoldViz-mermaid 直渲适配器
     ├── dot.ts             # runfoldViz-dot Graphviz WASM 直渲适配器
+    ├── smiles.ts          # runfoldViz-smiles SmilesDrawer 直渲适配器
     ├── jsxgraph.ts / cytoscape.ts / echarts.ts / three.ts # 沙箱适配器配置
-    └── dot-entry.ts / sandbox-main.ts / cytoscape-main.ts / echarts-main.ts / three-main.ts # 构建入口
+    └── dot-entry.ts / smiles-entry.ts / sandbox-main.ts / cytoscape-main.ts / echarts-main.ts / three-main.ts # 构建入口
 ```
 
 接入点：`packages/webview/src/markdown/CodeBlock.tsx` 识别 `language-runfoldviz-*`（或完整标签在注册表命中）时渲染 `<VisualBlock>`，否则保持原有代码块逻辑；`AssistantStepView.tsx` → `MarkdownView.tsx` → `CodeBlock` 透传当前步骤的流式布尔值（用小型 React Context 传递可避免 `MarkdownView` 的 `COMPONENTS` 对象引用变化破坏 memo）。
@@ -308,7 +310,7 @@ packages/webview/src/visual/
 构建侧（`scripts/build.mjs`）：
 
 
-- 参考现有 `officeVendorBuilds` 的 esbuild ESM 构建方式：Mermaid 与 Graphviz 分别打压缩单文件 ESM 到 `dist/visual/mermaid.mjs` / `dot.mjs` 并按需动态加载（需相应放行 `script-src` 的 `webview.cspSource`，DOT 另需 `'wasm-unsafe-eval'` 以编译 WASM）；JSXGraph / Cytoscape / ECharts / Three.js 的沙箱 wrapper 与模板分别导出为 `frame.mjs` / `cytoscape-frame.mjs` / `echarts-frame.mjs` / `three-frame.mjs`，由父层动态 import 后写入 iframe `srcdoc`；
+- 参考现有 `officeVendorBuilds` 的 esbuild ESM 构建方式：Mermaid、Graphviz 与 SmilesDrawer 分别打压缩单文件 ESM 到 `dist/visual/mermaid.mjs` / `dot.mjs` / `smiles.mjs` 并按需动态加载（需相应放行 `script-src` 的 `webview.cspSource`，DOT 另需 `'wasm-unsafe-eval'` 以编译 WASM）；JSXGraph / Cytoscape / ECharts / Three.js 的沙箱 wrapper 与模板分别导出为 `frame.mjs` / `cytoscape-frame.mjs` / `echarts-frame.mjs` / `three-frame.mjs`，由父层动态 import 后写入 iframe `srcdoc`；
 - 会话 `webview.js` 主包保持轻量，不静态打入图引擎；
 - 检查 VSIX 打包包含 `dist/visual/` 下的新产物。
 
@@ -328,6 +330,7 @@ packages/vscode-extension/skills/visual/
 └── references/
     ├── mermaid.md
     ├── dot.md
+    ├── smiles.md
     ├── cytoscape.md
     ├── echarts.md
     ├── jsxgraph.md
@@ -336,7 +339,7 @@ packages/vscode-extension/skills/visual/
 
 - **`SKILL.md`**：
   - `name` / `description`（明确触发场景：流程图/依赖图/关系网络/数据图表/函数几何/3D 场景等）以及按需配置的 `promptHook`；
-  - **精简路由表**：六种类型与场景一一对应，说明各引擎注入变量与“只写图形本体、不写初始化样板”的约定；
+  - **精简路由表**：七种类型与场景一一对应，说明各引擎注入变量与“只写图形本体、不写初始化样板”的约定；
   - **通用规则**：`runfoldViz-` 前缀、主题色交给 `PALETTE`（DOT 使用占位符替换）、禁外链与死循环、篇幅上限、`@bbox`（仅 JSXGraph）/`@height`（JS 沙箱引擎）头部指令格式；
   - **最小正例**：每种类型放 1 个简短正确示例；并说明“需要更复杂类型用法时，调用 `load_skill` 并传 `file: "references/<type>.md"` 读取详细参考”。
 - **`references/<type>.md`**：
@@ -387,7 +390,7 @@ packages/vscode-extension/skills/visual/
 - 流式输出期间不渲染，统一展示简单的“图形绘制中…”动画占位，输出完成后再一次性渲染；
 - 主题配色由宿主通过 `PALETTE` 与 Mermaid 配置统一下发，模型不硬编码主题；JSXGraph 用薄头部注释 `@bbox` / `@height` 声明画板范围与高度；
 - 挂载前检查容器可见且宽度非零（防折叠 `<details>` 中零宽初始化），`图形 | 代码` 切换隐藏而非卸载以保留交互状态；导出 HTML 使用缓存的静态快照（SVG 或 PNG 图片）替换 iframe；
-- **渲染器范围**：已实现 `runfoldViz-mermaid`、`runfoldViz-dot`、`runfoldViz-jsxgraph`、`runfoldViz-cytoscape`、`runfoldViz-echarts`、`runfoldViz-three` 六种类型，覆盖直渲与共享 JS 沙箱两条链路；
+- **渲染器范围**：已实现 `runfoldViz-mermaid`、`runfoldViz-dot`、`runfoldViz-smiles`、`runfoldViz-jsxgraph`、`runfoldViz-cytoscape`、`runfoldViz-echarts`、`runfoldViz-three` 七种类型，覆盖直渲与共享 JS 沙箱两条链路；
 - **体验完善**：JSXGraph 对模型自建 axis 自动关闭宿主默认坐标轴避免双坐标轴；全屏弹窗对 JS 沙箱类型以更大尺寸重挂交互实例；卡片支持复制代码、复制 SVG、下载 SVG/PNG 与源码语法高亮；
 - **后续扩展**：新增渲染器沿用适配器 + Skill 路由 + 守卫测试扩展方式。
 
