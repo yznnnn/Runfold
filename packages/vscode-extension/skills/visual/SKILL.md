@@ -1,6 +1,6 @@
 ---
 name: visual
-description: 在回答中绘制流程图、时序图、状态机、DOT 依赖图、关系网络、数据图表、函数图像、平面几何、向量矩阵变换或 3D 场景时使用。通过 runfoldViz-* 代码块输出图形，由会话界面自动渲染为可交互图形。
+description: 在回答中绘制流程图、时序图、状态机、DOT 依赖图、分子结构、关系网络、数据图表、函数图像、平面几何、向量矩阵变换或 3D 场景时使用。通过 runfoldViz-* 代码块输出图形，由会话界面自动渲染为可交互图形。
 metadata:
   prompt-hook: 当用户要求画流程图/结构图/依赖图/关系网络/数据图表，或需要用图形讲解函数、几何、向量、矩阵与三维场景时，先调用 load_skill("visual")，再按其中的路由表输出 runfoldViz-* 代码块；不要手写 SVG。
 ---
@@ -15,18 +15,19 @@ metadata:
 | --- | --- | --- |
 | 流程图、时序图、状态机、ER 图、类图、甘特图、思维导图 | `runfoldViz-mermaid` | 原生 Mermaid DSL |
 | 代码模块依赖、调用关系、成环与分簇结构 | `runfoldViz-dot` | 原生 Graphviz DOT |
+| 化学分子结构、药物/有机物分子式展示 | `runfoldViz-smiles` | 原生 SMILES 字符串（一个代码块一个分子） |
 | 历史人物、实体关系、组织架构等关系网络 | `runfoldViz-cytoscape` | 原生 JS，操作已注入的 `cy` |
 | 柱状图、折线图、饼图、散点图等统计数据图表 | `runfoldViz-echarts` | 原生 JS，调用已注入的 `chart.setOption(...)` |
 | 平面函数/几何/向量/矩阵变换、参数滑块联动 | `runfoldViz-jsxgraph` | 原生 `board.create(...)` JS |
 | 三维几何、空间向量、立体场景与旋转观察 | `runfoldViz-three` | 原生 Three.js JS，向 `scene` 添加对象 |
 
-需要更完整的语法、元素参数或示例时，调用 `load_skill("visual", file: "references/<类型>.md")` 读取对应参考（`mermaid.md`、`dot.md`、`cytoscape.md`、`echarts.md`、`jsxgraph.md`、`three.md`）。
+需要更完整的语法、元素参数或示例时，调用 `load_skill("visual", file: "references/<类型>.md")` 读取对应参考（`mermaid.md`、`dot.md`、`smiles.md`、`cytoscape.md`、`echarts.md`、`jsxgraph.md`、`three.md`）。
 
 ## 通用规则
 
 1. **代码块标签干净**：第一行反引号后直接写对应 `runfoldViz-*` 标签，不要附加参数；围栏内第一行即可写代码或头部注释。
 2. **不要写初始化样板**：
-   - Mermaid 不要写 `%%{init: ...}%%` 或固定背景；DOT 不要写固定 `bgcolor` 与默认黑白配色，宿主会注入主题默认样式；
+   - Mermaid 不要写 `%%{init: ...}%%` 或固定背景；DOT 不要写固定 `bgcolor` 与默认黑白配色，宿主会注入主题默认样式；SMILES 只写 SMILES 字符串与 `//` 注释，不要写颜色或字体配置；
    - JSXGraph 不要调用 `JXG.JSXGraph.initBoard`，也不要重复创建坐标轴；画板 `board`、`JXG`、`PALETTE` 已注入；
    - Cytoscape 不要重新 `cytoscape({...})`，直接使用注入的 `cy`；ECharts 不要调用 `echarts.init`，直接使用 `chart.setOption(...)`；Three.js 不要新建 `WebGLRenderer`，直接向 `scene` 添加对象并使用注入的 `camera` / `controls`。
 3. **配色跟随主题**：
@@ -36,7 +37,7 @@ metadata:
 5. **篇幅简洁**：单个图形建议控制在 60 行以内，聚焦表达核心关系，不要堆叠无关元素。
 6. **可选头部注释**（写在代码最前面，不写则用默认值）：
    - `// @bbox [左, 上, 右, 下]`：仅 JSXGraph 使用，默认 `[-5, 5, 5, -5]`；
-   - `// @height 360`：JS 沙箱引擎（JSXGraph、Cytoscape、ECharts、Three.js）的画布像素高度，默认 `360`，会被限制在 `120`–`720`；宽度始终自适应容器；DOT 与 Mermaid 高度自适应图形内容。
+   - `// @height 360`：JS 沙箱引擎（JSXGraph、Cytoscape、ECharts、Three.js）与 SMILES 的画布高度，默认 `360`，会被限制在 `120`–`720`；宽度始终自适应容器；DOT 与 Mermaid 高度自适应图形内容。
 
 ## 最小正例
 
@@ -61,6 +62,13 @@ digraph deps {
   app -> api [label="HTTP"];
   api -> db [label="SQL"];
 }
+```
+
+分子结构：
+
+```runfoldViz-smiles
+// @height 340
+CC(=O)Oc1ccccc1C(=O)O // 阿司匹林
 ```
 
 关系网络：
