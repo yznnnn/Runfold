@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildSandboxFrameHtml } from "../packages/webview/src/visual/renderers/sandbox-frame.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const distDir = path.join(root, "packages", "vscode-extension", "dist");
@@ -291,6 +292,58 @@ if (!watch) {
   );
   await Promise.all(officeVendorBuilds.map((options) => esbuild.build(options)));
 }
+
+const VISUAL_DIR = path.join(distDir, "visual");
+fs.mkdirSync(VISUAL_DIR, { recursive: true });
+
+/** @type {import("esbuild").BuildOptions} */
+const mermaidOptions = {
+  entryPoints: [path.join(root, "packages/webview/src/visual/mermaid-entry.ts")],
+  bundle: true,
+  platform: "browser",
+  format: "esm",
+  target: "es2022",
+  splitting: false,
+  define: { "process.env.NODE_ENV": '"production"' },
+  minify: true,
+  outfile: path.join(VISUAL_DIR, "mermaid.mjs"),
+  logLevel: "warning",
+};
+
+/** @type {import("esbuild").BuildOptions} */
+const sandboxWrapperOptions = {
+  entryPoints: [path.join(root, "packages/webview/src/visual/renderers/sandbox-main.ts")],
+  bundle: true,
+  platform: "browser",
+  format: "iife",
+  target: "es2022",
+  minify: true,
+  write: false,
+  logLevel: "warning",
+};
+
+/** 构建图形渲染静态资源：Mermaid 单文件 ESM 与内嵌 JSXGraph 的断网沙箱页 */
+async function buildVisualAssets() {
+  const jsxgraphDir = resolvePackageDir(webviewRequire, "jsxgraph");
+  const jsxgraphSource = fs.readFileSync(
+    path.join(jsxgraphDir, "distrib", "jsxgraphcore.js"),
+    "utf8",
+  );
+  const [wrapperResult] = await Promise.all([
+    esbuild.build(sandboxWrapperOptions),
+    esbuild.build(mermaidOptions),
+  ]);
+  const wrapperSource = wrapperResult.outputFiles?.[0]?.text;
+  if (!wrapperSource) {
+    throw new Error("无法生成 JSXGraph 沙箱 wrapper");
+  }
+  const frameHtml = buildSandboxFrameHtml({ jsxgraphSource, wrapperSource });
+  fs.writeFileSync(
+    path.join(VISUAL_DIR, "frame.mjs"),
+    `export const SANDBOX_FRAME_TEMPLATE = ${JSON.stringify(frameHtml)};\n`,
+  );
+}
+await buildVisualAssets();
 
 /** @type {import("esbuild").BuildOptions} */
 const extensionOptions = {

@@ -3,6 +3,7 @@ import { Brain } from "lucide-react";
 import { MarkdownView } from "../MarkdownView";
 import { formatDuration } from "../format";
 import type { UiAssistantStep } from "../state";
+import { VisualStreamingContext } from "../visual/VisualBlock";
 import { FoldChevron } from "./FoldChevron";
 import { ToolCard } from "./ToolCard";
 
@@ -71,7 +72,9 @@ export function AssistantStepView({
       )}
       {step.content.length > 0 && (
         <div className="assistant-bubble">
-          <MarkdownView content={step.content} />
+          <VisualStreamingContext.Provider value={isActiveStep}>
+            <MarkdownView content={step.content} />
+          </VisualStreamingContext.Provider>
           {isActiveStep && <span className="cursor" />}
         </div>
       )}

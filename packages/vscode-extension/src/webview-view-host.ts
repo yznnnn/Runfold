@@ -153,7 +153,11 @@ export class WebviewViewHost {
       title: "Runfold",
       styles: ["katex.min.css", "webview.css"],
       scripts: [{ file: "webview.js" }],
-      csp: { "font-src": [webview.cspSource] },
+      csp: {
+        "font-src": [webview.cspSource],
+        "script-src": [webview.cspSource],
+        "frame-src": [webview.cspSource],
+      },
       ...(sessionId ? { data: { "session-id": sessionId } } : {}),
     });
   }

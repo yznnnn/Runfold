@@ -86,6 +86,7 @@ export function renderWebviewHtml(options: WebviewHtmlOptions): string {
   const dataAttributes = Object.entries(options.data ?? {})
     .map(([key, value]) => ` data-${key}="${escapeAttribute(value)}"`)
     .join("");
+  const visualBase = escapeAttribute(asset("visual"));
 
   const styleTags = (options.styles ?? [])
     .map((file) => `  <link rel="stylesheet" href="${escapeAttribute(asset(file))}" />`)
@@ -119,7 +120,7 @@ ${styleTags}
   <title>${escapeText(options.title)}</title>
 </head>
 <body>
-  <div id="root" data-view="${escapeAttribute(options.view)}"${dataAttributes}></div>
+  <div id="root" data-view="${escapeAttribute(options.view)}" data-visual-base="${visualBase}"${dataAttributes}></div>
 ${importMapTag}${scriptTags}
 </body>
 </html>`;
