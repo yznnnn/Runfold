@@ -4,7 +4,7 @@
 
 相关文档：[架构说明](./architecture.md)、[浏览器控制设计方案](./browser-control.md)、[MCP 与 Skill 管理设计](./mcp-and-skills.md)。
 
-**当前状态**：设计方案已收敛确认，尚未进入编码实现。驱动分发策略已定稿为「VSIX 内嵌精简离线包 + 运行时解压到 globalStorage（在线下载回退）」；固定版本 `0.88.0` 已完成官方哈希核对、Authenticode 签名验证、MCP 冷启动握手与 13 个白名单工具的参数 schema 实测（未执行真实截图与键鼠动作）。剩余真机动作类待验证项见第十七节。
+**当前状态**：**Phase 1（后端工具链 + 会话授权 + 本地桌面直控）与 Phase 2（按需投影面板 + 人工接管/交还）均已实现，并通过自动化单测与真机冒烟测试**。驱动分发采用「VSIX 内嵌精简离线包 + 运行时解压到 globalStorage（在线下载回退）」；固定版本 `0.88.0` 已完成官方哈希核对、Authenticode 签名验证、内嵌 zip 零网络解压（约 1.6s）、计算器 `6 × 7 = 42`、桌面坐标 `capture_id` 点击不跳焦点，以及 Phase 2 双 MCP 连接隔离推流（投影不挤掉模型 `capture_id`）、接管输入中英文混合与 Backspace/Enter 下发、接管拒绝 AI 与交还强制重观察实测。剩余真机场景项见第十六、十七节。
 
 ## 本质概括
 
@@ -637,11 +637,11 @@ PoC 进展说明：
 
 ### 17.2 剩余需在真机上验证的动作类事项（当前仅做了握手，尚未触发真实截图或键鼠）
 
-1. **伴生 UIA 进程拉起与首次桌面读取**：执行一次无害的 `list_windows` / `get_window_state`（目标先用记事本或计算器），确认同目录的 `cua-driver-uia.exe` 能被自动拉起并返回正常 UIA 树与截图；确认 Cua Driver 运行期是否在工作目录之外写缓存及可写目录需求。
-2. **截图尺寸与坐标空间字段实测**：实际调用 `get_desktop_state`（默认 PNG + `max_image_dimension: 1366`）与投屏参数组合（`display_only: true, screenshot_format: "jpeg", screenshot_quality: 60, max_image_dimension: 1400`），核对返回文本/metadata 里的图片像素宽高、屏幕物理尺寸、`capture_id`（验证 JPEG 确实不返回 `capture_id` 而 `display_only: true` 不改动桌面参考帧）以及传给 `click` 时坐标换算是否准确（用桌面已知位置小窗口图标或记事本测试按钮核对落点）。
-3. **前台坐标动作是否跳焦点与参数互斥**：实测 `target: {kind:"desktop", display_id:"primary"}` + `x,y`（带/不带 `capture_id`）与 `bring_to_front` 配合连续点击时，焦点是否稳定停留在目标窗口（不触发窗口级 `delivery_mode:"foreground"` 的「还原前一个应用」）；同时验证 `target` 对象与旧 `pid`/`window_id` 是否互斥（确定适配层只传 `target` 还是转换后传 `pid`/`window_id`），以及 `delivery_mode: "foreground"` 带 `element_token` 时的必填参数要求。
-4. **权限环境变量与 `run_steps` 行为**：在 Windows 默认 `CUA_DRIVER_PERMISSION_MODE`（`standard`）下验证桌面级前台点击/中文输入是否会被驱动自身权限拦截；验证 `run_steps` 中 `delivery_mode` / `foreground_fallback` 默认值与单步失败停止语义、`observe: { include_screenshot: true, max_elements: 150 }` 的返回内容。
-5. **投影取帧是否阻塞与多实例共存（Phase 2 前验证即可）**：验证同一 MCP 连接上模型执行较长 `run_steps` 批次期间调用 `get_desktop_state({display_only:true, screenshot_format:"jpeg"})` 是否被串行排队拖慢。若卡顿明显，为 `DesktopFrameStreamer` 使用**独立取帧连接或 `cua-driver call` 通道**，并实测同时运行两个 `cua-driver mcp` 子进程时一个进程 stdin EOF 是否会把共享 runtime 一起停掉（避免投影关闭导致模型的控制连接中断）。
+1. **伴生 UIA 进程拉起与首次桌面读取**：✅ 已实测（Phase 1 实现后）：解压到 globalStorage 后同目录拉起伴生 `cua-driver-uia.exe`，`list_windows` 与计算器 `get_window_state` 均返回正常 UIA 树（42 个元素，`walk_ms` 约 20–40ms）与窗口截图，无缓存目录写入阻碍。
+2. **截图尺寸与坐标空间字段实测**：✅ 已实测：`get_desktop_state`（PNG + `max_image_dimension: 1366`）在 1920×1080 屏幕上返回 `1365x768` 像素图与 `capture_id`，文本明确提示「x and y of a desktop action are pixels of this screenshot」；`display_only: true, screenshot_format: "jpeg", screenshot_quality: 60, max_image_dimension: 1400` 返回 `1400x788` 且**不含 `capture_id`**。物理屏幕坐标 `(190, 377.5)` 按截图比例换算为截图像素 `(135, 268)` 并携带 `capture_id` 点击计算器「8」按钮，实测结果精确变为 `显示为 8`（`capture_id` 自动按截图比例换算坐标）。
+3. **前台坐标动作是否跳焦点与参数互斥**：✅ 已实测桌面级坐标点击不跳焦点：先 `bring_to_front` 后用 `target: {kind:"desktop", display_id:"primary"}` + `x,y` + `capture_id` 点击计算器按钮，点击后 `GetForegroundWindow` 仍为「计算器」（未还原回之前的编辑器窗口），且 `click` 返回 `clicked at (x, y) on the desktop`。窗口级工具（`get_window_state` / `bring_to_front`）在适配层拆为顶层 `pid`/`window_id`，其余动作工具只传 `target` 对象、从不混传旧式 `pid`/`scope`，未触发参数互斥报错。窗口级 `delivery_mode: "foreground"` 与 token 组合未专项触发（首期优先桌面级坐标与元素 token 后台 Invoke）。
+4. **权限环境变量与 `run_steps` 行为**：🟡 部分实测：显式 `CUA_DRIVER_PERMISSION_MODE: "standard"` 下元素 token `Invoke`、桌面坐标点击、`run_steps`（4 步 click 批次，`ok=4/4`）均未被驱动自身权限拦截；`observe: { include_screenshot: false, max_elements: 150 }` 返回了观察树与 `snapshot_id`。**未覆盖**：中文拼音输入法开启时的中英文混合 `type_text` / 记事本另存为验收（留待 16.2 真机场景测试）、`run_steps` 显式 `foreground_fallback` 与中文键入投递参数。
+5. **投影取帧是否阻塞与多实例共存**：✅ 已实测并采用**独立取帧 MCP 进程**：同时启动两个 `cua-driver mcp --legacy-mcp` 子进程并发调用互不冲突；投影专用进程 stdin EOF 退出后，模型控制进程仍存活且能正常 `list_windows`。Phase 2 实现 `DesktopFrameStreamer` 使用专用 `captureClientFactory` 进程推流 JPEG（默认 200ms 间隔，动作后 `kick()` 立即补帧），面板隐藏暂停循环、关闭标签页关闭取帧进程，模型控制连接完全不受影响；中文混合文本输入（`type_text` literal）与面板 Backspace / Enter 按键均已在隔离测试窗口实测落字准确。
 
 ---
 
