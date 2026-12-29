@@ -3,14 +3,17 @@ function escapeInlineScript(source: string): string {
 }
 
 /**
- * 生成 JSXGraph 沙箱页模板：内嵌 JSXGraph 与通信 wrapper，
+ * 生成 JS 沙箱页模板：内嵌引擎资源（可选）与通信 wrapper，
  * 由父级通过动态 import 加载模板并写入 iframe srcdoc（code-server 下无法直接导航到 vscode-resource 域名），
  * 配合 sandbox="allow-scripts"（不含 allow-same-origin）与断网 CSP 独立运行。
  */
 export function buildSandboxFrameHtml(options: {
-  jsxgraphSource: string;
+  engineSource?: string;
   wrapperSource: string;
 }): string {
+  const engineScript = options.engineSource
+    ? `  <script nonce="__RUNFOLD_NONCE__">${escapeInlineScript(options.engineSource)}</script>\n`
+    : "";
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -20,16 +23,17 @@ export function buildSandboxFrameHtml(options: {
   <title>Runfold Visual Sandbox</title>
   <style>
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+    .runfold-visual-root { position: relative; overflow: hidden; background: transparent; margin: 0; }
     .runfold-jxg-board { position: relative; overflow: hidden; background: transparent; margin: 0; }
     .runfold-jxg-board.jxgbox,
     .runfold-jxg-board .jxgbox { position: relative; overflow: hidden; background-color: transparent; margin: 0; }
     .runfold-jxg-board svg { display: block; }
+    .runfold-visual-root canvas { display: block; }
   </style>
 </head>
 <body>
-  <div id="board" class="runfold-jxg-board"></div>
-  <script nonce="__RUNFOLD_NONCE__">${escapeInlineScript(options.jsxgraphSource)}</script>
-  <script nonce="__RUNFOLD_NONCE__">${escapeInlineScript(options.wrapperSource)}</script>
+  <div id="board" class="runfold-visual-root"></div>
+${engineScript}  <script nonce="__RUNFOLD_NONCE__">${escapeInlineScript(options.wrapperSource)}</script>
 </body>
 </html>
 `;

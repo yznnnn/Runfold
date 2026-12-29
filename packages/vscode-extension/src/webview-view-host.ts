@@ -155,7 +155,7 @@ export class WebviewViewHost {
       scripts: [{ file: "webview.js" }],
       csp: {
         "font-src": [webview.cspSource],
-        "script-src": [webview.cspSource],
+        "script-src": ["'wasm-unsafe-eval'", webview.cspSource],
         "frame-src": [webview.cspSource],
       },
       ...(sessionId ? { data: { "session-id": sessionId } } : {}),

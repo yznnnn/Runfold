@@ -296,52 +296,89 @@ if (!watch) {
 const VISUAL_DIR = path.join(distDir, "visual");
 fs.mkdirSync(VISUAL_DIR, { recursive: true });
 
-/** @type {import("esbuild").BuildOptions} */
-const mermaidOptions = {
-  entryPoints: [path.join(root, "packages/webview/src/visual/mermaid-entry.ts")],
-  bundle: true,
-  platform: "browser",
-  format: "esm",
-  target: "es2022",
-  splitting: false,
-  define: { "process.env.NODE_ENV": '"production"' },
-  minify: true,
-  outfile: path.join(VISUAL_DIR, "mermaid.mjs"),
-  logLevel: "warning",
-};
+const visualEntryDir = path.join(root, "packages/webview/src/visual");
 
-/** @type {import("esbuild").BuildOptions} */
-const sandboxWrapperOptions = {
-  entryPoints: [path.join(root, "packages/webview/src/visual/renderers/sandbox-main.ts")],
-  bundle: true,
-  platform: "browser",
-  format: "iife",
-  target: "es2022",
-  minify: true,
-  write: false,
-  logLevel: "warning",
-};
+/** 打通用的浏览器单文件 ESM 构建（Mermaid、Graphviz WASM） */
+function visualEsmOptions(entry, outfile) {
+  return {
+    entryPoints: [entry],
+    bundle: true,
+    platform: "browser",
+    format: "esm",
+    target: "es2022",
+    splitting: false,
+    define: { "process.env.NODE_ENV": '"production"' },
+    minify: true,
+    outfile: path.join(VISUAL_DIR, outfile),
+    logLevel: "warning",
+  };
+}
 
-/** 构建图形渲染静态资源：Mermaid 单文件 ESM 与内嵌 JSXGraph 的断网沙箱页 */
+/** 沙箱 wrapper 构建：打包为 IIFE 文本，供注入 srcdoc 模板 */
+function visualWrapperOptions(entry) {
+  return {
+    entryPoints: [entry],
+    bundle: true,
+    platform: "browser",
+    format: "iife",
+    target: "es2022",
+    define: { "process.env.NODE_ENV": '"production"' },
+    minify: true,
+    write: false,
+    logLevel: "warning",
+  };
+}
+
+const sandboxWrapperBuilds = [
+  {
+    template: "frame.mjs",
+    entry: path.join(visualEntryDir, "renderers/sandbox-main.ts"),
+  },
+  {
+    template: "cytoscape-frame.mjs",
+    entry: path.join(visualEntryDir, "renderers/cytoscape-main.ts"),
+  },
+  {
+    template: "echarts-frame.mjs",
+    entry: path.join(visualEntryDir, "renderers/echarts-main.ts"),
+  },
+  {
+    template: "three-frame.mjs",
+    entry: path.join(visualEntryDir, "renderers/three-main.ts"),
+  },
+];
+
+/** 构建图形渲染静态资源：Mermaid / DOT 模块与各 JS 引擎的断网沙箱模板 */
 async function buildVisualAssets() {
   const jsxgraphDir = resolvePackageDir(webviewRequire, "jsxgraph");
   const jsxgraphSource = fs.readFileSync(
     path.join(jsxgraphDir, "distrib", "jsxgraphcore.js"),
     "utf8",
   );
-  const [wrapperResult] = await Promise.all([
-    esbuild.build(sandboxWrapperOptions),
-    esbuild.build(mermaidOptions),
+  const wrapperResults = await Promise.all([
+    ...sandboxWrapperBuilds.map(async (item) => ({
+      ...item,
+      result: await esbuild.build(visualWrapperOptions(item.entry)),
+    })),
+    esbuild.build(
+      visualEsmOptions(path.join(visualEntryDir, "mermaid-entry.ts"), "mermaid.mjs"),
+    ),
+    esbuild.build(visualEsmOptions(path.join(visualEntryDir, "dot-entry.ts"), "dot.mjs")),
   ]);
-  const wrapperSource = wrapperResult.outputFiles?.[0]?.text;
-  if (!wrapperSource) {
-    throw new Error("无法生成 JSXGraph 沙箱 wrapper");
+  for (const item of wrapperResults.slice(0, sandboxWrapperBuilds.length)) {
+    const wrapperSource = item.result.outputFiles?.[0]?.text;
+    if (!wrapperSource) {
+      throw new Error(`无法生成图形沙箱模板：${item.template}`);
+    }
+    const frameHtml = buildSandboxFrameHtml({
+      ...(item.template === "frame.mjs" ? { engineSource: jsxgraphSource } : {}),
+      wrapperSource,
+    });
+    fs.writeFileSync(
+      path.join(VISUAL_DIR, item.template),
+      `export const SANDBOX_FRAME_TEMPLATE = ${JSON.stringify(frameHtml)};\n`,
+    );
   }
-  const frameHtml = buildSandboxFrameHtml({ jsxgraphSource, wrapperSource });
-  fs.writeFileSync(
-    path.join(VISUAL_DIR, "frame.mjs"),
-    `export const SANDBOX_FRAME_TEMPLATE = ${JSON.stringify(frameHtml)};\n`,
-  );
 }
 await buildVisualAssets();
 

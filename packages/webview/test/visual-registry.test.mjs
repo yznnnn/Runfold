@@ -3,16 +3,32 @@ import assert from "node:assert/strict";
 import { getRenderer, isVisualLanguage, normalizeVisualLanguage } from "../src/visual/registry.ts";
 import { BUILTIN_VISUAL_LANGUAGES } from "../src/visual/renderers/index.ts";
 
-test("内置渲染器注册表包含 mermaid 与 jsxgraph 且标签小写归一", () => {
+test("内置渲染器注册表包含全部图形类型且标签小写归一", () => {
   assert.deepEqual(
     [...BUILTIN_VISUAL_LANGUAGES].sort(),
-    ["runfoldviz-jsxgraph", "runfoldviz-mermaid"],
+    [
+      "runfoldviz-cytoscape",
+      "runfoldviz-dot",
+      "runfoldviz-echarts",
+      "runfoldviz-jsxgraph",
+      "runfoldviz-mermaid",
+      "runfoldviz-three",
+    ],
   );
   const mermaid = getRenderer("runfoldViz-mermaid");
   const jsxgraph = getRenderer("RUNFOLDVIZ-JSXGRAPH");
+  const dot = getRenderer("runfoldViz-dot");
+  const cytoscape = getRenderer("runfoldViz-cytoscape");
+  const echarts = getRenderer("runfoldViz-echarts");
+  const three = getRenderer("runfoldViz-three");
   assert.equal(mermaid?.label, "Mermaid");
   assert.equal(jsxgraph?.label, "JSXGraph");
-  assert.equal(mermaid?.language, "runfoldviz-mermaid");
+  assert.equal(dot?.label, "Graphviz DOT");
+  assert.equal(cytoscape?.label, "Cytoscape");
+  assert.equal(echarts?.label, "ECharts");
+  assert.equal(three?.label, "Three.js");
+  assert.equal(mermaid?.codeLanguage, "mermaid");
+  assert.equal(jsxgraph?.supportsInteractiveZoom, true);
 });
 
 test("isVisualLanguage 识别专用前缀且未知类型不命中渲染器", () => {

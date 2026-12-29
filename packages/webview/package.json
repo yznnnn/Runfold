@@ -10,8 +10,11 @@
     "@betteroffice/fonts-cjk": "0.6.0",
     "@betteroffice/pptx-react": "0.7.1",
     "@betteroffice/xlsx-react": "0.7.1",
+    "@hpcc-js/wasm-graphviz": "^1.32.1",
     "@runfold/agent-core": "workspace:*",
     "@runfold/protocol": "workspace:*",
+    "cytoscape": "^3.35.1",
+    "echarts": "^6.1.0",
     "highlight.js": "^11.13.0",
     "jsxgraph": "^1.14.4",
     "katex": "^0.19.1",
@@ -23,11 +26,13 @@
     "rehype-highlight": "^7.0.2",
     "rehype-katex": "^7.0.1",
     "remark-gfm": "^4.0.1",
-    "remark-math": "^6.0.0"
+    "remark-math": "^6.0.0",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@types/hast": "^3.0.5",
     "@types/react": "^19.3.4",
-    "@types/react-dom": "^19.3.0"
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.188.0"
   }
 }
