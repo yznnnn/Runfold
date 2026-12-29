@@ -13,7 +13,11 @@ import {
   parseDesktopObservation,
   type DesktopFrameGeometry,
 } from "./coordinates.ts";
-import { DesktopFrameStreamer, DISPLAY_FRAME_ARGS } from "./frame-streamer.ts";
+import {
+  DesktopFrameStreamer,
+  DISPLAY_FRAME_ARGS,
+  computeAdaptiveIntervalMs,
+} from "./frame-streamer.ts";
 import { ComputerPanelInputMapper } from "./panel-input.ts";
 import { ComputerBudget, ComputerLock } from "./lock.ts";
 import {
@@ -55,7 +59,10 @@ export interface ComputerDriverManagerOptions {
   clientFactory?: ComputerClientFactory;
   /** 投影专用独立 MCP 进程客户端工厂（与模型控制连接隔离，避免长批次阻塞推流） */
   captureClientFactory?: ComputerClientFactory;
+  /** 空闲帧间隔（默认 200ms = 5fps） */
   streamerIntervalMs?: number;
+  /** 活跃/接管期帧间隔（默认 45ms，配合编码耗时形成约 10–11fps 闭环） */
+  activeStreamerIntervalMs?: number;
   ensureInstalledImpl?: (options: EnsureDriverInstalledOptions) => Promise<string>;
   platformSupported?: boolean;
   maxActionCalls?: number;
@@ -147,11 +154,19 @@ export class ComputerDriverManager {
   private userInputDraining = false;
   private activeModelActions = 0;
   private streamStateReady = false;
+  private frameMaxDimension = 1920;
+  private frameViewportWidth = 0;
+  private streamActivityUntil = 0;
+  private readonly idleIntervalMs: number;
+  private readonly activeIntervalMs: number;
 
   constructor(options: ComputerDriverManagerOptions) {
     this.options = options;
     this.platformSupported = options.platformSupported ?? process.platform === "win32";
     const now = options.now ?? (() => Date.now());
+    this.idleIntervalMs = options.streamerIntervalMs ?? 200;
+    this.activeIntervalMs =
+      options.activeStreamerIntervalMs ?? Math.min(45, this.idleIntervalMs);
     this.grants = new ComputerGrant(now);
     this.lock = new ComputerLock({ now });
     this.budget = new ComputerBudget({
@@ -611,7 +626,7 @@ export class ComputerDriverManager {
           for (const call of calls) {
             await client.callTool(call.tool, call.args, { timeoutMs: 15_000 });
           }
-          this.streamer?.kick();
+          this.noteStreamActivity();
         } catch (error) {
           this.options.log(`[computer] 接管输入执行失败：${errorMessage(error)}`);
           if (isConnectionError(error) && this.client) {
@@ -638,15 +653,30 @@ export class ComputerDriverManager {
       return;
     }
     this.streamer = new DesktopFrameStreamer({
-      ...(this.options.streamerIntervalMs !== undefined
-        ? { intervalMs: this.options.streamerIntervalMs }
-        : {}),
+      intervalMs: this.idleIntervalMs,
+      getTargetIntervalMs: () =>
+        computeAdaptiveIntervalMs({
+          idleIntervalMs: this.idleIntervalMs,
+          activeIntervalMs: this.activeIntervalMs,
+          takeover: this.takeover,
+          activeUntil: this.streamActivityUntil,
+          now: (this.options.now ?? (() => Date.now()))(),
+        }),
       capture: (signal) => {
         const client = this.frameClient;
         if (!client) {
           throw new Error("投影连接未建立");
         }
-        return client.callTool("get_desktop_state", { ...DISPLAY_FRAME_ARGS }, { signal, timeoutMs: 10_000 });
+        return client.callTool(
+          "get_desktop_state",
+          {
+            display_only: DISPLAY_FRAME_ARGS.display_only,
+            screenshot_format: "jpeg",
+            screenshot_quality: 72,
+            max_image_dimension: this.frameMaxDimension,
+          },
+          { signal, timeoutMs: 10_000 },
+        );
       },
       onFrame: (frame) => {
         const prevKey = this.lastFrameGeometry
@@ -827,6 +857,7 @@ export class ComputerDriverManager {
       this.lastFrameGeometry,
     );
     this.activeModelActions += 1;
+    this.noteStreamActivity();
     this.emitPanelEvent({
       type: "action",
       label: actionLabel,
@@ -890,7 +921,31 @@ export class ComputerDriverManager {
           message: this.activeModelActions > 0 ? "AI 正在操作" : "实时画面",
         });
       }
+      this.noteStreamActivity();
+    }
+  }
+
+  /** 面板尺寸/DPR 变化时更新目标帧长边：让帧宽贴近画布物理像素（960–1920 自适应） */
+  setProjectionViewport(cssWidth: number, cssHeight: number, dpr = 1): void {
+    if (!Number.isFinite(cssWidth) || cssWidth <= 0) {
+      return;
+    }
+    const safeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+    const screenW = this.lastFrameGeometry?.screenWidth ?? 1920;
+    const screenH = this.lastFrameGeometry?.screenHeight ?? 1080;
+    const safeHeight = Number.isFinite(cssHeight) && cssHeight > 0 ? cssHeight : cssWidth * (screenH / screenW);
+    const drawnCssWidth = Math.min(cssWidth, safeHeight * (screenW / screenH));
+    const nextCap = Math.min(1920, Math.max(960, Math.round(drawnCssWidth * safeDpr)));
+    const changed = nextCap !== this.frameMaxDimension || cssWidth !== this.frameViewportWidth;
+    this.frameMaxDimension = nextCap;
+    this.frameViewportWidth = cssWidth;
+    if (changed) {
       this.streamer?.kick();
     }
+  }
+
+  private noteStreamActivity(): void {
+    this.streamActivityUntil = (this.options.now ?? (() => Date.now()))() + 3000;
+    this.streamer?.kick();
   }
 }

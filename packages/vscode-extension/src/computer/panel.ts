@@ -14,6 +14,7 @@ interface ComputerPanelViewOptions {
   callbacks: {
     isDisposing(): boolean;
     onReady(): void;
+    onResize(width: number, height: number, dpr: number): void;
     onVisibilityChange(visible: boolean): void;
     onCommand(command: ComputerPanelCommand): void;
     onDisposed(reason: PanelDisposeReason): void;
@@ -58,9 +59,22 @@ class ComputerPanel extends RunfoldPanel<ComputerPanelCommand> {
         this.syncStreaming();
         break;
       }
-      case "resize":
-        // 帧分辨率固定由 max_image_dimension 控制，面板尺寸仅用于前端 letterbox 绘制
+      case "resize": {
+        const { width, height } = message;
+        if (
+          Number.isFinite(width) &&
+          Number.isFinite(height) &&
+          width > 0 &&
+          height > 0
+        ) {
+          const dpr =
+            typeof message.dpr === "number" && Number.isFinite(message.dpr) && message.dpr > 0
+              ? message.dpr
+              : 1;
+          this.callbacks.onResize(width, height, dpr);
+        }
         break;
+      }
       default:
         this.callbacks.onCommand(message);
         break;
@@ -96,6 +110,7 @@ class ComputerPanel extends RunfoldPanel<ComputerPanelCommand> {
 export interface ComputerPanelManagerOptions {
   extensionUri: vscode.Uri;
   log: (line: string) => void;
+  onResize?(width: number, height: number, dpr: number): void;
   onVisibilityChange(visible: boolean): void;
   onCommand(command: ComputerPanelCommand): void;
   onPanelClosed(): void;
@@ -178,6 +193,7 @@ export class ComputerPanelManager {
       callbacks: {
         isDisposing: () => this.disposing,
         onReady: () => this.flushCache(),
+        onResize: (width, height, dpr) => this.options.onResize?.(width, height, dpr),
         onVisibilityChange: (visible) => this.options.onVisibilityChange(visible),
         onCommand: (command) => this.options.onCommand(command),
         onDisposed: (reason) => {

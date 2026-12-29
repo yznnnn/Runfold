@@ -26,10 +26,25 @@ export interface DesktopFrameStreamerOptions {
   onError?: (message: string) => void;
   /** 连续失败达到阈值后停止循环并触发 onFatalError（避免锁屏/黑屏疯狂重试） */
   onFatalError?: (message: string) => void;
-  /** 目标最小帧间隔，默认 200ms（5fps） */
+  /** 默认目标最小帧间隔（空闲档），默认 200ms（5fps） */
   intervalMs?: number;
+  /** 动态目标间隔（自适应帧率：活跃期用更短间隔跑满闭环） */
+  getTargetIntervalMs?: () => number;
   maxConsecutiveErrors?: number;
   now?: () => number;
+}
+
+/** 自适应间隔计算：活跃（接管中或近期有交互/模型动作）时用短间隔走闭环，空闲回落空闲间隔 */
+export function computeAdaptiveIntervalMs(options: {
+  idleIntervalMs: number;
+  activeIntervalMs: number;
+  takeover: boolean;
+  activeUntil: number;
+  now: number;
+}): number {
+  return options.takeover || options.now < options.activeUntil
+    ? options.activeIntervalMs
+    : options.idleIntervalMs;
 }
 
 function sleep(ms: number, signal: AbortSignal, registerWake: (fn: (() => void) | undefined) => void): Promise<void> {
@@ -146,7 +161,8 @@ export class DesktopFrameStreamer {
         }
       }
       const elapsed = this.now() - startedAt;
-      await sleep(Math.max(0, this.intervalMs - elapsed), signal, (fn) => {
+      const targetInterval = this.options.getTargetIntervalMs?.() ?? this.intervalMs;
+      await sleep(Math.max(0, targetInterval - elapsed), signal, (fn) => {
         this.wake = fn;
       });
     }

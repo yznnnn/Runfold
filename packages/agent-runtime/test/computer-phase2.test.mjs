@@ -10,7 +10,11 @@ import {
   parseDesktopObservation,
   readImageDimensions,
 } from "../src/computer/coordinates.ts";
-import { DesktopFrameStreamer, DISPLAY_FRAME_ARGS } from "../src/computer/frame-streamer.ts";
+import {
+  DesktopFrameStreamer,
+  DISPLAY_FRAME_ARGS,
+  computeAdaptiveIntervalMs,
+} from "../src/computer/frame-streamer.ts";
 import { ComputerPanelInputMapper } from "../src/computer/panel-input.ts";
 import { ComputerDriverManager } from "../src/computer/driver-manager.ts";
 
@@ -206,6 +210,32 @@ test("DesktopFrameStreamer：限帧串行取帧不重叠、kick 立即补帧、�
   assert.equal(errCount, 3);
   assert.match(fatalMessage, /连续 3 次取帧失败/);
   assert.equal(failing.running, false);
+});
+
+test("自适应均衡：按面板宽度×DPR 匹配帧宽（960–1920 钳制）与活跃期/空闲期动态间隔", async (t) => {
+  // 纯函数：接管中或 3 秒活跃窗口内用短间隔，否则用空闲间隔
+  assert.equal(computeAdaptiveIntervalMs({ idleIntervalMs: 200, activeIntervalMs: 45, takeover: true, activeUntil: 0, now: 1000 }), 45);
+  assert.equal(computeAdaptiveIntervalMs({ idleIntervalMs: 200, activeIntervalMs: 45, takeover: false, activeUntil: 1200, now: 1000 }), 45);
+  assert.equal(computeAdaptiveIntervalMs({ idleIntervalMs: 200, activeIntervalMs: 45, takeover: false, activeUntil: 1200, now: 1300 }), 200);
+
+  const h = await createPhase2Harness(t, { activeStreamerIntervalMs: 10 });
+  // 面板宽度 900px、DPR 2 -> 期望帧宽 1800
+  h.manager.setProjectionViewport(900, 600, 2);
+  await h.manager.setStreamingActive(true);
+  await wait(80);
+  let captureCalls = h.captureClients.flatMap((c) => c.calls).filter((c) => c.name === "get_desktop_state");
+  assert.ok(captureCalls.length > 0);
+  assert.equal(captureCalls.at(-1).args.max_image_dimension, 1800);
+  assert.equal(captureCalls.at(-1).args.screenshot_quality, 72);
+  assert.equal(captureCalls.at(-1).args.display_only, true);
+
+  // 小面板钳到 960，超大面板钳到 1920
+  h.manager.setProjectionViewport(500, 400, 1);
+  assert.equal(h.manager.frameMaxDimension, 960);
+  h.manager.setProjectionViewport(2000, 1200, 2);
+  assert.equal(h.manager.frameMaxDimension, 1920);
+  h.manager.setProjectionViewport(1100, 620, 1);
+  assert.equal(h.manager.frameMaxDimension, 1100);
 });
 
 test("投影生命周期：未打开时零取帧开销、专用连接独立推流、关闭投影只关取帧连接不影响模型连接", async (t) => {

@@ -46,6 +46,9 @@ export class ComputerBridge {
     this.panelManager = new ComputerPanelManager({
       extensionUri: vscode.Uri.file(options.extensionPath),
       log: options.log,
+      onResize: (width, height, dpr) => {
+        this.computerManager.setProjectionViewport(width, height, dpr);
+      },
       onVisibilityChange: (visible) => {
         void this.computerManager.setStreamingActive(visible);
       },

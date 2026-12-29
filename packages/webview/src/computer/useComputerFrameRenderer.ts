@@ -60,10 +60,16 @@ export function useComputerFrameRenderer(
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = backgroundRef.current;
     ctx.fillRect(0, 0, cw, ch);
-    if (!bitmapRef.current) return;
-    ctx.imageSmoothingEnabled = true;
+    const source = bitmapRef.current;
+    if (!source) return;
+    // 自适应帧宽贴近画布物理像素时（±6% 内）关闭平滑插值，文字像素级锐利
+    const sourceWidth = "width" in source && typeof source.width === "number" ? source.width : 0;
+    const backingDrawWidth = box.drawWidth * dpr;
+    const nearOneToOne =
+      sourceWidth > 0 && Math.abs(backingDrawWidth / sourceWidth - 1) <= 0.06;
+    ctx.imageSmoothingEnabled = !nearOneToOne;
     ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(bitmapRef.current, box.offsetX, box.offsetY, box.drawWidth, box.drawHeight);
+    ctx.drawImage(source, box.offsetX, box.offsetY, box.drawWidth, box.drawHeight);
   }, [canvasRef]);
 
   const pumpFrames = useCallback(async () => {
