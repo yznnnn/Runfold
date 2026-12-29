@@ -11,7 +11,20 @@ import {
   isSafeRelativePath,
   resolveInside,
 } from "../core/storage.ts";
+import type {
+  ArchiveScanResult,
+  HealthResponse,
+  IndexWriteResponse,
+  MachineRegistration,
+  ManifestFileInfo,
+  ResourceManifestResponse,
+  ServerSpeechStatus,
+  SessionAppendResponse,
+  SkillManifestResponse,
+} from "@runfold/protocol";
 import { scanArchive } from "./archive.ts";
+
+export type { ServerSpeechStatus } from "@runfold/protocol";
 
 export const API_PREFIX = "/api/v1";
 
@@ -29,15 +42,6 @@ const IMAGE_CONTENT_TYPES: Record<string, string> = {
   webp: "image/webp",
   gif: "image/gif",
 };
-
-export interface ServerSpeechStatus {
-  installed: boolean;
-  ready: boolean;
-  downloading: boolean;
-  receivedBytes?: number;
-  totalBytes?: number;
-  error?: string;
-}
 
 export interface ServerSpeechBridge {
   getStatus(): Promise<ServerSpeechStatus>;
@@ -207,17 +211,11 @@ function contentTypeForAsset(asset: string): string {
   return IMAGE_CONTENT_TYPES[extension] ?? "application/octet-stream";
 }
 
-interface ManifestFile {
-  path: string;
-  size: number;
-  sha256: string;
-}
-
 async function collectManifestFiles(
   root: string,
   log: (line: string) => void,
-): Promise<ManifestFile[]> {
-  const files: ManifestFile[] = [];
+): Promise<ManifestFileInfo[]> {
+  const files: ManifestFileInfo[] = [];
   const walk = async (relativeDir: string): Promise<void> => {
     const dir = relativeDir ? path.join(root, relativeDir) : root;
     const entries = await fsp.readdir(dir, { withFileTypes: true }).catch(() => []);
@@ -329,7 +327,8 @@ export function createRoutes(options: ServerRoutesOptions): ServerRouteHandler {
 
     // health 无需鉴权
     if (segments.length === 1 && segments[0] === "health" && method === "GET") {
-      sendJson(res, 200, { ok: true, apiVersion: 1 });
+      const health: HealthResponse = { ok: true, apiVersion: 1 };
+      sendJson(res, 200, health);
       return;
     }
 
@@ -364,7 +363,10 @@ export function createRoutes(options: ServerRoutesOptions): ServerRouteHandler {
         if (method !== "GET") {
           throw new RouteError(405, "invalid_request", "技能不提供客户端写入接口");
         }
-        sendJson(res, 200, { files: await collectManifestFiles(skillsRoot, log) });
+        const manifest: SkillManifestResponse = {
+          files: await collectManifestFiles(skillsRoot, log),
+        };
+        sendJson(res, 200, manifest);
         return;
       }
       if (segments[0] === "skills" && segments[1] === "file" && segments.length === 2) {
@@ -391,7 +393,7 @@ export function createRoutes(options: ServerRoutesOptions): ServerRouteHandler {
         if (platform !== "win32" && platform !== "linux" && platform !== "darwin") {
           throw new RouteError(400, "invalid_request", "平台标识非法");
         }
-        const meta = { machineKey, name, platform, lastSeenAt: Date.now() };
+        const meta: MachineRegistration = { machineKey, name, platform, lastSeenAt: Date.now() };
         await atomicWriteFile(
           path.join(sessionsRoot, machineKey, "machine.json"),
           `${JSON.stringify(meta, null, 2)}\n`,
@@ -459,7 +461,8 @@ export function createRoutes(options: ServerRoutesOptions): ServerRouteHandler {
             const normalized = Buffer.from(`${JSON.stringify(parsed, null, 2)}\n`, "utf8");
             await atomicWriteFile(indexFile, normalized);
             const etag = computeEtag(normalized);
-            sendJson(res, 200, { etag }, { ETag: etag });
+            const result: IndexWriteResponse = { etag };
+            sendJson(res, 200, result, { ETag: etag });
             return;
           }
           throw new RouteError(405, "invalid_request", "不支持的请求方法");
@@ -502,7 +505,7 @@ export function createRoutes(options: ServerRoutesOptions): ServerRouteHandler {
             if (dataBytes > MAX_APPEND_DATA_BYTES) {
               throw new RouteError(413, "payload_too_large", "单次追加数据超过大小限制");
             }
-            const result = await serializeAppend(jsonlFile, async () => {
+            const result = await serializeAppend(jsonlFile, async (): Promise<SessionAppendResponse> => {
               let size = 0;
               try {
                 const stat = await fsp.stat(jsonlFile);
@@ -579,7 +582,8 @@ export function createRoutes(options: ServerRoutesOptions): ServerRouteHandler {
             }
             return true;
           });
-          sendJson(res, 200, { machines, sessions: filtered });
+          const archiveResult: ArchiveScanResult = { machines, sessions: filtered };
+          sendJson(res, 200, archiveResult);
           return;
         }
         const machineKey = assertMachineKey(segments[2]);
@@ -608,7 +612,10 @@ export function createRoutes(options: ServerRoutesOptions): ServerRouteHandler {
           if (method !== "GET") {
             throw new RouteError(405, "invalid_request", "不支持的请求方法");
           }
-          sendJson(res, 200, { files: await collectManifestFiles(resourcesRoot, log) });
+          const manifest: ResourceManifestResponse = {
+            files: await collectManifestFiles(resourcesRoot, log),
+          };
+          sendJson(res, 200, manifest);
           return;
         }
         if (segments[1] === "file" && segments.length === 2) {

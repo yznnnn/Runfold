@@ -1,7 +1,8 @@
 /**
- * 跨端共享契约：扩展宿主（extension）与界面（webview）之间的消息与视图模型类型。
- * 仅依赖 agent-core 的内核类型，不依赖 vscode 或 DOM。
+ * 跨边界共享契约：跨进程、跨网络、跨宿主边界的消息、视图模型与 API 数据契约。
+ * 仅包含纯数据类型（按需引用 agent-core 内核类型），不依赖 vscode、DOM 或 Node 运行时类型。
  */
 export * from "./ui.ts";
 export * from "./browser.ts";
 export * from "./office.ts";
+export * from "./api.ts";

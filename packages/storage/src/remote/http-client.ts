@@ -1,21 +1,19 @@
-export interface SkillFileInfo {
-  path: string;
-  size: number;
-  sha256: string;
-}
+import type {
+  HealthResponse,
+  IndexWriteResponse,
+  MachineRegistration,
+  MachineRegistrationRequest,
+  ResourceManifestResponse,
+  SessionAppendRequest,
+  SessionAppendResponse,
+  SkillManifestResponse,
+} from "@runfold/protocol";
 
-export interface ResourceFileInfo {
-  path: string;
-  size: number;
-  sha256: string;
-}
-
-export interface MachineRegistration {
-  machineKey: string;
-  name: string;
-  platform: string;
-  lastSeenAt: number;
-}
+export type {
+  MachineRegistration,
+  ResourceFileInfo,
+  SkillFileInfo,
+} from "@runfold/protocol";
 
 export class ApiError extends Error {
   constructor(
@@ -168,7 +166,7 @@ export class RunfoldApiClient {
     return (await response.json()) as T;
   }
 
-  async health(): Promise<{ ok: boolean; apiVersion: number }> {
+  async health(): Promise<HealthResponse> {
     const response = await this.fetchImpl(`${this.baseUrl}/api/v1/health`, {
       method: "GET",
     }).catch((error: unknown) => {
@@ -181,15 +179,15 @@ export class RunfoldApiClient {
     if (!response.ok) {
       throw new ApiError(response.status, "health_failed", `健康检查失败（HTTP ${response.status}）`);
     }
-    return (await response.json()) as { ok: boolean; apiVersion: number };
+    return (await response.json()) as HealthResponse;
   }
 
   async getSettings(): Promise<{ bytes: Buffer; etag: string | null }> {
     return this.requestBytes("GET", "/api/v1/settings");
   }
 
-  async getSkillsManifest(): Promise<{ files: SkillFileInfo[] }> {
-    return this.requestJson<{ files: SkillFileInfo[] }>("GET", "/api/v1/skills/manifest");
+  async getSkillsManifest(): Promise<SkillManifestResponse> {
+    return this.requestJson<SkillManifestResponse>("GET", "/api/v1/skills/manifest");
   }
 
   async getSkillFile(relativePath: string): Promise<{ bytes: Buffer; etag: string | null }> {
@@ -199,7 +197,7 @@ export class RunfoldApiClient {
 
   async putMachine(
     machineKey: string,
-    body: { name: string; platform: string },
+    body: MachineRegistrationRequest,
   ): Promise<MachineRegistration> {
     return this.requestJson<MachineRegistration>(
       "PUT",
@@ -233,14 +231,14 @@ export class RunfoldApiClient {
     workspaceKey: string,
     body: string,
     etag: string | null,
-  ): Promise<{ etag: string }> {
+  ): Promise<IndexWriteResponse> {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (etag === null) {
       headers["If-None-Match"] = "*";
     } else {
       headers["If-Match"] = etag;
     }
-    const result = await this.requestJson<{ etag?: string }>(
+    const result = await this.requestJson<IndexWriteResponse>(
       "PUT",
       `/api/v1/workspaces/${encodeURIComponent(machineKey)}/${encodeURIComponent(workspaceKey)}/index`,
       { headers, body },
@@ -272,13 +270,13 @@ export class RunfoldApiClient {
     sessionId: string,
     offset: number,
     data: string,
-  ): Promise<{ size: number }> {
-    const result = await this.requestJson<{ size?: number }>(
+  ): Promise<SessionAppendResponse> {
+    const result = await this.requestJson<SessionAppendResponse>(
       "POST",
       `/api/v1/workspaces/${encodeURIComponent(machineKey)}/${encodeURIComponent(workspaceKey)}/sessions/${encodeURIComponent(sessionId)}/append`,
       {
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ offset, data }),
+        body: JSON.stringify({ offset, data } satisfies SessionAppendRequest),
         timeoutMs: 60_000,
       },
     );
@@ -329,8 +327,8 @@ export class RunfoldApiClient {
     }
   }
 
-  async getResourcesManifest(): Promise<{ files: ResourceFileInfo[] }> {
-    return this.requestJson<{ files: ResourceFileInfo[] }>("GET", "/api/v1/resources/manifest");
+  async getResourcesManifest(): Promise<ResourceManifestResponse> {
+    return this.requestJson<ResourceManifestResponse>("GET", "/api/v1/resources/manifest");
   }
 
   async fetchResource(relativePath: string): Promise<Response> {

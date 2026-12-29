@@ -72,7 +72,7 @@ packages/              # pnpm workspace，各包依赖与公共导出见各自 p
     src/auth/siwc/     # ChatGPT 订阅 OAuth、令牌刷新与凭据存储适配
     src/catalog/       # 厂商预设与模型能力元数据
     src/provider-api/  # 上游模型目录与额度接口
-  protocol/            # @runfold/protocol：跨进程、跨网络、跨宿主边界的共享消息与视图契约
+  protocol/            # @runfold/protocol：跨边界消息与 API 契约（跨进程、跨网络、跨宿主）
   storage/             # @runfold/storage：纯 Node 配置、会话日志/附件、实例模式、HTTP 服务与远端同步
     src/session/store/ # 会话 JSONL、回放、附件与索引持久化
     src/server/        # 中心服务端 HTTP 路由与 /admin 管理页

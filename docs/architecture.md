@@ -382,20 +382,21 @@ packages/
 
 ### 4. 源码依赖规则
 
-若将来提取 Runtime，建议保持以下方向。运行时可以调用外部实现，并不意味着内层必须导入实现包。
+当前包依赖方向如下。运行层可以调用外部实现，并不意味着内层必须导入宿主的实现包。
 
 ```text
-agent-runtime → agent-core
-llm           → agent-core
-protocol      → agent-core（仅必要的公开数据契约）
-webview       → protocol、agent-core 的浏览器安全导出
-extension     → agent-runtime、llm、protocol、agent-core（组装依赖）
+protocol        → agent-core（仅必要的公开数据类型）
+llm             → agent-core（ModelClient 契约）
+storage         → agent-core、llm、protocol（纯 Node 存储、远端同步与共享 API DTO）
+agent-runtime   → agent-core、llm、protocol、storage
+webview         → protocol、agent-core
+vscode-extension → agent-runtime、agent-core、llm、protocol、storage（组装依赖与 VS Code 适配）
 ```
 
 - `agent-core` 不导入 `vscode`、React、具体厂商 SDK、文件存储实现或 UI 协议。它可以要求一次审批，但不需要知道审批卡片长什么样。
-- Runtime 不导入 `extension`、`webview` 或 VS Code API。它使用注入的模型工厂、存储、交互与能力接口，而不是自行创建 `WebviewPanel` 或 `VsCodeAgentHost`。
-- `protocol` 描述跨界消息，不做通用类型仓库。运行时内部对象、带执行函数的工具、原始凭据不进入对外快照。宿主将应用事件映射为 Webview 消息。
-- Extension 是组合根：创建并连接具体实现，控制启动和释放。跨包从公开入口导入，不绕过入口引用其他包的 `src/`。
+- `agent-runtime` 不导入 `vscode`、`vscode-extension`、`webview` 或 `WebviewPanel`。它通过 `SessionPanelPort`、`SessionViewSink`、`AgentHost` 工厂、能力端口与回调使用宿主能力，直接输出 `protocol` 的跨边界消息。
+- `protocol` 描述跨进程、跨网络、跨宿主的边界消息与 API DTO，不做通用类型仓库，也不包含运行时类、方法回调、`Buffer` 或 Node HTTP 类型。同进程模块之间直接调用接口。
+- `vscode-extension` 是宿主适配层与组合根：创建并连接具体实现，实现面板/编辑器/密钥/系统浏览器等 VS Code 能力并控制生命周期。跨包通过包导出引用，不绕过公开入口读取其他包的内部路径（workspace 源码阶段按 `package.json` 子路径映射引用）。
 
 ### 5. 当前 Runtime 边界落地情况
 

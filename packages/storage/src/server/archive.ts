@@ -1,31 +1,18 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { isSafeFileId, isSafeMachineKey } from "../core/storage.ts";
+import type {
+  ArchiveMachineInfo,
+  ArchiveScanResult,
+  ArchiveSessionSummary,
+} from "@runfold/protocol";
 import { parseLogFile, summarizeLog } from "../session/store/log-format.ts";
 
-export interface ArchiveMachineInfo {
-  machineKey: string;
-  name: string;
-  platform: string;
-  lastSeenAt: number;
-}
-
-export interface ArchiveSessionSummary {
-  machineKey: string;
-  workspaceKey: string;
-  workspaceRoot: string;
-  id: string;
-  title: string;
-  createdAt: number;
-  updatedAt: number;
-  model: string;
-  stepCount: number;
-}
-
-export interface ArchiveScanResult {
-  machines: ArchiveMachineInfo[];
-  sessions: ArchiveSessionSummary[];
-}
+export type {
+  ArchiveMachineInfo,
+  ArchiveScanResult,
+  ArchiveSessionSummary,
+} from "@runfold/protocol";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
