@@ -12,18 +12,21 @@ test("内置渲染器注册表包含全部图形类型且标签小写归一", ()
       "runfoldviz-echarts",
       "runfoldviz-jsxgraph",
       "runfoldviz-mermaid",
+      "runfoldviz-smiles",
       "runfoldviz-three",
     ],
   );
   const mermaid = getRenderer("runfoldViz-mermaid");
   const jsxgraph = getRenderer("RUNFOLDVIZ-JSXGRAPH");
   const dot = getRenderer("runfoldViz-dot");
+  const smiles = getRenderer("runfoldViz-smiles");
   const cytoscape = getRenderer("runfoldViz-cytoscape");
   const echarts = getRenderer("runfoldViz-echarts");
   const three = getRenderer("runfoldViz-three");
   assert.equal(mermaid?.label, "Mermaid");
   assert.equal(jsxgraph?.label, "JSXGraph");
   assert.equal(dot?.label, "Graphviz DOT");
+  assert.equal(smiles?.label, "SMILES");
   assert.equal(cytoscape?.label, "Cytoscape");
   assert.equal(echarts?.label, "ECharts");
   assert.equal(three?.label, "Three.js");

@@ -354,6 +354,9 @@ importers:
       remark-math:
         specifier: ^6.0.0
         version: 6.0.0
+      smiles-drawer:
+        specifier: ^2.4.2
+        version: 2.4.2
       three:
         specifier: ^0.188.0
         version: 0.188.0
@@ -1576,6 +1579,9 @@ packages:
   character-reference-invalid@2.0.1:
     resolution: {integrity: sha512-iBZ4F4wRbyORVsu0jPV7gXkOsGYjGHPmAyv+HiHG8gi5PtC9KI2j1+v8/tlibRvjoWX027ypmG/n0HtO5t7unw==}
 
+  chroma-js@2.6.0:
+    resolution: {integrity: sha512-BLHvCB9s8Z1EV4ethr6xnkl/P2YRFOGqfgvuMG/MyCbZPrTA+NeiByY6XvgF0zP4/2deU2CXnWyMa3zu1LqQ3A==}
+
   clsx@2.1.1:
     resolution: {integrity: sha512-eYm0QWBtUrBWZWG0d386OGAw16Z995PiOVo2B7bjWSbHedGl5e0ZWaq65kOGgUSNesEIDkB9ISbTg/JK9dhCZA==}
     engines: {node: '>=6'}
@@ -2244,6 +2250,9 @@ packages:
 
   signal-exit@3.0.7:
     resolution: {integrity: sha512-wnD2ZE+l+SPC/uoS0vXeE9L1+0wuaMqKlfz9AMUo38JsyLSBWSFcHR1Rri62LZc12vLr1gb3jl7iwQhgwpAbGQ==}
+
+  smiles-drawer@2.4.2:
+    resolution: {integrity: sha512-EfnEfH05BWJkI4OXJd8g+l0VRsm0Xgrfasr+cVrD14pCfRMg6mBTvxBLPVh66QJl9/JOZQI/jVqGEg1aEB+4gA==}
 
   sonner@2.0.8:
     resolution: {integrity: sha512-UM/ByIoFra8yzV75n1o0Puu0bw5U/9UNnDacrJNspekBewIfsQ3D6ez1nvlWpt7aTsO6rujQtifBpycwIivqlg==}
@@ -3398,6 +3407,8 @@ snapshots:
 
   character-reference-invalid@2.0.1: {}
 
+  chroma-js@2.6.0: {}
+
   clsx@2.1.1: {}
 
   cockatiel@3.2.1: {}
@@ -4390,6 +4401,10 @@ snapshots:
       side-channel-weakmap: 1.0.2
 
   signal-exit@3.0.7: {}
+
+  smiles-drawer@2.4.2:
+    dependencies:
+      chroma-js: 2.6.0
 
   sonner@2.0.8(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:

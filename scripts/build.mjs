@@ -364,6 +364,9 @@ async function buildVisualAssets() {
       visualEsmOptions(path.join(visualEntryDir, "mermaid-entry.ts"), "mermaid.mjs"),
     ),
     esbuild.build(visualEsmOptions(path.join(visualEntryDir, "dot-entry.ts"), "dot.mjs")),
+    esbuild.build(
+      visualEsmOptions(path.join(visualEntryDir, "smiles-entry.ts"), "smiles.mjs"),
+    ),
   ]);
   for (const item of wrapperResults.slice(0, sandboxWrapperBuilds.length)) {
     const wrapperSource = item.result.outputFiles?.[0]?.text;
