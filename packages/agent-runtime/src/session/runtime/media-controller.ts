@@ -1,10 +1,10 @@
 import type { MediaCaptureMode } from "@runfold/protocol";
 import type { CameraCaptureHandle, MediaCaptureService, VoiceCaptureHandle } from "../../media/capture-service";
-import type { WebviewViewHost } from "../../webview-view-host";
+import type { SessionViewSink } from "./ports";
 import type { SessionRuntime } from "./session-runtime";
 
 export interface SessionMediaControllerOptions {
-  viewHost: WebviewViewHost;
+  viewHost: SessionViewSink;
   captureService: MediaCaptureService;
   mode: MediaCaptureMode;
   log: (line: string) => void;

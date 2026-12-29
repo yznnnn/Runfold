@@ -169,7 +169,7 @@ packages/llm/src/
 
 ### 4. Capability 能力机制
 
-相关代码：`packages/agent-core/src/capability.ts`、`tool-registry.ts`、`packages/vscode-extension/src/tools/registry.ts`。
+相关代码：`packages/agent-core/src/capability.ts`、`tool-registry.ts`、`packages/agent-runtime/src/tools/registry.ts`。
 
 工具不再只是“一个函数”，而是和提示词片段、启用条件一起组织为能力：
 
@@ -285,9 +285,9 @@ AgentSession.messages
 
 审查中识别的具体风险：
 
-**4.1 回复结束后立即发送，可能丢失消息。** `packages/vscode-extension/src/session/run/prompt-runner.ts` 在 `runtime.busy` 时直接 `return`；而 `AgentSession` 发出 `done` 事件后，前端可能已将忙碌状态解除，宿主却还在 `await recorder.flush()`。理论上会出现：前端允许发送 → 用户立即提交下一条 → 宿主仍在等持久化 → 消息被静默丢弃，而输入框已被清空。
+**4.1 回复结束后立即发送，可能丢失消息。** `packages/agent-runtime/src/session/run/prompt-runner.ts` 在 `runtime.busy` 时直接 `return`；而 `AgentSession` 发出 `done` 事件后，前端可能已将忙碌状态解除，宿主却还在 `await recorder.flush()`。理论上会出现：前端允许发送 → 用户立即提交下一条 → 宿主仍在等持久化 → 消息被静默丢弃，而输入框已被清空。
 
-**4.2 取消工具审批可能留下不完整的模型历史。** `packages/agent-core/src/agent.ts` 在发起审批前已经将带 `toolCalls` 的 assistant 消息写入内存；如果等待审批时取消，会直接以 `aborted` 返回，内存中可能缺少对应的 `tool` 结果。与此同时，`packages/vscode-extension/src/session/store/replay.ts` 在重建模型历史时会跳过中断步骤。于是**“中止后直接继续对话”与“关闭后重新打开再继续”可能送给模型不同的上下文**。
+**4.2 取消工具审批可能留下不完整的模型历史。** `packages/agent-core/src/agent.ts` 在发起审批前已经将带 `toolCalls` 的 assistant 消息写入内存；如果等待审批时取消，会直接以 `aborted` 返回，内存中可能缺少对应的 `tool` 结果。与此同时，`packages/storage/src/session/store/replay.ts` 在重建模型历史时会跳过中断步骤。于是**“中止后直接继续对话”与“关闭后重新打开再继续”可能送给模型不同的上下文**。
 
 **4.3 中止 Agent 不代表中止正在执行的命令。** `AbortSignal` 已传递给模型、Web 工具和 MCP 等，但命令执行接口目前只传超时，`packages/vscode-extension/src/host/command.ts` 主要依靠超时终止进程，用户点击停止后某些命令可能仍在运行。
 
@@ -295,7 +295,7 @@ AgentSession.messages
 
 ### 5. 安全边界需要专项治理（最高）
 
-**5.1 模型 API Key 可能被跨厂商使用。** `packages/vscode-extension/src/tools/web/index.ts` 中，搜索 API Key 未独立配置时会回退到当前模型的 API Key；而内置搜索提供商 `packages/vscode-extension/src/tools/web/search.ts` 使用 DeepSeek 地址。这意味着当前激活的是其他厂商或自定义网关时，启用内置 DeepSeek 搜索后，该来源的模型凭据可能被发送至 DeepSeek 服务。这是根据源码确认的请求路径风险，不表示已经发生泄露。建议搜索凭据与模型凭据默认隔离，只有明确属于同一受信任服务时才允许复用，未配置时禁用工具并说明原因。
+**5.1 模型 API Key 可能被跨厂商使用。** `packages/agent-runtime/src/tools/web/index.ts` 中，搜索 API Key 未独立配置时会回退到当前模型的 API Key；而内置搜索提供商 `packages/agent-runtime/src/tools/web/search.ts` 使用 DeepSeek 地址。这意味着当前激活的是其他厂商或自定义网关时，启用内置 DeepSeek 搜索后，该来源的模型凭据可能被发送至 DeepSeek 服务。这是根据源码确认的请求路径风险，不表示已经发生泄露。建议搜索凭据与模型凭据默认隔离，只有明确属于同一受信任服务时才允许复用，未配置时禁用工具并说明原因。
 
 **5.2 凭据目前明文存储。** `settings.json` 的 `secrets` 域（API Key 与 SIWC OAuth 凭据）是便于本地实验的折中。长期看建议抽象 `CredentialStore` 接口（读取、写入、删除），底层按运行环境选择 SecretStorage 或受保护存储，业务模块不依赖具体存放位置。
 
@@ -397,29 +397,27 @@ extension     → agent-runtime、llm、protocol、agent-core（组装依赖）
 - `protocol` 描述跨界消息，不做通用类型仓库。运行时内部对象、带执行函数的工具、原始凭据不进入对外快照。宿主将应用事件映射为 Webview 消息。
 - Extension 是组合根：创建并连接具体实现，控制启动和释放。跨包从公开入口导入，不绕过入口引用其他包的 `src/`。
 
-### 5. 如何从现有实现拆出边界
+### 5. 当前 Runtime 边界落地情况
 
-| 当前入口 | 可独立的应用逻辑 | 留在宿主或适配器的部分 |
+独立包 `packages/agent-runtime/`（`@runfold/agent-runtime`）已建立，承接纯 Node 会话与能力运行逻辑，并由 `test/architecture.test.mjs` 自动约束其源码不得依赖 `vscode`、扩展宿主包或越出本包目录。
+
+| 当前位置 | 职责 | 宿主侧适配位置 |
 |---|---|---|
-| `session/runtime/session-runtime.ts`、`session-manager.ts` | 会话注册、轮次、运行状态、取消、恢复 | 面板绑定、标签页激活、界面就绪、VS Code 订阅 |
-| `session/run/prompt-runner.ts` | 一轮输入的接收、配置快照、执行与收尾 | 创建具体宿主、获取模型适配器、输出通道 |
-| `session/run/turn-recorder.ts` | 将事件聚合为 Step 和 Turn 记录 | `postMessage`、显示截断、界面通知 |
-| `session/store/` | 持久化接口、记录语义、模型历史重建 | 路径、磁盘格式兼容、写队列、附件和索引文件 |
-| `tools/registry.ts`、`tools/inventory.ts` | 能力选择、可用原因、权限与快照 | 各类工具发现、连接和具体实现 |
-| `extension-coordinator.ts` | 按变化原因分离模型来源、目录、额度和能力服务 | 激活、依赖装配、宿主资源生命周期 |
+| `agent-runtime/src/session/runtime/session-manager.ts` | 会话注册、打开/删除/恢复、关闭视图清理、权限判定编排 | `vscode-extension` 的 `SessionPanelHost` 实现 `SessionPanelPort` 端口；`WebviewViewHost` 实现 `SessionViewSink` |
+| `agent-runtime/src/session/run/prompt-runner.ts` | 一轮输入、配置快照、执行、落盘与收尾；通过 `createHost` 获取宿主执行环境 | `extension-coordinator.ts` 组合 `VsCodeAgentHost`、模型、审批与界面回调 |
+| `agent-runtime/src/session/run/turn-recorder.ts` | 事件聚合为 Step / Turn 记录、写盘队列、终止事件延后释放 | 通过日志、事件与通知回调桥接到 Webview |
+| `packages/storage/` | JSONL、附件、索引、配置与远端同步持久化 | 由 Runtime 与扩展共同通过接口调用 |
+| `agent-runtime/src/tools/`、`mcp/`、`skills/`、`permissions/`、`browser/`（引擎部分） | 能力解析、工具实现与运行时资源管理 | Office 工具通过 `OfficeToolManager` 端口访问 VS Code OfficeManager；浏览器面板通过回调挂载 |
+| `vscode-extension/src/extension-coordinator.ts` | 组合根：创建存储、宿主适配器、Runtime 服务并连接依赖 | 不承担具体模型来源/额度等业务规则，已拆至 `agent-runtime/src/services/` |
 
-表中路径相对 `packages/vscode-extension/src/`。按职责移出逻辑，不建议将整个 `session/` 目录原样搬到新包。
-
-同时逐步收窄内核边界：让文件、搜索和命令工具在创建时获得所需的工作区接口，减少 `AgentHost` 对具体工具的了解。将 `AgentConfig` 中的搜索厂商、模型参数，以及 `session-log.ts` 中的索引和磁盘格式逐步归还给使用它们的模块。只为跨边界的行为建立接口，不要求每个类都有对应接口。
-
-现有 `session/runtime/` 目录名也不意味着已经具备独立的 `agent-runtime` 包；缺少的是一条稳定的依赖边界，不是另一套会话系统。
+仍未完全内聚的部分：`AgentHost` 仍列出具体工作区文件/命令方法，`AgentConfig` 与 `session-log.ts` 仍含部分应用配置和日志类型，后续可按变化频率继续收窄；不需要为此重写已稳定的循环。
 
 ### 6. 判断模块分离是否合理的假想实验
 
 | 假想变化 | 当前表现 | 理想表现 | 说明 |
 |---|---|---|---|
 | 不再使用 code-server，改用桌面版 VS Code | 较容易 | 较容易 | 采用标准 VS Code 扩展架构，没有改 code-server 内部源码 |
-| 开发 CLI 版本 | 只可复用 Core 和 LLM | 可复用完整应用运行逻辑 | 这正体现了缺少 Runtime 层的代价 |
+| 开发 CLI 版本 | 可复用 Runtime、Core、LLM 与 Storage，并替换 `SessionPanelPort` / `AgentHost` 适配 | 新宿主只需提供终端交互、命令执行环境与组合根 | 纯 Node 会话和工具链路已有离线集成测试支撑 |
 | 接入全新模型协议 | 一般不需要改主循环 | 不需要改主循环 | LLM 分层设计成功 |
 | 重做聊天界面 | 不需要改内核 | 不需要改内核 | 前后端分离方向正确 |
 | 支持多 Agent 协作 | 容易在 extension 或 core 中堆逻辑 | 在 Runtime 中实现 | Core 保持单个循环，协调属于 Runtime |
@@ -535,16 +533,13 @@ extension     → agent-runtime、llm、protocol、agent-core（组装依赖）
 | 2. 在现有包内分层 | 分离会话状态与面板绑定，解开 `PromptRunner`、`TurnRecorder` 对具体宿主的依赖；明确运行生命周期 | 不启动 VS Code 即可跑通提交、审批、工具执行、记录、中止和恢复 |
 | 3. 收敛装配与状态 | 拆分 `ExtensionCoordinator`；统一能力解析；按需分离模型来源、模型目录、额度、能力服务；逐步缩小 `AgentHost` | 新增一项工具不需要同时维护多套启用规则，组合根不负责具体业务判断 |
 | 4. 工程化与依赖约束 | 跨模块集成测试、架构依赖自动检查、统一格式与静态检查、日志与可观测性、架构决策记录（ADR），并同步现有文档 | 引入反向依赖或破坏跨层契约时，开发阶段即可发现 |
-| 5. 按需提取 Runtime | 满足下述条件后再创建 `packages/agent-runtime/` | 独立包不依赖 VS Code，现有扩展行为和历史兼容性不变 |
+| 5. 提取 Runtime | 已创建 `packages/agent-runtime/` 并迁入会话、工具、能力、模型/实例服务及 16 个运行时测试 | 已通过：独立 `typecheck:runtime`、`test:architecture` 禁止依赖 VS Code，纯 Node 测试覆盖会话、执行、审批、中止和恢复；扩展构建与 VSIX 打包入口保持兼容 |
 
-### 什么时候值得新增 `agent-runtime`？
+### 维护 Runtime 边界的约束
 
-建议同时满足两类条件：
-
-- **边界已成熟**：不导入 VS Code、面板、React 或具体存储实现；模型、工具、交互和存储可替换；关键流程已有独立测试。
-- **收益已明确**：出现 CLI、第二宿主、无界面任务执行等真实复用场景，或独立构建和测试能显著降低维护成本。
-
-如果只满足第一项，继续留在 `extension` 内也完全合理。一个实用的验证方式是用内存存储、Mock 模型和模拟审批跑完一轮，再换成文件存储恢复会话；不需要为了证明可复用而先开发一套 CLI。架构优化不等于增加更多抽象。
+- `agent-runtime` 不导入 `vscode`、`@runfold/vscode-extension`、React 或 `WebviewPanel`；这些约束由架构测试在 `pnpm test` 中自动检查。
+- 宿主通过 `SessionPanelPort`、`SessionViewSink`、`AgentHost` 工厂与回调注入界面、权限交互和工作区能力；跨端纯数据消息复用 `@runfold/protocol`。
+- 新需求优先落在已有 Runtime 目录或宿主适配器中，不为每个模块再创建独立包；只有当某能力确实需要独立发布或独立进程复用时再拆包。
 
 ### 暂不建议做的事
 

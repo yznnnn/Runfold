@@ -10,14 +10,14 @@ import { toPublicConfig, type ConfigStore } from "../../config-store.ts";
 import { isPermissionMode } from "../../permissions/policy.ts";
 import type { SkillManager } from "../../skills/manager";
 import { normalizeImages, normalizeQuestionResponse } from "../../webview-input.ts";
-import type { WebviewViewHost } from "../../webview-view-host";
+import type { SessionViewSink } from "./ports";
 import type { SessionStore } from "@runfold/storage";
 import type { SessionInteractions } from "./interactions";
 import type { SessionMediaController } from "./media-controller.ts";
 import { readContextUsage, type SessionRuntime } from "./session-runtime.ts";
 
 export interface SessionMessageRouterOptions {
-  viewHost: WebviewViewHost;
+  viewHost: SessionViewSink;
   configStore: ConfigStore;
   sessionStore: SessionStore;
   skillManager: SkillManager;

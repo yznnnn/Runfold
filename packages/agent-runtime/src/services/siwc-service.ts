@@ -1,13 +1,13 @@
-import type * as vscode from "vscode";
+import type { LogSink } from "../runtime-types";
 import type { SiwcStatus } from "@runfold/llm";
 import type { SiwcStatusInfo } from "@runfold/protocol";
-import type { SiwcAuthService } from "../siwc-auth-service";
+import type { SiwcAuthPort } from "./siwc-auth-port";
 import type { ModelCatalogService } from "./model-catalog-service";
 
 export interface SiwcServiceOptions {
-  auth: SiwcAuthService;
+  auth: SiwcAuthPort;
   catalog: ModelCatalogService;
-  output: vscode.OutputChannel;
+  output: LogSink;
   postStatus(status: SiwcStatusInfo): void;
   notify(level: "info" | "error", message: string): void;
 }

@@ -320,7 +320,7 @@ const officePeerOptions = {
 
 /** @type {import("esbuild").BuildOptions} */
 const serverOptions = {
-  entryPoints: [path.join(root, "packages/vscode-extension/src/mcp/servers/websearch.ts")],
+  entryPoints: [path.join(root, "packages/agent-runtime/src/mcp/servers/websearch.ts")],
   bundle: true,
   platform: "node",
   format: "cjs",
@@ -332,7 +332,7 @@ const serverOptions = {
 
 /** @type {import("esbuild").BuildOptions} */
 const speechWorkerOptions = {
-  entryPoints: [path.join(root, "packages/vscode-extension/src/speech/worker.ts")],
+  entryPoints: [path.join(root, "packages/agent-runtime/src/speech/worker.ts")],
   bundle: true,
   platform: "node",
   format: "cjs",

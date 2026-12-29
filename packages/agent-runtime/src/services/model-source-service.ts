@@ -1,4 +1,4 @@
-import type * as vscode from "vscode";
+import type { LogSink } from "../runtime-types";
 import {
   buildModelParamFields,
   normalizeModelParams,
@@ -19,7 +19,7 @@ export interface ModelSourceServiceOptions {
   configStore: ConfigStore;
   catalog: ModelCatalogService;
   quota: QuotaService;
-  output: vscode.OutputChannel;
+  output: LogSink;
   /** 向设置界面与所有会话面板广播来源列表 */
   postSources(sources: readonly ModelSourceInfo[]): void;
   /** 向设置界面与所有会话面板广播当前激活配置 */

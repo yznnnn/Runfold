@@ -3,7 +3,8 @@ import type { SessionSummary } from "@runfold/agent-core";
 import { RunfoldPanel, type PanelDisposeReason } from "../../panels/base.ts";
 import { RuntimeTabHost } from "../../panels/runtime-tab.ts";
 import type { WebviewViewHost } from "../../webview-view-host";
-import { SESSION_VIEW_TYPE, type SessionRuntime } from "./session-runtime";
+import { SESSION_VIEW_TYPE, type SessionRuntime } from "@runfold/agent-runtime/session/runtime/session-runtime";
+import { asWebviewPanel } from "../panel-adapter.ts";
 
 export interface SessionPanelHostCallbacks {
   /** Webview 原始消息到达（已完成错误兜底的转发；消息内容由路由器运行时校验） */
@@ -93,8 +94,9 @@ export class SessionPanelHost {
   }
 
   reveal(runtime: SessionRuntime): void {
-    if (runtime.panel) {
-      this.tabs.reveal(runtime.panel, runtime.panel.viewColumn, false);
+    const panel = asWebviewPanel(runtime.panel);
+    if (panel) {
+      this.tabs.reveal(panel, panel.viewColumn, false);
     }
   }
 
@@ -102,10 +104,10 @@ export class SessionPanelHost {
   syncTitles(runtimes: Iterable<SessionRuntime>, sessions: readonly SessionSummary[]): void {
     const summaries = new Map(sessions.map((session) => [session.id, session]));
     for (const runtime of runtimes) {
-      if (!runtime.panel) {
-        continue;
+      const panel = asWebviewPanel(runtime.panel);
+      if (panel) {
+        panel.title = summaries.get(runtime.sessionId)?.title ?? "新会话";
       }
-      runtime.panel.title = summaries.get(runtime.sessionId)?.title ?? "新会话";
     }
   }
 }

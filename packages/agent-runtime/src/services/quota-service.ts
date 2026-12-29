@@ -1,4 +1,4 @@
-import type * as vscode from "vscode";
+import type { LogSink } from "../runtime-types";
 import { fetchProviderQuota, findProviderPreset } from "@runfold/llm";
 import type { ModelSourceInfo } from "@runfold/protocol";
 import { fetchProviderBalance } from "../balance";
@@ -7,7 +7,7 @@ import { formatQuotaSnapshot, formatSourceBalance } from "../source-quota";
 
 export interface QuotaServiceOptions {
   configStore: ConfigStore;
-  output: vscode.OutputChannel;
+  output: LogSink;
   modelFetch?: typeof fetch;
 }
 

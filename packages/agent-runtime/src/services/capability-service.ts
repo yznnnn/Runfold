@@ -1,26 +1,32 @@
-import type * as vscode from "vscode";
+import type { LogSink } from "../runtime-types";
 import {
   buildDefaultSystemPrompt,
   type AgentConfig,
   type Capability,
 } from "@runfold/agent-core";
 import type { AvailableSkillInfo, CapabilitiesSnapshot } from "@runfold/protocol";
-import type { BrowserBridge } from "../browser/bridge";
+import type { BrowserManager } from "../browser/manager";
 import type { ConfigStore } from "../config-store";
 import type { McpManager } from "../mcp/manager";
-import type { OfficeManager } from "../office/manager";
+import type { OfficeToolManager } from "../tools/office/tools";
 import type { SkillManager } from "../skills/manager";
 import { assembleCapabilities, type CapabilityResolutionContext } from "../tools/index";
 import { buildToolInventory } from "../tools/inventory";
 
+export interface BrowserCapabilityBridge {
+  readonly browserManager: BrowserManager;
+  isEnabled(): boolean;
+  ensureBrowserPanel(sessionId: string): Promise<void>;
+}
+
 export interface CapabilityServiceOptions {
   environmentText: string;
   configStore: ConfigStore;
-  browserBridge: BrowserBridge;
-  officeManager: OfficeManager;
+  browserBridge: BrowserCapabilityBridge;
+  officeManager: OfficeToolManager;
   skillManager: SkillManager;
   mcpManager: McpManager;
-  output: vscode.OutputChannel;
+  output: LogSink;
   hasHistoryView(): boolean;
   postSnapshot(snapshot: CapabilitiesSnapshot): void;
   refreshRuntimes(): Promise<void>;

@@ -5,6 +5,7 @@ import { normalizeContextItem, type ChatContextItem } from "@runfold/agent-core"
 import type { OfficeSelectionAnchor } from "@runfold/protocol";
 import type { OfficeManager } from "./office/manager";
 import type { SessionRuntime } from "./session";
+import { asWebviewPanel } from "./session/panel-adapter.ts";
 
 export interface WorkspaceActionsOptions {
   output: vscode.OutputChannel;
@@ -38,7 +39,7 @@ export class WorkspaceActions {
   }
 
   private resolveContextTargetColumn(runtime: SessionRuntime): vscode.ViewColumn {
-    return this.resolveBesideColumn(runtime.panel?.viewColumn);
+    return this.resolveBesideColumn(asWebviewPanel(runtime.panel)?.viewColumn);
   }
 
   /** 在内置 Simple Browser 标签页中打开外链，优先使用会话之外的编辑器分组 */

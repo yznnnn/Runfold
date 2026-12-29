@@ -1,5 +1,4 @@
 import * as crypto from "node:crypto";
-import type * as vscode from "vscode";
 import type {
   ApprovalRequest,
   ImageAttachment,
@@ -8,7 +7,7 @@ import type {
 } from "@runfold/agent-core";
 import type { WebviewToExtensionMessage } from "@runfold/protocol";
 import { normalizeImageAttachment } from "../../webview-input";
-import type { WebviewViewHost } from "../../webview-view-host";
+import type { SessionViewSink } from "./ports";
 import type { SessionRuntime } from "./session-runtime";
 
 const IMAGE_NORMALIZATION_TIMEOUT_MS = 20000;
@@ -17,8 +16,8 @@ const IMAGE_NORMALIZATION_CACHE_LIMIT = 32;
 type ImageNormalizationResult = { image?: ImageAttachment; error?: string };
 
 export interface SessionInteractionsOptions {
-  output: vscode.OutputChannel;
-  viewHost: WebviewViewHost;
+  log: (line: string) => void;
+  viewHost: SessionViewSink;
 }
 
 /**
@@ -43,7 +42,7 @@ export class SessionInteractions {
     if (!runtime.panel) {
       return Promise.resolve(false);
     }
-    this.options.output.appendLine(
+    this.options.log(
       `[approval] id=${request.id} session=${runtime.sessionId} tool=${request.toolName} summary=${request.summary}`,
     );
     return new Promise<boolean>((resolve) => {
@@ -93,7 +92,7 @@ export class SessionInteractions {
     if (!runtime.panel) {
       return Promise.resolve({ status: "cancelled" });
     }
-    this.options.output.appendLine(
+    this.options.log(
       `[question] id=${request.id} session=${runtime.sessionId} questions=${request.questions.length}`,
     );
     return new Promise<UserQuestionResponse>((resolve) => {
@@ -115,7 +114,7 @@ export class SessionInteractions {
     if (pending.size === 0) {
       this.pendingQuestions.delete(runtime.sessionId);
     }
-    this.options.output.appendLine(
+    this.options.log(
       `[question] id=${requestId} session=${runtime.sessionId} status=${response.status}`,
     );
     resolve(response);
@@ -128,7 +127,7 @@ export class SessionInteractions {
     }
     this.pendingQuestions.delete(runtime.sessionId);
     for (const [requestId, resolve] of pending) {
-      this.options.output.appendLine(
+      this.options.log(
         `[question] id=${requestId} session=${runtime.sessionId} status=cancelled`,
       );
       resolve({ status: "cancelled" });

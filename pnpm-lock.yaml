@@ -200,15 +200,8 @@ importers:
 
   packages/agent-core: {}
 
-  packages/vscode-extension:
+  packages/agent-runtime:
     dependencies:
-      playwright-core:
-        specifier: 1.66.1
-        version: 1.66.1
-      sherpa-onnx:
-        specifier: 2.0.4
-        version: 2.0.4
-    devDependencies:
       '@runfold/agent-core':
         specifier: workspace:*
         version: link:../agent-core
@@ -221,9 +214,12 @@ importers:
       '@runfold/storage':
         specifier: workspace:*
         version: link:../storage
-      '@types/vscode':
-        specifier: ^1.150.0
-        version: 1.150.0
+      playwright-core:
+        specifier: 1.66.1
+        version: 1.66.1
+      sherpa-onnx:
+        specifier: 2.0.4
+        version: 2.0.4
 
   packages/llm:
     dependencies:
@@ -258,6 +254,34 @@ importers:
       '@runfold/protocol':
         specifier: workspace:*
         version: link:../protocol
+
+  packages/vscode-extension:
+    dependencies:
+      playwright-core:
+        specifier: 1.66.1
+        version: 1.66.1
+      sherpa-onnx:
+        specifier: 2.0.4
+        version: 2.0.4
+    devDependencies:
+      '@runfold/agent-core':
+        specifier: workspace:*
+        version: link:../agent-core
+      '@runfold/agent-runtime':
+        specifier: workspace:*
+        version: link:../agent-runtime
+      '@runfold/llm':
+        specifier: workspace:*
+        version: link:../llm
+      '@runfold/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@runfold/storage':
+        specifier: workspace:*
+        version: link:../storage
+      '@types/vscode':
+        specifier: ^1.150.0
+        version: 1.150.0
 
   packages/webview:
     dependencies:

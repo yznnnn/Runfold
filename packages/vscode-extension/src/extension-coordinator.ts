@@ -4,27 +4,28 @@ import * as vscode from "vscode";
 import { createProxyFetch } from "@runfold/llm";
 import { loadOrCreateInstanceConfig, SettingsStore } from "@runfold/storage";
 import { BrowserBridge } from "./browser/bridge";
-import { ConfigStore, toPublicConfig } from "./config-store";
+import { ConfigStore, toPublicConfig } from "@runfold/agent-runtime/config-store";
 import { HtmlExporter } from "./export-html";
 import { describeRuntimeEnvironment, VsCodeAgentHost } from "./host";
-import { McpManager } from "./mcp/manager";
-import { MediaCaptureService } from "./media/capture-service";
-import { describeProxyUrl, resolveNetworkProxy } from "./network-proxy";
+import { McpManager } from "@runfold/agent-runtime/mcp/manager";
+import { MediaCaptureService } from "@runfold/agent-runtime/media/capture-service";
+import { describeProxyUrl, resolveNetworkProxy } from "@runfold/agent-runtime/network-proxy";
 import { OfficeManager } from "./office/manager";
 import { SettingsPanelHost } from "./panels/settings-panel.ts";
-import { CapabilityService } from "./services/capability-service";
-import { InstanceService } from "./services/instance-service";
-import { ModelCatalogService } from "./services/model-catalog-service";
-import { ModelSourceService } from "./services/model-source-service";
-import { QuotaService } from "./services/quota-service";
-import { SiwcService } from "./services/siwc-service";
+import { CapabilityService } from "@runfold/agent-runtime/services/capability-service";
+import { InstanceService } from "@runfold/agent-runtime/services/instance-service";
+import { ModelCatalogService } from "@runfold/agent-runtime/services/model-catalog-service";
+import { ModelSourceService } from "@runfold/agent-runtime/services/model-source-service";
+import { QuotaService } from "@runfold/agent-runtime/services/quota-service";
+import { SiwcService } from "@runfold/agent-runtime/services/siwc-service";
 import { PromptRunner, SessionManager, SessionStore, type SessionRuntime } from "./session";
-import { SessionMediaController } from "./session/runtime/media-controller.ts";
-import { SpeechService } from "./speech/speech-service";
+import { SessionMediaController } from "@runfold/agent-runtime/session/runtime/media-controller";
+import { SpeechService } from "@runfold/agent-runtime/speech/speech-service";
 import { SiwcAuthService } from "./siwc-auth-service";
-import { SkillManager } from "./skills/manager";
+import { SkillManager } from "@runfold/agent-runtime/skills/manager";
 import { WebviewViewHost } from "./webview-view-host";
 import { WorkspaceActions } from "./workspace-actions";
+import { SessionPanelHost } from "./session/runtime/panel-host";
 
 const DISABLE_AI_FEATURES_SETTING = "chat.disableAIFeatures";
 
@@ -319,9 +320,19 @@ export class ExtensionCoordinator {
       output: this.output,
     });
 
-    this.sessionManager = new SessionManager({
+    const sessionPanelHost = new SessionPanelHost({
       extensionUri: context.extensionUri,
-      output: this.output,
+      viewHost: this.webviewViewHost,
+      callbacks: {
+        onMessage: (runtime, message) => this.sessionManager.handleSessionMessage(runtime, message),
+        onDispose: (runtime, panel) => this.sessionManager.handlePanelDispose(runtime, panel),
+        onActive: (runtime) => this.sessionManager.handlePanelActive(runtime),
+      },
+    });
+    this.sessionManager = new SessionManager({
+      panelHost: sessionPanelHost,
+      log: (line) => this.output.appendLine(line),
+      getWorkspaceRoot: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "",
       configStore: this.configStore,
       sessionStore: this.sessionStore,
       skillManager: this.skillManager,

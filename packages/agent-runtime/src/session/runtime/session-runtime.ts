@@ -1,4 +1,3 @@
-import type * as vscode from "vscode";
 import {
   AgentSession,
   type AgentConfig,
@@ -9,6 +8,7 @@ import {
 } from "@runfold/agent-core";
 import type { ContextUsageInfo } from "@runfold/protocol";
 import { DEFAULT_PERMISSION_MODE } from "../../permissions/policy";
+import type { SessionPanelHandle } from "./ports";
 import { CapabilityToolkit } from "../../tools/index";
 import type { LoadedSession } from "@runfold/storage";
 import { resolveMaxOutputTokens } from "./context-budget";
@@ -31,7 +31,7 @@ export interface SessionRuntime {
   permissionMode: PermissionMode;
   /** 用户本轮最新请求文本，供 AI 判断挡位核对授权 */
   latestUserRequest: string;
-  panel?: vscode.WebviewPanel;
+  panel?: SessionPanelHandle;
 }
 
 export interface SessionRuntimeDeps {

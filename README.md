@@ -56,48 +56,41 @@ packages/              # pnpm workspace，各包依赖与公共导出见各自 p
     src/agent.ts       # AgentSession：内核循环（消息循环、工具调度、审批、取消）
     src/tool-registry.ts  # ToolRegistry 端口：内核只读列举与解析工具
     src/context/       # 上下文管理：token 估算、图片/工具结果治理、预算裁剪
-    src/chat-context.ts # @文件/选区上下文引用的校验与序列化
-    src/system-prompt.ts  # 系统提示词骨架与能力提示词片段拼装
-    src/capability.ts  # 能力描述符：工具与提示词片段的绑定
     src/llm/           # ModelClient 端口契约：循环核心只依赖该接口，不感知厂商协议
-  llm/                 # @runfold/llm：模型接入适配器、厂商预设与工厂，协议层基于官方 openai 与 @anthropic-ai/sdk
-    src/index.ts       # createModelClient 工厂（预设 → 协议适配器）与导出
-    src/adapters/      # 协议适配器：openai.ts（Chat Completions 兼容）、responses.ts（Responses API）、anthropic.ts（Messages）、mock.ts（离线演示）
-    src/auth/siwc/     # ChatGPT 订阅（SIWC）OAuth：PKCE、loopback 回调、ID token 校验、令牌刷新与凭据存储适配
-    src/catalog/       # 厂商预设与模型能力元数据（纯数据）：DeepSeek、MiniMax、Anthropic、OpenAI 兼容、ChatGPT 订阅（SIWC）等，详见 docs/llm-providers.md
-    src/provider-api/  # 上游目录与额度接口：DeepSeek/MiniMax/SIWC 模型列表、MiniMax M Plan 额度
-    src/shared/        # 跨协议公共能力：错误归一化与调试日志
-  protocol/            # @runfold/protocol：扩展宿主与 Webview 的共享契约：ui.ts（会话/视图消息与快照）、browser.ts（浏览器面板协议）
-  vscode-extension/    # runfold：VS Code 扩展 + 组合根（AgentHost 适配、面板宿主、能力装配）
-    src/extension.ts   # 扩展激活入口：注册侧边栏视图、会话/浏览器面板序列化器与命令
-    src/extension-coordinator.ts # 组合根：装配管理器与 store，负责初始化、能力装配与广播、配置保存、余额刷新
-    src/browser/bridge.ts # 浏览器子系统门面：BrowserManager / BrowserPanelManager / 开关与投影命令路由
-    src/browser/session.ts # 浏览器会话门面：生命周期、视口与帧推送、动作追踪；标签页/页面动作/ref 拆为 session-tabs.ts、session-actions.ts、session-refs.ts
-    src/workspace-actions.ts # 编辑器动作：打开上下文文件、添加文件/选区上下文、打开外链与分栏解析
-    src/export-html.ts     # 导出对话为可离线打开的独立 HTML
-    src/host/          # AgentHost 的 VS Code 实现：index.ts 门面 + environment / files / search / command / images
-    src/session/       # 会话管理模块：runtime/ 运行时与交互、run/ 单轮运行与记录、store/ 持久化与回放
-      index.ts         # 模块对外门面（SessionManager / SessionStore / PromptRunner 等）
-      runtime/session-manager.ts # 会话运行时注册表、打开/恢复/删除生命周期与会话列表广播（组装宿主、路由与交互）
-      runtime/session-runtime.ts # SessionRuntime 结构与创建（能力装配、历史恢复、轮次计数）
-      runtime/panel-host.ts      # 会话标签页宿主：WebviewPanel 创建、恢复挂载与标题同步
-      runtime/message-router.ts  # Webview 消息分发：init / send_prompt / 审批 / 导出等
-      runtime/interactions.ts    # 工具审批、用户提问、图片归一化请求与缓存
-      run/prompt-runner.ts       # 单轮运行编排与生命周期管理
-      run/turn-recorder.ts       # step / turn_end 落盘与 UI 事件转发
-      run/title-generator.ts     # 新会话标题异步生成
-      run/skill-command.ts       # 输入框 /技能名 手动加载解析
-      store/session-store.ts     # 会话存储门面：写队列、JSONL 追加、loadSession 编排
-      store/log-format.ts        # 日志格式门面：解析与归一化委托 log-parser，回放与模型历史委托 replay
-      store/log-parser.ts        # JSONL 解析、记录归一化与兼容、标题与摘要
-      store/replay.ts            # 回放事件（附件资产还原为 data URL）与模型历史重建
-      store/attachments.ts       # 内容寻址附件落盘与读取
-      store/session-index.ts     # index.json 加载/重建、排序与摘要更新
-    src/webview-view-host.ts # 侧边栏 Webview 宿主：HTML 渲染、消息路由与广播
-    src/tools/         # 能力组：core / web / browser / skills / mcp，各自包含工具、提示词与启用条件；registry.ts 提供 CapabilityToolkit 与装配器
-  webview/             # @runfold/webview：React Webview UI（对话、历史、设置、能力管理、浏览器投影）
-    src/MarkdownView.tsx # Markdown 渲染入口：插件装配与 a/table/div 组件映射
-    src/markdown/        # Markdown 渲染子模块：hast 工具、文件引用链接插件、高亮语言配置、代码块后处理与 CodeBlock 组件
+  agent-runtime/       # @runfold/agent-runtime：纯 Node Harness Runtime，不依赖 vscode 或具体宿主面板
+    src/session/runtime/ # 会话注册与生命周期、消息路由、审批/提问/媒体交互、端口定义
+    src/session/run/   # PromptRunner 单轮编排、TurnRecorder、标题生成、技能命令
+    src/tools/         # 能力组（core / web / browser / office / skills / mcp）与统一能力解析
+    src/browser/       # Playwright 浏览器会话、标签页/动作/ref 引擎（不含 VS Code 投影面板）
+    src/mcp/           # MCP 连接、stdio 客户端、工具适配与内置 websearch server
+    src/skills/        # 技能发现、解析、状态与工具封装
+    src/permissions/   # 权限挡位策略与 AI 评审
+    src/services/      # 模型来源/目录/额度、SIWC、能力与实例配置服务
+    src/speech/        # 本地语音识别服务、worker 与模型资源管理
+  llm/                 # @runfold/llm：模型接入适配器、厂商预设与工厂
+    src/adapters/      # openai / responses / anthropic / mock 协议适配器
+    src/auth/siwc/     # ChatGPT 订阅 OAuth、令牌刷新与凭据存储适配
+    src/catalog/       # 厂商预设与模型能力元数据
+    src/provider-api/  # 上游模型目录与额度接口
+  protocol/            # @runfold/protocol：跨进程、跨网络、跨宿主边界的共享消息与视图契约
+  storage/             # @runfold/storage：纯 Node 配置、会话日志/附件、实例模式、HTTP 服务与远端同步
+    src/session/store/ # 会话 JSONL、回放、附件与索引持久化
+    src/server/        # 中心服务端 HTTP 路由与 /admin 管理页
+    src/remote/        # 客户端 API 与资源/会话同步
+  vscode-extension/    # runfold：VS Code/code-server 适配层与组合根（不承载独立 Runtime 规则）
+    src/extension.ts   # 扩展激活入口：注册视图、序列化器与命令
+    src/extension-coordinator.ts # 组合根：装配 Runtime、存储与 VS Code 适配器
+    src/host/          # AgentHost 的 VS Code 实现（文件、搜索、命令、图片）
+    src/browser/       # bridge.ts / panel.ts：浏览器开关、投影面板与 VS Code 命令桥接
+    src/office/        # Office 自定义编辑器、面板、管理器与 headless peer 入口
+    src/panels/        # Webview HTML 渲染与标签页壳
+    src/session/runtime/panel-host.ts # 会话 WebviewPanel 创建、挂载、恢复与标题同步（实现 SessionPanelPort）
+    src/session/panel-adapter.ts # SessionPanelHandle → WebviewPanel 宿主侧转换
+    src/webview-view-host.ts # 侧边栏 Webview 宿主：实现 SessionViewSink
+    src/siwc-auth-service.ts # 使用 vscode.env 打开系统浏览器的 SIWC 登录适配器
+  webview/             # @runfold/webview：React Webview UI（对话、历史、设置、能力管理、浏览器/Office 视图）
+    src/MarkdownView.tsx # Markdown 渲染入口
+    src/markdown/      # Markdown 渲染子模块
 design/
   runfold-iris/        # Runfold 图标设计源稿（SVG / PNG / VS Code / Web 多尺寸导出）
 scripts/

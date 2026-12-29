@@ -1,7 +1,7 @@
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type * as vscode from "vscode";
+import type { SecretStorageLike } from "../runtime-types";
 import type { InstanceConfigPatch, InstanceInfo, InstanceMode, SpeechStatusInfo } from "@runfold/protocol";
 import {
   applyInstancePatch,
@@ -25,7 +25,7 @@ import {
 } from "@runfold/storage";
 
 export interface InstanceServiceOptions {
-  context: Pick<vscode.ExtensionContext, "secrets">;
+  context: { secrets: SecretStorageLike };
   log: (line: string) => void;
   adminDir: string;
   instanceRoot: string;

@@ -1,4 +1,4 @@
-import type * as vscode from "vscode";
+import type { LogSink } from "../runtime-types";
 import {
   buildModelParamFields,
   fetchProviderModels,
@@ -10,12 +10,12 @@ import {
 } from "@runfold/llm";
 import type { ModelOptionInfo, ProviderPresetInfo } from "@runfold/protocol";
 import type { ConfigStore } from "../config-store";
-import type { SiwcAuthService } from "../siwc-auth-service";
+import type { SiwcAuthPort } from "./siwc-auth-port";
 
 export interface ModelCatalogServiceOptions {
   configStore: ConfigStore;
-  siwcAuthService: SiwcAuthService;
-  output: vscode.OutputChannel;
+  siwcAuthService: SiwcAuthPort;
+  output: LogSink;
   modelFetch?: typeof fetch;
   postProviders(providers: readonly ProviderPresetInfo[]): void;
 }

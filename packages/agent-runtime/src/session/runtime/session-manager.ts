@@ -1,4 +1,3 @@
-import * as vscode from "vscode";
 import {
   type AgentConfig,
   type ApprovalRequest,
@@ -16,11 +15,10 @@ import { resolveToolPermission } from "../../permissions/policy";
 import { evaluatePermission } from "../../permissions/service";
 import type { SkillManager } from "../../skills/manager";
 import { isSafeFileId } from "@runfold/storage";
-import type { WebviewViewHost } from "../../webview-view-host";
+import type { SessionPanelHandle, SessionPanelPort, SessionViewSink } from "./ports";
 import { SessionInteractions } from "./interactions";
 import type { SessionMediaController } from "./media-controller.ts";
 import { SessionMessageRouter } from "./message-router";
-import { SessionPanelHost } from "./panel-host";
 import { resolveMaxOutputTokens } from "./context-budget";
 import { createSessionRuntime, readContextUsage, type SessionRuntime } from "./session-runtime";
 import type { SessionStore } from "@runfold/storage";
@@ -28,12 +26,13 @@ import type { SessionStore } from "@runfold/storage";
 export { SESSION_VIEW_TYPE, type SessionRuntime } from "./session-runtime";
 
 export interface SessionManagerOptions {
-  extensionUri: vscode.Uri;
-  output: vscode.OutputChannel;
+  panelHost: SessionPanelPort;
   configStore: ConfigStore;
   sessionStore: SessionStore;
   skillManager: SkillManager;
-  viewHost: WebviewViewHost;
+  log: (line: string) => void;
+  viewHost: SessionViewSink;
+  getWorkspaceRoot(): string;
   ensureInitialized(): Promise<void>;
   buildCapabilities(
     config: AgentConfig,
@@ -74,27 +73,16 @@ export class SessionManager {
   private readonly runtimes = new Map<string, SessionRuntime>();
   private readonly openingSessions = new Set<string>();
   private readonly interactions: SessionInteractions;
-  private readonly panelHost: SessionPanelHost;
+  private readonly panelHost: SessionPanelPort;
   private readonly messageRouter: SessionMessageRouter;
   private activeSessionId: string | null = null;
 
   constructor(private readonly options: SessionManagerOptions) {
     this.interactions = new SessionInteractions({
-      output: options.output,
+      log: options.log,
       viewHost: options.viewHost,
     });
-    this.panelHost = new SessionPanelHost({
-      extensionUri: options.extensionUri,
-      viewHost: options.viewHost,
-      callbacks: {
-        onMessage: (runtime, message) => this.handleSessionMessage(runtime, message),
-        onDispose: (runtime, panel) => this.handlePanelDispose(runtime, panel),
-        onActive: (runtime) => {
-          this.activeSessionId = runtime.sessionId;
-          this.broadcastSessionList();
-        },
-      },
-    });
+    this.panelHost = options.panelHost;
     this.messageRouter = new SessionMessageRouter({
       viewHost: options.viewHost,
       configStore: options.configStore,
@@ -115,7 +103,7 @@ export class SessionManager {
       getSpeechStatus: () => options.getSpeechStatus(),
       transcribeAudio: (runtime, requestId, pcmBase64, sampleRate) =>
         options.transcribeAudio(runtime, requestId, pcmBase64, sampleRate),
-      log: (line) => options.output.appendLine(line),
+      log: options.log,
     });
   }
 
@@ -171,14 +159,14 @@ export class SessionManager {
       this.broadcastSessionList();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      this.options.output.appendLine(`[sessions] 打开会话失败：${message}`);
+      this.options.log(`[sessions] 打开会话失败：${message}`);
       this.options.viewHost.notifyHistory("error", `打开会话失败：${message}`);
     } finally {
       this.openingSessions.delete(sessionId);
     }
   }
 
-  async reviveSessionPanel(panel: vscode.WebviewPanel, sessionId: string): Promise<void> {
+  async reviveSessionPanel(panel: SessionPanelHandle, sessionId: string): Promise<void> {
     try {
       await this.options.ensureInitialized();
       if (!isSafeFileId(sessionId)) {
@@ -201,7 +189,7 @@ export class SessionManager {
       }
       this.broadcastSessionList();
     } catch (error) {
-      this.options.output.appendLine(
+      this.options.log(
         `[sessions] 恢复会话标签失败：${error instanceof Error ? error.message : String(error)}`,
       );
       panel.dispose();
@@ -235,7 +223,7 @@ export class SessionManager {
       this.broadcastSessionList();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      this.options.output.appendLine(`[sessions] 删除会话失败：${message}`);
+      this.options.log(`[sessions] 删除会话失败：${message}`);
       this.options.viewHost.notifyHistory("error", `删除会话失败：${message}`);
       this.broadcastSessionList();
     }
@@ -247,7 +235,7 @@ export class SessionManager {
       await this.options.sessionStore.renameSession(sessionId, title);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      this.options.output.appendLine(`[sessions] 重命名会话失败：${message}`);
+      this.options.log(`[sessions] 重命名会话失败：${message}`);
       this.options.viewHost.notifyHistory("error", `重命名会话失败：${message}`);
     }
     this.broadcastSessionList();
@@ -311,7 +299,7 @@ export class SessionManager {
         });
       }
     } catch (error) {
-      this.options.output.appendLine(
+      this.options.log(
         `[capabilities] 刷新会话工具失败：${error instanceof Error ? error.message : String(error)}`,
       );
     }
@@ -358,7 +346,7 @@ export class SessionManager {
       request,
       permission,
       userRequest: runtime.latestUserRequest,
-      workspaceRoot: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "",
+      workspaceRoot: this.options.getWorkspaceRoot(),
       config: modelContext.config,
       ...(modelContext.apiKey ? { apiKey: modelContext.apiKey } : {}),
       ...(modelContext.signal ? { signal: modelContext.signal } : {}),
@@ -366,7 +354,7 @@ export class SessionManager {
         ? { siwcTokenProvider: modelContext.siwcTokenProvider }
         : {}),
       ...(modelContext.modelFetch ? { modelFetch: modelContext.modelFetch } : {}),
-      log: (line) => this.options.output.appendLine(line),
+      log: (line) => this.options.log(line),
     });
   }
 
@@ -393,20 +381,25 @@ export class SessionManager {
       await this.openSession(sessionId);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      this.options.output.appendLine(`[sessions] 新建会话失败：${message}`);
+      this.options.log(`[sessions] 新建会话失败：${message}`);
       this.options.viewHost.notifyHistory("error", `新建会话失败：${message}`);
     }
   }
 
-  private handleSessionMessage(runtime: SessionRuntime, message: unknown): void {
+  handlePanelActive(runtime: SessionRuntime): void {
+    this.activeSessionId = runtime.sessionId;
+    this.broadcastSessionList();
+  }
+
+  handleSessionMessage(runtime: SessionRuntime, message: unknown): void {
     void this.messageRouter.handle(runtime, message).catch((error) => {
-      this.options.output.appendLine(
+      this.options.log(
         `[session:${runtime.sessionId}] 处理消息失败：${error instanceof Error ? error.message : String(error)}`,
       );
     });
   }
 
-  private handlePanelDispose(runtime: SessionRuntime, panel: vscode.WebviewPanel): void {
+  handlePanelDispose(runtime: SessionRuntime, panel: SessionPanelHandle): void {
     if (runtime.panel !== panel) {
       return;
     }

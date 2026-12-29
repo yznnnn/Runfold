@@ -14,10 +14,12 @@ import type {
   SpeechStatusInfo,
   WebviewToExtensionMessage,
 } from "@runfold/protocol";
-import { toPublicConfig, type ConfigStore } from "./config-store";
-import type { McpManager } from "./mcp/manager";
+import { toPublicConfig, type ConfigStore } from "@runfold/agent-runtime/config-store";
+import type { McpManager } from "@runfold/agent-runtime/mcp/manager";
 import { renderWebviewHtml } from "./panels/html.ts";
-import type { SkillManager } from "./skills/manager";
+import { asWebviewPanel } from "./session/panel-adapter.ts";
+import type { SessionPanelHandle } from "@runfold/agent-runtime";
+import type { SkillManager } from "@runfold/agent-runtime/skills/manager";
 
 export const HISTORY_VIEW_TYPE = "runfold.history";
 
@@ -130,10 +132,10 @@ export class WebviewViewHost {
   }
 
   postToRuntime(
-    runtime: { panel?: vscode.WebviewPanel },
+    runtime: { panel?: SessionPanelHandle },
     message: ExtensionToWebviewMessage,
   ): void {
-    runtime.panel?.webview.postMessage(message);
+    void asWebviewPanel(runtime.panel)?.webview.postMessage(message);
   }
 
   notifyHistory(level: "info" | "error", message: string): void {

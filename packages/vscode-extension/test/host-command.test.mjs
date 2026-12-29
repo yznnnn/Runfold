@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { createCoreCapability } from "../src/tools/core/index.ts";
+import { createCoreCapability } from "@runfold/agent-runtime/tools/core/index";
 import { runWorkspaceCommand } from "../src/host/command.ts";
 
 test("run_command 将用户取消信号传递给宿主执行层", async () => {

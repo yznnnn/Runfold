@@ -1,6 +1,5 @@
 import type { ToolDefinition, ToolExecutionResult } from "@runfold/agent-core";
 import type { OfficeProposalInput } from "@runfold/protocol";
-import type { OfficeManager } from "../../office/manager.ts";
 import { asString, json } from "../shared/args.ts";
 import {
   officeCloseSpec,
@@ -76,7 +75,18 @@ async function run(
   }
 }
 
-export function createOfficeTools(manager: OfficeManager): ToolDefinition[] {
+export interface OfficeToolManager {
+  open(filePath: string, options: { collab?: boolean }): unknown;
+  read(filePath: string, options: { sheet?: string; range?: string; limit?: number }): unknown;
+  edit(filePath: string, edits: OfficeProposalInput[]): unknown;
+  propose(filePath: string, proposals: OfficeProposalInput[]): unknown;
+  state(filePath: string): unknown;
+  decide(filePath: string, action: "accept" | "reject" | "withdraw", ids?: string[]): unknown;
+  collab(filePath: string, action: "start" | "stop" | "status"): unknown;
+  close(filePath: string): unknown;
+}
+
+export function createOfficeTools(manager: OfficeToolManager): ToolDefinition[] {
   return [
     {
       spec: officeOpenSpec,

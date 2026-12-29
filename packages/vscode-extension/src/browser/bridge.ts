@@ -1,10 +1,12 @@
 import * as crypto from "node:crypto";
 import * as vscode from "vscode";
-import { BrowserManager } from "./manager";
+import { BrowserManager } from "@runfold/agent-runtime/browser/manager";
 import { BrowserPanelManager } from "./panel";
 import type { BrowserPanelCommand } from "@runfold/protocol";
 import type { SettingsStore } from "@runfold/storage";
-import { BrowserSettingsStore } from "./settings";
+import { BrowserSettingsStore } from "@runfold/agent-runtime/browser/settings";
+import { asWebviewPanel } from "../session/panel-adapter.ts";
+import type { SessionPanelHandle } from "@runfold/agent-runtime";
 
 /** 地址栏输入规范化：没有协议时本地地址默认 http，其余默认 https */
 function normalizeBrowserAddress(raw: string): string {
@@ -27,7 +29,7 @@ export interface BrowserBridgeOptions {
   settingsStore: SettingsStore;
   log: (line: string) => void;
   resolveBesideColumn(sessionColumn?: vscode.ViewColumn): vscode.ViewColumn;
-  getSessionRuntime(sessionId: string): { panel?: vscode.WebviewPanel } | undefined;
+  getSessionRuntime(sessionId: string): { panel?: SessionPanelHandle } | undefined;
   /** 浏览器开关变化后刷新会话能力并广播，由组合根注入 */
   onEnabledChanged(): Promise<void> | void;
 }
@@ -90,7 +92,7 @@ export class BrowserBridge {
     const runtime = this.options.getSessionRuntime(sessionId);
     this.browserPanelManager.show(
       sessionId,
-      this.options.resolveBesideColumn(runtime?.panel?.viewColumn),
+      this.options.resolveBesideColumn(asWebviewPanel(runtime?.panel)?.viewColumn),
     );
   }
 
