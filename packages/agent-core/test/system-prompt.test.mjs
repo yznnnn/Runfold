@@ -9,6 +9,8 @@ test("默认系统提示词只保留与具体工具无关的骨架", () => {
   assert.match(prompt, /^你是嵌入 code-server 的原生编程 Agent。/);
   assert.ok(prompt.includes("工作原则："));
   assert.ok(prompt.includes("输出格式："));
+  assert.ok(prompt.includes("优先简洁、结构化表达"));
+  assert.ok(prompt.includes("不要为了配图而强行画图"));
   assert.ok(prompt.includes("当前日期：2026-12-25。"));
   assert.ok(!prompt.includes("通过以下工具完成任务"));
   assert.ok(!prompt.includes("运行环境："));
