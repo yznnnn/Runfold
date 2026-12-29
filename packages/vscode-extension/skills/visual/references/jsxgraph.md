@@ -8,7 +8,7 @@
 | `JXG` | JSXGraph 命名空间（一般不需要直接使用） |
 | `PALETTE` | 当前主题色板：`primary`、`text`、`muted`、`success`、`warning`、`danger`、`series`（5 色数组） |
 
-不要调用 `JXG.JSXGraph.initBoard`、不要创建新的全局 `board`，也不要写 `window`/`document`/`fetch`/`setInterval` 等宿主或网络操作。
+不要调用 `JXG.JSXGraph.initBoard`、不要创建新的全局 `board`，也不要写 `window`/`document`/`fetch`/`setInterval` 等宿主或网络操作。坐标轴已经由宿主默认创建，**不要再用 `board.create('axis', ...)` 重复创建**（若模型代码手动创建了 axis，宿主会自动关闭默认轴以避免双坐标轴，但直接使用宿主坐标轴更简洁）。
 
 ## 可选头部注释
 
