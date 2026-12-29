@@ -63,7 +63,9 @@ const OPENROUTER_PROBE: BalanceProbe = {
     }
     const usage = Number(data.total_usage);
     const amount = formatAmount(credits - (Number.isFinite(usage) ? usage : 0));
-    return amount ? { amount, currency: "USD" } : null;
+    const currency =
+      typeof data.currency === "string" && data.currency.trim() ? data.currency.trim() : "USD";
+    return amount ? { amount, currency } : null;
   },
 };
 

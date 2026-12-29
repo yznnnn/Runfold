@@ -132,6 +132,7 @@ interface ModelMetadata {
 | `openai` | `openai-chat` | api-key | `https://api.openai.com/v1` | `gpt-4o-mini` | 是 | 128,000 | 按域名兜底 |
 | `openai-siwc` | `openai-responses` | siwc | `https://api.openai.com/v1` | `gpt-6.2-sol` | 是 | 128,000 | 无（仅展示 Using ChatGPT plan） |
 | `anthropic` | `anthropic` | api-key | `https://api.anthropic.com` | `claude-sonnet-4-5` | 是 | 200,000 | 无 |
+| `openrouter` | `openai-chat` | api-key | `https://openrouter.ai/api/v1` | `openai/gpt-4o-mini` | 是 | 128,000 | OpenRouter credits |
 | `deepseek` | `openai-chat` | api-key | `https://api.deepseek.com` | `deepseek-flash` | 是 | 1,048,576 | DeepSeek |
 | `deepseek-anthropic` | `anthropic` | api-key | `https://api.deepseek.com/anthropic` | `deepseek-flash` | 是 | 1,048,576 | DeepSeek |
 | `minimax` | `openai-chat` | api-key | `https://api.minimax.cn/v1` | `MiniMax-M4` | 是 | 1,000,000 | M Plan 额度接口 |
@@ -143,6 +144,7 @@ interface ModelMetadata {
 - DeepSeek 官方提供 OpenAI Chat Completions 兼容接口、Responses API 与 Anthropic Messages 端点；当前提供 OpenAI 兼容与 Anthropic 兼容两个预设。其推理字段与缓存命中字段通过 `compat` 声明；当前模型为 `deepseek-flash`（支持图片）与 `deepseek-v4-pro`（纯文本），均 1M 上下文 / 384K 最大输出。
 - MiniMax 官方 CN 域名同时提供 OpenAI 兼容端点（`https://api.minimax.cn/v1`）与 Anthropic 兼容端点（`https://api.minimax.cn/anthropic`，官方推荐）；当前同时提供两个预设。当前预置模型为 `MiniMax-M4`、`MiniMax-M3.1-Flash`、`MiniMax-M3`，以及 M Plan 自部署的 `DeepSeek-Flash`（即 DeepSeek-V4.1-Flash-1214，能力元数据与 DeepSeek 官方 `deepseek-flash` 一致，1M 上下文 / 384K 最大输出）。
 - `openai-siwc` 的可用模型随 ChatGPT 账号动态变化，静态目录留空，由 `/v1/models` 拉取结果填充；默认模型值仅作为配置兜底，设置界面可从账号模型列表中选取（当前返回约 13 个模型及各自上下文窗口/视觉/推理档位）。该预设不声明 `balance` / `quota`，按官方 UI 规范展示「Using ChatGPT plan」并链接到 ChatGPT Usage 页面。
+- `openrouter` 为 OpenRouter 兼容接口预设：对话走 `openai-chat`，模型目录由 `GET {baseUrl}/models` 动态拉取（读取 `context_length`、`top_provider.max_completion_tokens`、`architecture.input_modalities`、`supported_parameters`），余额探测 `GET {origin}/api/v1/credits` 以 `total_credits - total_usage` 计算剩余额度；`/credits` 响应可选 `data.currency` 字段自定义展示币种（缺省 `USD`，不填时为 `余额 $x.xx`）。Base URL 可改为任意 OpenRouter 兼容网关地址。
 - 模型来源卡片、对话输入框模型选择器与输入框当前模型左侧会展示剩余额度/余额摘要：MiniMax M Plan 走 `fetchProviderQuota`（`剩余 5h x% · 周 y%`），DeepSeek / Moonshot / OpenRouter 走 `fetchProviderBalance`（`余额 ¥x.xx`）；其余来源暂无可用查询接口时不展示。额度在打开会话、切换/保存来源与每轮对话结束后异步刷新，结果以 `sources_updated` 推送给所有界面。
 
 ## 目录与余额接口现状
@@ -154,7 +156,7 @@ interface ModelMetadata {
 
 后端接口已实现并从 `@runfold/llm` 导出：
 
-- `fetchProviderModels(config, apiKey, options?)`：按预设 `modelsApi` 分发。DeepSeek 映射完整元数据（`context_window`、`max_output_tokens`、`input_modalities`、`effort.supported_levels` 等）；MiniMax 仅返回 id，与本地模型目录合并，未知模型能力保守降级；SIWC 以当前 OAuth access token 作为 Bearer 调用 `/v1/models`，解析 `models[].slug` / `display_name` 并过滤 `visibility=list`。调用时兼容 OpenAI 兼容基址与 Anthropic 端点基址，无 Key 或接口错误抛出 `ProviderApiError`。
+- `fetchProviderModels(config, apiKey, options?)`：按预设 `modelsApi` 分发。DeepSeek 映射完整元数据（`context_window`、`max_output_tokens`、`input_modalities`、`effort.supported_levels` 等）；MiniMax 仅返回 id，与本地模型目录合并，未知模型能力保守降级；SIWC 以当前 OAuth access token 作为 Bearer 调用 `/v1/models`，解析 `models[].slug` / `display_name` 并过滤 `visibility=list`；OpenRouter 解析 `data[]` 的 `id` / `name` / `context_length` / `top_provider` / `architecture` / `supported_parameters`。调用时兼容 OpenAI 兼容基址与 Anthropic 端点基址，无 Key 或接口错误抛出 `ProviderApiError`。
 - `fetchProviderQuota(config, apiKey, options?)`：按预设 `quota` 分发，当前支持 MiniMax M Plan 额度，输出 `QuotaSnapshot`（含 5h / weekly 窗口的 `usedPercent`、`totalPercent`、`remainingPercent`、`status`、`resetAt`）。
 - `catalog/models.ts` 仍是静态兜底目录；SIWC 账号模型列表已接入设置界面（登录后异步拉取并作为模型输入建议）；DeepSeek / MiniMax 的模型列表也会在打开设置界面与保存配置时按当前 API Key 自动异步拉取（`GET /models`），与静态目录合并后全部展示在模型选择建议中，拉取失败仅记录日志并保留静态目录。
 

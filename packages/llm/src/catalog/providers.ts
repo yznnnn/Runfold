@@ -49,6 +49,18 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     models: MODEL_CATALOG.anthropic,
   },
   {
+    id: "openrouter",
+    label: "OpenRouter 兼容接口",
+    protocol: "openai-chat",
+    defaultBaseUrl: "https://openrouter.ai/api/v1",
+    defaultModel: "openai/gpt-4o-mini",
+    defaultSupportsVision: true,
+    defaultContextWindow: 128_000,
+    models: MODEL_CATALOG.openrouter,
+    balance: "openrouter",
+    modelsApi: "openrouter",
+  },
+  {
     id: "deepseek",
     label: "DeepSeek",
     protocol: "openai-chat",

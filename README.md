@@ -39,7 +39,7 @@ Runfold 由标准 VS Code 扩展、React Webview 和自研的 TypeScript Agent C
 - **Pi 风格文件/命令工具**：`read_file`、`write_file`、`edit_file`、`run_command`，外加只读代码检索 `search_files`（文件名 glob + 内容正则）
 - **联网搜索**：`web_search`、`web_fetch` 两个只读工具，基于 DeepSeek Search / Fetch API，回答附带来源链接
 - **审批机制**：写文件与执行命令前弹出审批卡片，由用户允许或拒绝
-- **模型可选**：内置 Mock 模型可离线演示完整链路；采用"协议适配器 + 厂商预设"架构，支持 OpenAI 兼容接口、OpenAI Responses（ChatGPT 订阅 SIWC）与 Anthropic Messages 协议，预置 DeepSeek、MiniMax、Anthropic、ChatGPT 订阅（SIWC）等厂商预设
+- **模型可选**：内置 Mock 模型可离线演示完整链路；采用"协议适配器 + 厂商预设"架构，支持 OpenAI 兼容接口、OpenRouter 兼容接口、OpenAI Responses（ChatGPT 订阅 SIWC）与 Anthropic Messages 协议，预置 DeepSeek、MiniMax、Anthropic、OpenRouter、ChatGPT 订阅（SIWC）等厂商预设
 - **浏览器控制**：内置无头浏览器，Agent 可以打开网页、点击输入、读取页面结构，画面实时投射到独立的「浏览器」标签页
 - **技能与 MCP**：内置 `windows-shell` 等技能，支持 `/技能名` 手动加载；可启停 MCP 服务器并配置自定义 stdio MCP
 - **Webview 聊天 UI**：流式回复、工具卡片、审批卡片、设置抽屉（模型与能力管理）
@@ -182,7 +182,7 @@ docker run -d --name runfold-ubuntu26 -p 41881:8080 -v "${PWD}\release:/mnt/rele
 
 - **Mock 模式（默认）**：无需 API Key。发送任意消息会离线演示
   `read_file -> write_file -> edit_file -> run_command`，其中后三步需要点击“允许”审批。
-- **真实模型**：点击左侧 Runfold 会话视图标题栏的齿轮图标打开「设置」抽屉，在「模型」页选择厂商预设（`DeepSeek`、`MiniMax`、`Anthropic（Claude）`、`OpenAI 兼容接口`、`ChatGPT 订阅（SIWC）`）：
+- **真实模型**：点击左侧 Runfold 会话视图标题栏的齿轮图标打开「设置」抽屉，在「模型」页选择厂商预设（`DeepSeek`、`MiniMax`、`Anthropic（Claude）`、`OpenAI 兼容接口`、`OpenRouter 兼容接口`、`ChatGPT 订阅（SIWC）`）：
   - 预设已内置默认 Base URL、模型、上下文窗口与视觉能力（如 DeepSeek 默认 `deepseek-flash`、MiniMax 默认 `MiniMax-M4`），切换后自动带出，仍可手动修改
   - 自定义网关可选择 `OpenAI 兼容接口` 并填写 Base URL / 模型，任何提供 `/chat/completions` 的服务都可用
   - `ChatGPT 订阅（SIWC）` 无需 API Key：点击「Continue with ChatGPT」在系统浏览器完成 OAuth 授权后，使用 ChatGPT 订阅额度调用 Responses API；模型列表随账号动态拉取，凭据保存在 `globalStorageUri/settings.json` 的 `secrets.siwc` 域，token 自动刷新

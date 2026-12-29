@@ -18,6 +18,8 @@ export const MODEL_CATALOG = {
   ] as readonly ModelMetadata[],
   // SIWC 可用模型随 ChatGPT 账号动态变化，通过 /v1/models 拉取，不在此静态维护
   siwc: [] as readonly ModelMetadata[],
+  // OpenRouter 模型目录由 /api/v1/models 动态返回，不在此静态维护
+  openrouter: [] as readonly ModelMetadata[],
   anthropic: [
     {
       id: "claude-sonnet-4-5",

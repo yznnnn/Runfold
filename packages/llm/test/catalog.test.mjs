@@ -40,6 +40,7 @@ test("预设表包含主流厂商且字段完整", () => {
     "openai",
     "openai-siwc",
     "anthropic",
+    "openrouter",
     "deepseek",
     "deepseek-anthropic",
     "minimax",
@@ -126,6 +127,17 @@ test("DeepSeek 与 MiniMax 预设：协议、默认值与兼容参数", () => {
     ),
     true,
   );
+});
+
+test("OpenRouter 兼容接口预设：OpenAI 协议、动态模型列表与余额探测", () => {
+  const openrouter = resolveProviderPreset("openrouter");
+  assert.equal(openrouter.label, "OpenRouter 兼容接口");
+  assert.equal(openrouter.protocol, "openai-chat");
+  assert.equal(openrouter.defaultBaseUrl, "https://openrouter.ai/api/v1");
+  assert.equal(openrouter.defaultModel, "openai/gpt-4o-mini");
+  assert.equal(openrouter.balance, "openrouter");
+  assert.equal(openrouter.modelsApi, "openrouter");
+  assert.equal(openrouter.models.length, 0);
 });
 
 test("ChatGPT 订阅（SIWC）预设：Responses 协议与动态模型列表", () => {

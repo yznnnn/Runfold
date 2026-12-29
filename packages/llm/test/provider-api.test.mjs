@@ -173,6 +173,71 @@ test("SIWC 模型列表：解析全部模型与能力元数据（含 visibility=
   assert.equal(models[2].contextWindow, 128_000);
 });
 
+test("OpenRouter 模型列表：解析上下文、输出、多模态与工具推理能力", async () => {
+  let captured;
+  globalThis.fetch = async (url, init) => {
+    captured = { url: String(url), headers: new Headers(init.headers) };
+    return jsonResponse({
+      data: [
+        {
+          id: "trae/glm-5.3-flash",
+          name: "GLM-5.3 Flash",
+          context_length: 960_000,
+          architecture: { input_modalities: ["text", "image"], output_modalities: ["text"] },
+          top_provider: { context_length: 960_000, max_completion_tokens: 32_000 },
+          supported_parameters: ["max_tokens", "temperature", "tools", "reasoning"],
+        },
+        {
+          id: "trae/plain",
+          context_length: 200_000,
+          top_provider: { max_completion_tokens: 64_000 },
+          supported_parameters: ["temperature"],
+        },
+        {
+          id: "trae/minimal",
+        },
+        {
+          id: "trae/plain",
+          name: "重复项",
+        },
+      ],
+    });
+  };
+
+  const models = await fetchProviderModels(
+    { provider: "openrouter", baseUrl: "http://127.0.0.1:8791/api/v1" },
+    "tsk-test",
+  );
+
+  assert.equal(captured.url, "http://127.0.0.1:8791/api/v1/models");
+  assert.equal(captured.headers.get("authorization"), "Bearer tsk-test");
+  assert.equal(models.length, 3);
+
+  const flash = models[0];
+  assert.equal(flash.id, "trae/glm-5.3-flash");
+  assert.equal(flash.name, "GLM-5.3 Flash");
+  assert.equal(flash.contextWindow, 960_000);
+  assert.equal(flash.maxOutputTokens, 32_000);
+  assert.equal(flash.supportsVision, true);
+  assert.equal(flash.supportsTools, true);
+  assert.equal(flash.reasoning, true);
+
+  const plain = models[1];
+  assert.equal(plain.name, undefined);
+  assert.equal(plain.contextWindow, 200_000);
+  assert.equal(plain.maxOutputTokens, 64_000);
+  assert.equal(plain.supportsVision, false);
+  assert.equal(plain.supportsTools, false);
+  assert.equal(plain.reasoning, false);
+
+  const minimal = models[2];
+  assert.equal(minimal.contextWindow, 128_000);
+  assert.equal(minimal.maxOutputTokens, undefined);
+  assert.equal(minimal.supportsVision, false);
+  assert.equal(minimal.supportsTools, false);
+  assert.equal(minimal.reasoning, false);
+});
+
 test("模型列表错误：缺少 Key、未支持来源与 HTTP 错误", async () => {
   await assert.rejects(
     () => fetchProviderModels({ provider: "deepseek", baseUrl: "" }, undefined),

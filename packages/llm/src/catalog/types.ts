@@ -2,7 +2,7 @@ export type ProtocolId = "mock" | "openai-chat" | "openai-responses" | "anthropi
 
 export type BalanceProviderId = "deepseek" | "moonshot" | "openrouter";
 
-export type ModelsApiId = "deepseek" | "minimax" | "siwc";
+export type ModelsApiId = "deepseek" | "minimax" | "siwc" | "openrouter";
 
 /** 鉴权方式：静态 API Key 或 ChatGPT 订阅 OAuth（SIWC） */
 export type AuthMode = "api-key" | "siwc";

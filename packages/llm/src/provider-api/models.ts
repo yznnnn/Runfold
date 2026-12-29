@@ -23,6 +23,11 @@ function siwcModelsUrl(baseUrl: string): string {
   return /\/v1$/.test(trimmed) ? `${trimmed}/models` : `${trimmed}/v1/models`;
 }
 
+function openRouterModelsUrl(baseUrl: string): string {
+  const trimmed = trimBaseUrl(baseUrl);
+  return /\/v1$/.test(trimmed) ? `${trimmed}/models` : `${trimmed}/v1/models`;
+}
+
 function localModelMap(preset: ProviderPreset): Map<string, ModelMetadata> {
   return new Map(preset.models.map((model) => [model.id, model]));
 }
@@ -108,6 +113,58 @@ function normalizeMiniMaxModels(payload: unknown, preset: ProviderPreset): Model
       supportsVision: false,
       supportsTools: false,
       reasoning: false,
+    });
+  }
+  return models;
+}
+
+function normalizeOpenRouterModels(payload: unknown, preset: ProviderPreset): ModelMetadata[] {
+  const root = asRecord(payload);
+  if (!Array.isArray(root.data)) {
+    throw new ProviderApiError("OpenRouter 模型列表响应格式异常：缺少 data 数组", "invalid_response");
+  }
+  const localById = localModelMap(preset);
+  const models: ModelMetadata[] = [];
+  const seen = new Set<string>();
+  for (const item of root.data) {
+    const record = asRecord(item);
+    const id = typeof record.id === "string" ? record.id.trim() : "";
+    if (!id || seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    const local = localById.get(id);
+    const architecture = asRecord(record.architecture);
+    const inputModalities = Array.isArray(architecture.input_modalities)
+      ? architecture.input_modalities.filter((value): value is string => typeof value === "string")
+      : undefined;
+    const supportedParameters = Array.isArray(record.supported_parameters)
+      ? record.supported_parameters.filter((value): value is string => typeof value === "string")
+      : [];
+    const topProvider = asRecord(record.top_provider);
+    const name =
+      typeof record.name === "string" && record.name.trim() ? record.name.trim() : undefined;
+    const supportsVision = inputModalities
+      ? inputModalities.includes("image")
+      : (local?.supportsVision ?? false);
+    const contextWindow =
+      positiveInt(record.context_length) ??
+      positiveInt(topProvider.context_length) ??
+      local?.contextWindow ??
+      preset.defaultContextWindow;
+    const maxOutputTokens = positiveInt(topProvider.max_completion_tokens) ?? local?.maxOutputTokens;
+    const reasoning =
+      supportedParameters.includes("reasoning") ||
+      supportedParameters.includes("include_reasoning") ||
+      (local?.reasoning ?? false);
+    models.push({
+      id,
+      ...(name ? { name } : local?.name ? { name: local.name } : {}),
+      contextWindow,
+      ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
+      supportsVision,
+      supportsTools: supportedParameters.includes("tools") || (local?.supportsTools ?? false),
+      reasoning,
     });
   }
   return models;
@@ -238,6 +295,10 @@ export async function fetchProviderModels(
   if (preset.modelsApi === "siwc") {
     const payload = await requestProviderJson(siwcModelsUrl(baseUrl), key, options);
     return normalizeSiwcModels(payload, preset);
+  }
+  if (preset.modelsApi === "openrouter") {
+    const payload = await requestProviderJson(openRouterModelsUrl(baseUrl), key, options);
+    return normalizeOpenRouterModels(payload, preset);
   }
   throw new ProviderApiError(`模型来源「${preset.label}」未提供模型列表接口`, "unsupported");
 }
