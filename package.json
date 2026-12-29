@@ -34,7 +34,7 @@
     "test:markdown": "node --import ./scripts/ts-test-loader.mjs --test packages/webview/test/markdown-file-links.test.mjs",
     "test:toolkit": "node --import ./scripts/ts-test-loader.mjs --test packages/vscode-extension/test/toolkit.test.mjs",
     "test:permission": "node --import ./scripts/ts-test-loader.mjs --test packages/vscode-extension/test/permission-service.test.mjs",
-    "test:reliability": "node --import ./scripts/ts-test-loader.mjs --test packages/vscode-extension/test/host-command.test.mjs packages/vscode-extension/test/context-budget.test.mjs packages/vscode-extension/test/turn-recorder.test.mjs packages/vscode-extension/test/message-router.test.mjs",
+    "test:reliability": "node --import ./scripts/ts-test-loader.mjs --test packages/vscode-extension/test/host-command.test.mjs packages/vscode-extension/test/context-budget.test.mjs packages/vscode-extension/test/turn-recorder.test.mjs packages/vscode-extension/test/message-router.test.mjs packages/vscode-extension/test/prompt-runner.test.mjs",
     "test:mcp": "node --import ./scripts/ts-test-loader.mjs --test packages/vscode-extension/test/mcp-tool-adapter.test.mjs",
     "test:websearch": "node --test packages/vscode-extension/test/websearch-fixtures.test.mjs",
     "test:browser": "node --test packages/vscode-extension/test/browser-security.test.mjs",

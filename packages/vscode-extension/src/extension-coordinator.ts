@@ -6,7 +6,7 @@ import { loadOrCreateInstanceConfig, SettingsStore } from "@runfold/storage";
 import { BrowserBridge } from "./browser/bridge";
 import { ConfigStore, toPublicConfig } from "./config-store";
 import { HtmlExporter } from "./export-html";
-import { describeRuntimeEnvironment } from "./host";
+import { describeRuntimeEnvironment, VsCodeAgentHost } from "./host";
 import { McpManager } from "./mcp/manager";
 import { MediaCaptureService } from "./media/capture-service";
 import { describeProxyUrl, resolveNetworkProxy } from "./network-proxy";
@@ -363,13 +363,34 @@ export class ExtensionCoordinator {
     });
 
     this.promptRunner = new PromptRunner({
-      output: this.output,
       ensureInitialized: () => this.ensureInitialized(),
       configStore: this.configStore,
       sessionStore: this.sessionStore,
       skillManager: this.skillManager,
-      viewHost: this.webviewViewHost,
-      sessionManager: this.sessionManager,
+      log: (line) => this.output.appendLine(line),
+      emitAgentEvent: (runtime, event) =>
+        this.webviewViewHost.postToRuntime(runtime, { type: "agent_event", event }),
+      notify: (runtime, level, message) =>
+        this.webviewViewHost.postToRuntime(runtime, { type: "notice", level, message }),
+      emitContextUsage: (runtime, usage) =>
+        this.webviewViewHost.postToRuntime(runtime, { type: "context_usage", usage }),
+      onSessionsChanged: () => this.sessionManager.broadcastSessionList(),
+      onRunReleased: (runtime) => this.sessionManager.releaseRuntime(runtime),
+      createHost: ({ runtime, config, apiKey }) =>
+        new VsCodeAgentHost(
+          (request, options) =>
+            this.sessionManager.authorize(runtime, request, {
+              config,
+              ...(apiKey ? { apiKey } : {}),
+              ...(options?.signal ? { signal: options.signal } : {}),
+              siwcTokenProvider: () => this.siwcAuthService.getAccessToken(),
+              ...(this.modelFetch ? { modelFetch: this.modelFetch } : {}),
+            }),
+          (request) => this.sessionManager.requestApproval(runtime, request),
+          (request) => this.sessionManager.requestQuestion(runtime, request),
+          this.output,
+          (dataUrl, name) => this.sessionManager.normalizeImageForModel(runtime, dataUrl, name),
+        ),
       buildCapabilities: (config, searchApiKey, sessionId) =>
         this.capabilityService.buildCapabilities(config, searchApiKey, sessionId),
       buildSystemPromptFromCapabilities: (capabilities) =>

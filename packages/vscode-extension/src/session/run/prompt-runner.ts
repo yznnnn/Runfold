@@ -1,23 +1,20 @@
-import type * as vscode from "vscode";
 import {
   buildUserPromptWithContext,
   formatContextLabel,
   type AgentConfig,
   type AgentEvent,
+  type AgentHost,
   type Capability,
   type ChatContextItem,
   type ImageAttachment,
 } from "@runfold/agent-core";
 import { createModelClient } from "@runfold/llm";
+import type { ContextUsageInfo } from "@runfold/protocol";
+import type { SessionStore } from "@runfold/storage";
 import type { ConfigStore } from "../../config-store";
-import { VsCodeAgentHost } from "../../host";
-import type { SkillManager } from "../../skills/manager";
-import type { WebviewViewHost } from "../../webview-view-host";
-import type { SessionManager } from "../runtime/session-manager";
 import { readContextUsage, type SessionRuntime } from "../runtime/session-runtime";
 import { resolveMaxOutputTokens } from "../runtime/context-budget";
-import type { SessionStore } from "@runfold/storage";
-import { expandSkillCommand } from "./skill-command";
+import { expandSkillCommand, type SkillCommandSource } from "./skill-command";
 import { TitleGenerator } from "./title-generator";
 import { TurnRecorder } from "./turn-recorder";
 
@@ -25,14 +22,27 @@ function modelDisplayName(config: AgentConfig): string {
   return config.provider === "mock" ? "Mock 模型" : config.model || "(未设置模型)";
 }
 
+export interface PromptHostContext {
+  runtime: SessionRuntime;
+  config: AgentConfig;
+  apiKey?: string;
+}
+
 export interface PromptRunnerOptions {
-  output: vscode.OutputChannel;
   ensureInitialized(): Promise<void>;
-  configStore: ConfigStore;
-  sessionStore: SessionStore;
-  skillManager: SkillManager;
-  viewHost: WebviewViewHost;
-  sessionManager: SessionManager;
+  configStore: Pick<ConfigStore, "load">;
+  sessionStore: Pick<
+    SessionStore,
+    "appendUser" | "appendStep" | "appendTurnEnd" | "applyGeneratedTitle"
+  >;
+  skillManager: SkillCommandSource;
+  log(message: string): void;
+  emitAgentEvent(runtime: SessionRuntime, event: AgentEvent): void;
+  notify(runtime: SessionRuntime, level: "info" | "error", message: string): void;
+  emitContextUsage(runtime: SessionRuntime, usage: ContextUsageInfo): void;
+  onSessionsChanged(): void;
+  onRunReleased(runtime: SessionRuntime): void;
+  createHost(context: PromptHostContext): AgentHost;
   buildCapabilities(
     config: AgentConfig,
     searchApiKey: string | undefined,
@@ -45,6 +55,8 @@ export interface PromptRunnerOptions {
   siwcTokenProvider?: () => Promise<string>;
   /** 可选：经代理转发的 fetch 实现，供模型请求复用 */
   modelFetch?: typeof fetch;
+  /** 模型客户端工厂；缺省使用 llm 包的 createModelClient */
+  createModelClient?: typeof createModelClient;
 }
 
 /** 单轮对话执行器：驱动 AgentSession，并将事件记录与标题生成分别委托出去 */
@@ -53,11 +65,12 @@ export class PromptRunner {
 
   constructor(private readonly options: PromptRunnerOptions) {
     this.titleGenerator = new TitleGenerator({
-      output: options.output,
       sessionStore: options.sessionStore,
-      sessionManager: options.sessionManager,
-      siwcTokenProvider: options.siwcTokenProvider,
-      modelFetch: options.modelFetch,
+      log: options.log,
+      onTitleApplied: () => options.onSessionsChanged(),
+      ...(options.siwcTokenProvider ? { siwcTokenProvider: options.siwcTokenProvider } : {}),
+      ...(options.modelFetch ? { modelFetch: options.modelFetch } : {}),
+      ...(options.createModelClient ? { createModelClient: options.createModelClient } : {}),
     });
   }
 
@@ -68,11 +81,11 @@ export class PromptRunner {
     contexts: ChatContextItem[] = [],
   ): Promise<void> {
     if (runtime.busy) {
-      this.options.viewHost.postToRuntime(runtime, {
-        type: "notice",
-        level: "info",
-        message: "上一条消息仍在处理收尾，请稍候再发送。",
-      });
+      this.options.notify(
+        runtime,
+        "info",
+        "上一条消息仍在处理收尾，请稍候再发送。",
+      );
       return;
     }
     const input = String(text ?? "").trim();
@@ -113,22 +126,20 @@ export class PromptRunner {
     startedAt: number,
     abortController: AbortController,
   ): Promise<void> {
-    const { output, configStore, sessionStore, viewHost, sessionManager } = this.options;
+    const { configStore, sessionStore } = this.options;
+    const log = (line: string) => this.options.log(line);
     const sessionId = runtime.sessionId;
     const recorder = new TurnRecorder({
       sessionId,
       startedAt,
       sessionStore,
-      log: (line) => output.appendLine(line),
-      emitAgentEvent: (event) => viewHost.postToRuntime(runtime, { type: "agent_event", event }),
-      notify: (level, message) => viewHost.postToRuntime(runtime, { type: "notice", level, message }),
+      log,
+      emitAgentEvent: (event) => this.options.emitAgentEvent(runtime, event),
+      notify: (level, message) => this.options.notify(runtime, level, message),
     });
 
     const postContextUsage = (): void => {
-      viewHost.postToRuntime(runtime, {
-        type: "context_usage",
-        usage: readContextUsage(runtime),
-      });
+      this.options.emitContextUsage(runtime, readContextUsage(runtime));
     };
     // 步骤推进或工具执行后刷新上下文占用投影（消息已写入或刚完成裁剪决策）
     const CONTEXT_USAGE_EVENTS = new Set<AgentEvent["type"]>([
@@ -171,7 +182,7 @@ export class PromptRunner {
       } catch (error) {
         recorder.reportPersistError(error);
       }
-      sessionManager.broadcastSessionList();
+      this.options.onSessionsChanged();
       if (shouldGenerateTitle) {
         const titleSeed = input || contexts.map((context) => formatContextLabel(context)).join("、");
         void this.titleGenerator.generate(sessionId, fallbackTitle, titleSeed, config, apiKey);
@@ -190,42 +201,34 @@ export class PromptRunner {
       runtime.session.setContextWindow(config.contextWindow);
       runtime.session.setMaxOutputTokens(resolveMaxOutputTokens(config));
       if (images.length > 0 && !config.supportsVision) {
-        viewHost.postToRuntime(runtime, {
-          type: "notice",
-          level: "info",
-          message: `当前模型未启用视觉输入，本轮 ${images.length} 张图片已对模型省略；可在模型设置中开启“支持图片输入（视觉）”。`,
-        });
+        this.options.notify(
+          runtime,
+          "info",
+          `当前模型未启用视觉输入，本轮 ${images.length} 张图片已对模型省略；可在模型设置中开启“支持图片输入（视觉）”。`,
+        );
       }
-      const host = new VsCodeAgentHost(
-        (request, options) =>
-          sessionManager.authorize(runtime, request, {
-            config,
-            ...(apiKey ? { apiKey } : {}),
-            ...(options?.signal ? { signal: options.signal } : {}),
-            ...(this.options.siwcTokenProvider
-              ? { siwcTokenProvider: this.options.siwcTokenProvider }
-              : {}),
-            ...(this.options.modelFetch ? { modelFetch: this.options.modelFetch } : {}),
-          }),
-        (request) => sessionManager.requestApproval(runtime, request),
-        (request) => sessionManager.requestQuestion(runtime, request),
-        output,
-        (dataUrl, name) => sessionManager.normalizeImageForModel(runtime, dataUrl, name),
-      );
+      const host = this.options.createHost({
+        runtime,
+        config,
+        ...(apiKey ? { apiKey } : {}),
+      });
       const debugPrompt = process.env.RUNFOLD_DEBUG_PROMPT === "1";
-      const model = createModelClient(
+      const modelFactory = this.options.createModelClient ?? createModelClient;
+      const model = modelFactory(
         config,
         {
-          apiKey,
-          tokenProvider: this.options.siwcTokenProvider,
+          ...(apiKey ? { apiKey } : {}),
+          ...(this.options.siwcTokenProvider
+            ? { tokenProvider: this.options.siwcTokenProvider }
+            : {}),
           ...(this.options.modelFetch ? { fetch: this.options.modelFetch } : {}),
         },
-        debugPrompt ? (line) => output.appendLine(line) : undefined,
+        debugPrompt ? log : undefined,
       );
-      output.appendLine(
+      log(
         `[run ${runId}] session=${sessionId} provider=${config.provider} model=${config.model} search=${config.searchProvider} vision=${config.supportsVision} images=${images.length} contexts=${contexts.length} prompt=${JSON.stringify(input.slice(0, 120))}`,
       );
-      const modelInput = await expandSkillCommand(input, this.options.skillManager, output);
+      const modelInput = await expandSkillCommand(input, this.options.skillManager, log);
       runtime.latestUserRequest = input;
       await runtime.session.send(
         buildUserPromptWithContext(modelInput, contexts),
@@ -240,7 +243,7 @@ export class PromptRunner {
     } catch (error) {
       if (runId === runtime.runSeq) {
         const message = error instanceof Error ? error.message : String(error);
-        output.appendLine(`[run ${runId}] 运行失败：${message}`);
+        log(`[run ${runId}] 运行失败：${message}`);
         recorder.fail(message);
       }
     } finally {
@@ -252,8 +255,8 @@ export class PromptRunner {
         recorder.releaseTerminal();
         postContextUsage();
         void this.options.refreshQuota();
-        sessionManager.releaseRuntime(runtime);
-        sessionManager.broadcastSessionList();
+        this.options.onRunReleased(runtime);
+        this.options.onSessionsChanged();
       }
     }
   }
