@@ -122,7 +122,17 @@ dev/
 
 - VS Code 1.150.0 及以上，或 code-server 4.151.0 及以上
 - 浏览器控制功能需要系统已安装 Edge 或 Chrome
-- 本地开发需要 Node.js 24、pnpm 12（版本已固定在根 `package.json` 的 `packageManager` 字段）
+- 本地开发使用 Node.js 与 pnpm：Node 精确版本以根目录 `.nvmrc` 为准，pnpm 版本以根 `package.json` 的 `packageManager` 字段为准
+
+nvm-windows 初始化环境（在仓库根目录执行）：
+
+```powershell
+$nodeVersion = (Get-Content .nvmrc).Trim()
+nvm install $nodeVersion
+nvm use $nodeVersion
+$pnpmSpec = (Get-Content package.json | ConvertFrom-Json).packageManager
+npm install -g $pnpmSpec
+```
 
 ### 安装扩展
 
