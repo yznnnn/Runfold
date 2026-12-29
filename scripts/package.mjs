@@ -17,6 +17,15 @@ const vsce = path.join(
 
 fs.mkdirSync(outDir, { recursive: true });
 
+const prepareResult = spawnSync(
+  process.execPath,
+  [path.join(root, "scripts", "prepare-cua-driver.mjs")],
+  { cwd: root, stdio: "inherit" },
+);
+if (prepareResult.status !== 0) {
+  process.exit(prepareResult.status ?? 1);
+}
+
 const result = spawnSync(
   vsce,
   ["package", "--no-dependencies", "--allow-missing-repository", "-o", outFile],

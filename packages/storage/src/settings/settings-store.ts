@@ -72,6 +72,10 @@ export interface BrowserSettings {
   enabled: boolean;
 }
 
+export interface ComputerSettings {
+  enabled: boolean;
+}
+
 export interface McpSettings {
   servers: Record<string, McpServerConfig>;
 }
@@ -93,6 +97,7 @@ export interface RunfoldSettings {
   models: ModelsSettings;
   speech: SpeechSettings;
   browser: BrowserSettings;
+  computer: ComputerSettings;
   mcp: McpSettings;
   skills: SkillsSettings;
   secrets: SecretsSettings;
@@ -254,6 +259,10 @@ function normalizeBrowserSettings(raw: unknown): BrowserSettings {
   return { enabled: isRecord(raw) && raw.enabled === true };
 }
 
+export function normalizeComputerSettings(raw: unknown): ComputerSettings {
+  return { enabled: isRecord(raw) && raw.enabled === true };
+}
+
 function normalizeSkillsSettings(raw: unknown): SkillsSettings {
   const record = isRecord(raw) ? raw : {};
   return {
@@ -316,6 +325,7 @@ function normalizeRunfoldSettings(
     models,
     speech: normalizeSpeechSettings(raw.speech),
     browser: normalizeBrowserSettings(raw.browser),
+    computer: normalizeComputerSettings(raw.computer),
     mcp: { servers: mcp.servers },
     skills: normalizeSkillsSettings(raw.skills),
     secrets: normalizeSecretsDomain(raw.secrets, models.activeSourceId),
@@ -347,7 +357,7 @@ async function pathExists(target: string): Promise<boolean> {
 
 /**
  * 扩展唯一的用户数据写入方：统一管理 <dataDir>/settings.json 的
- * models / speech / browser / mcp / skills / secrets 域，内存缓存 + 串行写队列 + 原子落盘。
+ * models / speech / browser / computer / mcp / skills / secrets 域，内存缓存 + 串行写队列 + 原子落盘。
  * 首次启动时把旧版分散文件与 globalState / SecretStorage 数据一次性迁移进本文件。
  */
 export class SettingsStore {
@@ -533,6 +543,7 @@ export class SettingsStore {
       models,
       speech: normalizeSpeechSettings(legacySettings?.speech),
       browser: { enabled: false },
+      computer: { enabled: false },
       mcp: { servers: normalizeMcpConfig(undefined, this.log).servers },
       skills: { disabled: [], approved: [] },
       secrets: { sourceApiKeys: {} },

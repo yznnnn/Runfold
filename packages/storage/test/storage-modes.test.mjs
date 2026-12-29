@@ -47,6 +47,7 @@ function defaultSettings(overrides = {}) {
     },
     speech: { language: "auto" },
     browser: { enabled: false },
+    computer: { enabled: false },
     mcp: { servers: {} },
     skills: { disabled: [], approved: [] },
     secrets: { sourceApiKeys: { "src-1": "sk-test-key" } },
