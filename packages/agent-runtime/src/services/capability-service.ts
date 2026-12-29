@@ -6,6 +6,7 @@ import {
 } from "@runfold/agent-core";
 import type { AvailableSkillInfo, CapabilitiesSnapshot } from "@runfold/protocol";
 import type { BrowserManager } from "../browser/manager";
+import type { ComputerDriverManager } from "../computer/driver-manager.ts";
 import type { ConfigStore } from "../config-store";
 import type { McpManager } from "../mcp/manager";
 import type { OfficeToolManager } from "../tools/office/tools";
@@ -19,10 +20,16 @@ export interface BrowserCapabilityBridge {
   ensureBrowserPanel(sessionId: string): Promise<void>;
 }
 
+export interface ComputerCapabilityBridge {
+  readonly computerManager: ComputerDriverManager;
+  isEnabled(): boolean;
+}
+
 export interface CapabilityServiceOptions {
   environmentText: string;
   configStore: ConfigStore;
   browserBridge: BrowserCapabilityBridge;
+  computerBridge?: ComputerCapabilityBridge;
   officeManager: OfficeToolManager;
   skillManager: SkillManager;
   mcpManager: McpManager;
@@ -53,6 +60,10 @@ export class CapabilityService {
       searchApiKey,
       sessionId,
       browserEnabled: this.options.browserBridge.isEnabled(),
+      computerEnabled: this.options.computerBridge?.isEnabled() ?? false,
+      ...(this.options.computerBridge
+        ? { computerManager: this.options.computerBridge.computerManager }
+        : {}),
       browserManager: this.options.browserBridge.browserManager,
       ensureBrowserPanel: (id) => this.options.browserBridge.ensureBrowserPanel(id),
       officeManager: this.options.officeManager,
@@ -111,6 +122,8 @@ export class CapabilityService {
     }
     const browserRuntime = this.options.browserBridge.browserManager.describe();
     const browserEnabled = this.options.browserBridge.isEnabled();
+    const computerBridge = this.options.computerBridge;
+    const computerStatus = computerBridge?.computerManager.getStatus();
     this.options.postSnapshot({
       mcpServers: this.options.mcpManager.getSnapshot(),
       mcpConfigJson: this.options.mcpManager.getCustomConfigJson(),
@@ -126,6 +139,22 @@ export class CapabilityService {
         activeSessions: browserRuntime.activeSessions,
         ...(browserRuntime.error ? { error: browserRuntime.error } : {}),
       },
+      ...(computerBridge && computerStatus
+        ? {
+            computer: {
+              enabled: computerBridge.isEnabled(),
+              platformSupported: computerStatus.platformSupported,
+              driverInstalled: computerStatus.driverInstalled,
+              driverRunning: computerStatus.driverRunning,
+              driverVersion: computerStatus.driverVersion,
+              ...(computerStatus.preparing ? { preparing: true } : {}),
+              ...(computerStatus.progressText
+                ? { progressText: computerStatus.progressText }
+                : {}),
+              ...(computerStatus.error ? { error: computerStatus.error } : {}),
+            },
+          }
+        : {}),
       tools: buildToolInventory({
         ...this.createContext(config, searchApiKey),
         browserAvailable: browserRuntime.available,

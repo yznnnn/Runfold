@@ -54,6 +54,19 @@ const BUILTIN_TOOL_PERMISSIONS: Record<string, ToolPermissionMeta> = {
   office_propose: OFFICE_WRITE,
   office_proposals: OFFICE_WRITE,
   office_collab: OFFICE_WRITE,
+  computer_list_apps: { risk: "read", kind: "other" },
+  computer_list_windows: { risk: "read", kind: "other" },
+  computer_screenshot: { risk: "read", kind: "other" },
+  computer_window_state: { risk: "read", kind: "other" },
+  computer_launch_app: { risk: "ask", kind: "other" },
+  computer_bring_to_front: { risk: "ask", kind: "other" },
+  computer_click: { risk: "ask", kind: "other" },
+  computer_type_text: { risk: "ask", kind: "other" },
+  computer_press_key: { risk: "ask", kind: "other" },
+  computer_set_value: { risk: "ask", kind: "other" },
+  computer_scroll: { risk: "ask", kind: "other" },
+  computer_drag: { risk: "ask", kind: "other" },
+  computer_run_steps: { risk: "ask", kind: "other" },
 };
 
 /** 解析单次工具调用的风险分级：工具定义自带元数据优先，其次按内置表与动作参数细化 */

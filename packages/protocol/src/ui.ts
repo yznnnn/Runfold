@@ -250,7 +250,18 @@ export interface BrowserCapabilityInfo {
   error?: string;
 }
 
-export type ToolGroupId = "core" | "web" | "browser" | "office" | "skills" | "mcp";
+export interface ComputerCapabilityInfo {
+  enabled: boolean;
+  platformSupported: boolean;
+  driverInstalled: boolean;
+  driverRunning: boolean;
+  driverVersion: string;
+  preparing?: boolean;
+  progressText?: string;
+  error?: string;
+}
+
+export type ToolGroupId = "core" | "web" | "browser" | "computer" | "office" | "skills" | "mcp";
 
 export interface CapabilityToolInfo {
   name: string;
@@ -271,7 +282,8 @@ export interface CapabilitiesSnapshot {
   skills: SkillInfo[];
   skillDirs: string[];
   browser?: BrowserCapabilityInfo;
-  /** 当前可用与未启用的全部工具清单（核心、联网、浏览器、技能、MCP） */
+  computer?: ComputerCapabilityInfo;
+  /** 当前可用与未启用的全部工具清单（核心、联网、浏览器、电脑、技能、MCP） */
   tools: CapabilityToolInfo[];
 }
 
@@ -330,6 +342,9 @@ export type WebviewToExtensionMessage =
   | { type: "set_mcp_enabled"; name: string; enabled: boolean }
   | { type: "refresh_mcp" }
   | { type: "set_browser_enabled"; enabled: boolean }
+  | { type: "set_computer_enabled"; enabled: boolean }
+  | { type: "prepare_computer_driver" }
+  | { type: "open_computer_panel" }
   | { type: "set_skill_enabled"; name: string; enabled: boolean }
   | { type: "refresh_skills" }
   | { type: "read_skill"; name: string }

@@ -27,6 +27,30 @@ export { ConfigStore, toPublicConfig, type LoadedConfig } from "./config-store.t
 export { describeProxyUrl, resolveNetworkProxy } from "./network-proxy.ts";
 export { BrowserManager } from "./browser/manager.ts";
 export { BrowserSettingsStore } from "./browser/settings.ts";
+export { ComputerSettingsStore } from "./computer/settings.ts";
+export { ComputerDriverManager } from "./computer/driver-manager.ts";
+export type {
+  ComputerDriverManagerOptions,
+  ComputerRuntimeStatus,
+} from "./computer/driver-manager.ts";
+export { ComputerGrant } from "./computer/grant.ts";
+export { ComputerLock, ComputerBudget } from "./computer/lock.ts";
+export {
+  ensureDriverInstalled,
+  getDriverInstallInfo,
+} from "./computer/release-store.ts";
+export type {
+  DriverInstallProgress,
+  EnsureDriverInstalledOptions,
+} from "./computer/release-store.ts";
+export {
+  CUA_DRIVER_VERSION,
+  CUA_DRIVER_ASSET_NAME,
+  CUA_DRIVER_DOWNLOAD_URL,
+  CUA_DRIVER_ZIP_SHA256,
+} from "./computer/release.ts";
+export { createComputerTools, mapComputerToolArgs } from "./tools/computer/tools.ts";
+export { computerToolSpecs } from "./tools/computer/specs.ts";
 export { McpManager } from "./mcp/manager.ts";
 export { SkillManager } from "./skills/manager.ts";
 export { SpeechService } from "./speech/speech-service.ts";

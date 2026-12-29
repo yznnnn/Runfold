@@ -1,5 +1,6 @@
 import type { AgentConfig, Capability, ToolDefinition, ToolRegistry } from "@runfold/agent-core";
 import type { BrowserManager } from "../browser/manager";
+import type { ComputerDriverManager } from "../computer/driver-manager.ts";
 import type { McpManager } from "../mcp/manager";
 import type { OfficeToolManager } from "./office/tools";
 import type { SkillManager } from "../skills/manager";
@@ -13,6 +14,8 @@ export interface CapabilityAssemblyContext {
   /** 提供时浏览器能力会创建会话级工具；仅构建提示词时可省略 */
   sessionId?: string;
   browserEnabled: boolean;
+  computerEnabled?: boolean;
+  computerManager?: ComputerDriverManager;
   browserManager: BrowserManager;
   ensureBrowserPanel: (sessionId: string) => Promise<void>;
   officeManager: OfficeToolManager;

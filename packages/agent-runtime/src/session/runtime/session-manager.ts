@@ -13,6 +13,8 @@ import type { ModelSourceInfo, SpeechStatusInfo } from "@runfold/protocol";
 import type { ConfigStore } from "../../config-store";
 import { resolveToolPermission } from "../../permissions/policy";
 import { evaluatePermission } from "../../permissions/service";
+import { isComputerActionTool } from "../../computer/grant.ts";
+import type { ComputerDriverManager } from "../../computer/driver-manager.ts";
 import type { SkillManager } from "../../skills/manager";
 import { isSafeFileId } from "@runfold/storage";
 import type { SessionPanelHandle, SessionPanelPort, SessionViewSink } from "./ports";
@@ -51,6 +53,7 @@ export interface SessionManagerOptions {
   openUrl(runtime: SessionRuntime, url: string): Promise<void>;
   exportHtml(runtime: SessionRuntime, bodyHtml: string): Promise<void>;
   closeBrowserSession(sessionId: string): Promise<void>;
+  computerManager?: Pick<ComputerDriverManager, "isSessionGranted" | "clearSession">;
   getSources(): Promise<ModelSourceInfo[]>;
   activateSource(id: string): Promise<void>;
   getSpeechStatus(): Promise<SpeechStatusInfo>;
@@ -220,6 +223,7 @@ export class SessionManager {
       }
       this.options.media.closeSession(sessionId);
       await this.options.closeBrowserSession(sessionId);
+      this.options.computerManager?.clearSession(sessionId);
       this.broadcastSessionList();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -340,6 +344,17 @@ export class SessionManager {
       request.arguments,
       tool?.permission,
     );
+    if (
+      this.options.computerManager &&
+      isComputerActionTool(request.toolName) &&
+      this.options.computerManager.isSessionGranted(runtime.sessionId)
+    ) {
+      const reason = "本会话已授权电脑桌面控制";
+      this.options.log(
+        `[permission] session=${runtime.sessionId} mode=${runtime.permissionMode} tool=${request.toolName} kind=${permission.kind} decision=allow source=rule reason=${JSON.stringify(reason)}`,
+      );
+      return Promise.resolve({ decision: "allow", source: "rule", reason });
+    }
     return evaluatePermission({
       sessionId: runtime.sessionId,
       mode: runtime.permissionMode,
