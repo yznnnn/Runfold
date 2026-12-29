@@ -1,15 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 128 128" role="img" aria-label="Runfold">
-  <defs>
-    <linearGradient id="rf10body" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop stop-color="#253465"/>
-      <stop offset="0.55" stop-color="#4353CB"/>
-      <stop offset="1" stop-color="#8252DE"/>
-    </linearGradient>
-    <linearGradient id="rf10fold">
-      <stop stop-color="#79C7FF"/>
-      <stop offset="1" stop-color="#C1A2FF"/>
-    </linearGradient>
-  </defs>
-  <path fill="url(#rf10body)" fill-rule="evenodd" d="M20 8H76C96 8 111 23 111 43C111 59 101 71 85 75L116 114Q120.8 120 113 120H83Q79 120 77 117L57 88L40 75L48 94V116Q48 120 44 120H20Q16 120 16 116V12Q16 8 20 8Z M48 26Q48 22 51.6 24L86.8 43.8Q90.7 46 86.8 48.2L51.6 68Q48 70 48 66Z"/>
-  <path fill="url(#rf10fold)" d="M40 75H85L95.333 88H57Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 1254 1254" role="img" aria-label="Runfold">
+  <g transform="translate(10 0)">
+    <path fill="#000000" fill-rule="evenodd" d="M382 394C382 233 514 100 675 100C839 100 969 240 969 411C969 486 938 544 888 583C971 648 1014 725 1014 828C1014 1016 842 1154 615 1154C423 1154 252 1043 191 897C291 1018 599 1067 599 874C599 697 377 558 239 535C363 624 522 743 522 854C522 969 290 942 189 842Q143 798 134 698C119 558 135 425 180 425C215 425 245 498 410 517C390 473 382 441 382 394Z M968 579C1110 602 1170 740 1066 856C1076 741 1024 642 968 579Z M677 504C664 498 666 486 682 479C722 462 723 439 755 439C781 439 789 462 846 449C863 445 868 460 855 472C810 519 732 535 677 504Z M554 367a56 60 -10 1 0 112 0a56 60 -10 1 0 -112 0Z M810 321a49 55 -10 1 0 98 0a49 55 -10 1 0 -98 0Z"/>
+  </g>
 </svg>

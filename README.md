@@ -92,7 +92,7 @@ packages/              # pnpm workspace，各包依赖与公共导出见各自 p
     src/MarkdownView.tsx # Markdown 渲染入口
     src/markdown/      # Markdown 渲染子模块
 design/
-  runfold-iris/        # Runfold 图标设计源稿（SVG / PNG / VS Code / Web 多尺寸导出）
+  runfold-brand-kit/   # Runfold 品牌图标设计源稿（SVG / PNG / VS Code / GitHub / Web 多尺寸导出）
 scripts/
   build.mjs            # esbuild 构建扩展与 Webview
   package.mjs          # vsce 打包 VSIX
