@@ -49,6 +49,9 @@ export interface WebviewViewActions {
   siwcLogin(): Promise<void>;
   siwcLogout(): Promise<void>;
   setBrowserEnabled(enabled: boolean): Promise<void>;
+  setComputerEnabled(enabled: boolean): Promise<void>;
+  prepareComputerDriver(): Promise<void>;
+  openComputerPanel(): Promise<void>;
   getSpeechStatus(): Promise<SpeechStatusInfo>;
   startSpeechDownload(): Promise<void>;
   cancelSpeechDownload(): void;
@@ -380,6 +383,9 @@ export class WebviewViewHost {
       case "set_mcp_enabled":
       case "refresh_mcp":
       case "set_browser_enabled":
+      case "set_computer_enabled":
+      case "prepare_computer_driver":
+      case "open_computer_panel":
       case "set_skill_enabled":
       case "refresh_skills":
       case "read_skill": {
@@ -412,6 +418,26 @@ export class WebviewViewHost {
                   ? "浏览器控制已启用，下次对话将提供 browser_* 工具"
                   : "浏览器控制已关闭",
               });
+              break;
+            }
+            case "set_computer_enabled": {
+              await actions.setComputerEnabled(message.enabled);
+              post({
+                type: "notice",
+                level: "info",
+                message: message.enabled
+                  ? "电脑控制已启用，下次对话将提供 computer_* 工具（首次桌面动作需本会话授权）"
+                  : "电脑控制已关闭，已停止桌面驱动连接",
+              });
+              break;
+            }
+            case "prepare_computer_driver": {
+              await actions.prepareComputerDriver();
+              post({ type: "notice", level: "info", message: "电脑控制驱动已准备就绪" });
+              break;
+            }
+            case "open_computer_panel": {
+              await actions.openComputerPanel();
               break;
             }
             case "set_skill_enabled": {

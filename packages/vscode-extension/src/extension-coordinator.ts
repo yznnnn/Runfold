@@ -24,6 +24,7 @@ import {
   toPublicConfig,
 } from "@runfold/agent-runtime";
 import { BrowserBridge } from "./browser/bridge";
+import { ComputerBridge } from "./computer/bridge.ts";
 import { HtmlExporter } from "./export-html";
 import { describeRuntimeEnvironment, VsCodeAgentHost } from "./host";
 import { OfficeManager } from "./office/manager";
@@ -47,6 +48,7 @@ export class ExtensionCoordinator {
   private readonly mcpManager: McpManager;
   private readonly skillManager: SkillManager;
   private readonly browserBridge: BrowserBridge;
+  private readonly computerBridge: ComputerBridge;
   private readonly officeManager: OfficeManager;
   private readonly workspaceActions: WorkspaceActions;
   private readonly htmlExporter: HtmlExporter;
@@ -145,6 +147,27 @@ export class ExtensionCoordinator {
       },
     });
 
+    this.computerBridge = new ComputerBridge({
+      settingsStore: this.settingsStore,
+      globalStorageDir,
+      extensionPath: context.extensionUri.fsPath,
+      ...(this.modelFetch ? { fetchImpl: this.modelFetch } : {}),
+      log,
+      onEnabledChanged: async () => {
+        await this.capabilityService.notifyChanged();
+      },
+      onStatusChange: () => {
+        this.capabilityService.broadcast();
+      },
+      onNotice: (level, message) => {
+        if (level === "warn") {
+          void vscode.window.showWarningMessage(message);
+        } else {
+          this.postNotice("info", message);
+        }
+      },
+    });
+
     this.officeManager = new OfficeManager({
       extensionUri: context.extensionUri,
       log,
@@ -157,11 +180,12 @@ export class ExtensionCoordinator {
       environmentText,
       configStore: this.configStore,
       browserBridge: this.browserBridge,
+      computerBridge: this.computerBridge,
       officeManager: this.officeManager,
       skillManager: this.skillManager,
       mcpManager: this.mcpManager,
       output: this.output,
-      hasHistoryView: () => this.webviewViewHost.hasView("history"),
+      hasHistoryView: () => true,
       postSnapshot: (snapshot) => {
         this.webviewViewHost.postToSettings({ type: "capabilities_snapshot", snapshot });
       },
@@ -276,6 +300,11 @@ export class ExtensionCoordinator {
         siwcLogin: () => this.siwcService.login(),
         siwcLogout: () => this.siwcService.logout(),
         setBrowserEnabled: (enabled) => this.browserBridge.setBrowserEnabled(enabled),
+        setComputerEnabled: (enabled) => this.computerBridge.setComputerEnabled(enabled),
+        prepareComputerDriver: async () => {
+          await this.computerBridge.prepareDriver();
+        },
+        openComputerPanel: () => this.openComputerPanel(),
         getSpeechStatus: () => this.speechService.getStatus(),
         startSpeechDownload: async () => {
           await this.speechService.startDownload();
@@ -357,6 +386,7 @@ export class ExtensionCoordinator {
       openUrl: (runtime, url) => this.workspaceActions.openUrlInSimpleBrowser(runtime, url),
       exportHtml: (runtime, bodyHtml) => this.htmlExporter.export(runtime, bodyHtml),
       closeBrowserSession: (sessionId) => this.browserBridge.closeBrowserSession(sessionId),
+      computerManager: this.computerBridge.computerManager,
       getSources: () => this.modelSourceService.getSources(),
       activateSource: (id) => this.modelSourceService.activateSource(id),
       getSpeechStatus: () => this.speechService.getStatus(),
@@ -434,6 +464,7 @@ export class ExtensionCoordinator {
     this.speechService.dispose();
     void this.mcpManager.dispose();
     this.browserBridge.dispose();
+    this.computerBridge.dispose();
     this.officeManager.dispose();
     void this.instanceService.dispose().catch(() => undefined);
   }
@@ -490,6 +521,7 @@ export class ExtensionCoordinator {
     await this.sessionStore.init();
     await Promise.all([this.skillManager.init(), this.mcpManager.init()]);
     await this.browserBridge.init();
+    await this.computerBridge.init();
     this.sessionManager.broadcastSessionList();
     this.capabilityService.broadcast();
     void this.modelCatalogService.refreshConfiguredProviderModels().catch(() => undefined);
@@ -502,6 +534,7 @@ export class ExtensionCoordinator {
     await this.skillManager.refresh();
     await this.mcpManager.refresh();
     await this.browserBridge.reload();
+    await this.computerBridge.reload();
     try {
       const { config, apiKey, searchApiKey } = await this.configStore.load();
       const publicConfig = toPublicConfig(config, apiKey, searchApiKey);
@@ -559,6 +592,15 @@ export class ExtensionCoordinator {
   async openManualBrowser(): Promise<void> {
     await this.ensureInitialized();
     await this.browserBridge.openManualBrowser();
+  }
+
+  async openComputerPanel(): Promise<void> {
+    await this.ensureInitialized();
+    this.computerBridge.openComputerPanel();
+  }
+
+  reviveComputerPanel(panel: vscode.WebviewPanel): void {
+    this.computerBridge.reviveComputerPanel(panel);
   }
 
   async addFileContext(uri?: vscode.Uri): Promise<void> {

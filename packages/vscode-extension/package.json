@@ -37,7 +37,8 @@
   "main": "./dist/extension.js",
   "activationEvents": [
     "onStartupFinished",
-    "onWebviewPanel:runfold.session"
+    "onWebviewPanel:runfold.session",
+    "onWebviewPanel:runfold.computer"
   ],
   "contributes": {
     "viewsContainers": {
@@ -101,6 +102,11 @@
         "command": "runfold.openBrowser",
         "title": "打开浏览器",
         "icon": "$(globe)"
+      },
+      {
+        "command": "runfold.openComputer",
+        "title": "打开电脑桌面投影",
+        "icon": "$(device-desktop)"
       },
       {
         "command": "runfold.openSettings",

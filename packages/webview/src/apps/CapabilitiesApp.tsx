@@ -36,6 +36,7 @@ const TOOL_GROUPS: ReadonlyArray<{ id: ToolGroupId; label: string }> = [
   { id: "core", label: "核心工具" },
   { id: "web", label: "联网工具" },
   { id: "browser", label: "浏览器工具" },
+  { id: "computer", label: "电脑桌面工具" },
   { id: "office", label: "Office 文档工具" },
   { id: "skills", label: "技能工具" },
   { id: "mcp", label: "MCP 工具" },
@@ -244,6 +245,107 @@ export function CapabilitiesApp({ embedded = false }: { embedded?: boolean } = {
               </div>
             ) : (
               <div className="settings-hint">当前没有可配置的内置工具开关。</div>
+            )}
+            {snapshot.computer && (
+              <div className="capability-section">
+                <div className="capability-section-head">
+                  <span className="capability-section-title">电脑控制</span>
+                  <span className="capability-badge">内置工具</span>
+                </div>
+                <div className="capability-card">
+                  <div className="capability-row">
+                    <div className="capability-name">
+                      <span>当前物理桌面</span>
+                      <span
+                        className={`capability-badge ${
+                          !snapshot.computer.platformSupported
+                            ? "status-error"
+                            : snapshot.computer.enabled &&
+                                snapshot.computer.driverInstalled &&
+                                !snapshot.computer.error
+                              ? "status-connected"
+                              : snapshot.computer.enabled && snapshot.computer.error
+                                ? "status-error"
+                                : ""
+                        }`}
+                      >
+                        {!snapshot.computer.platformSupported
+                          ? "平台不支持"
+                          : !snapshot.computer.enabled
+                            ? "未启用"
+                            : snapshot.computer.preparing
+                              ? "准备中"
+                              : snapshot.computer.driverInstalled
+                                ? "驱动已就绪"
+                                : snapshot.computer.error
+                                  ? "准备失败"
+                                  : "未就绪"}
+                      </span>
+                    </div>
+                    <label className="checkbox-field">
+                      <input
+                        type="checkbox"
+                        checked={snapshot.computer.enabled}
+                        disabled={readOnly}
+                        onChange={(event) =>
+                          vscode.postMessage({
+                            type: "set_computer_enabled",
+                            enabled: event.target.checked,
+                          })
+                        }
+                      />
+                      <span>启用</span>
+                    </label>
+                  </div>
+                  <div className="capability-desc">
+                    通过内置 Cua Driver（0.88.0）控制扩展宿主所在机器的当前 Windows 物理桌面，提供 computer_* 工具并会直接移动鼠标键盘；会话内首次桌面动作授权一次，带互斥锁与动作预算保护。投影默认关闭、不会自动弹出，需要旁观或远程接管时可手动打开桌面投影。
+                  </div>
+                  {snapshot.computer.enabled && (
+                    <>
+                      <div className="capability-hook">
+                        {snapshot.computer.preparing
+                          ? snapshot.computer.progressText ?? "正在准备驱动…"
+                          : snapshot.computer.driverInstalled
+                            ? `已安装到 globalStorage（版本 ${snapshot.computer.driverVersion}）${
+                                snapshot.computer.driverRunning ? " · 驱动进程运行中" : ""
+                              }`
+                            : `驱动尚未就绪（目标版本 ${snapshot.computer.driverVersion}）`}
+                      </div>
+                      {snapshot.computer.error && (
+                        <div className="capability-error">{snapshot.computer.error}</div>
+                      )}
+                      <div className="capability-row" style={{ marginTop: 8 }}>
+                        <span className="settings-hint">
+                          首次启用会优先用 VSIX 内嵌离线包本地解压，无需联网。
+                        </span>
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          disabled={
+                            readOnly ||
+                            !snapshot.computer.platformSupported ||
+                            snapshot.computer.preparing
+                          }
+                          onClick={() =>
+                            vscode.postMessage({ type: "prepare_computer_driver" })
+                          }
+                        >
+                          {snapshot.computer.preparing ? "准备中…" : "准备 / 修复驱动"}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          onClick={() =>
+                            vscode.postMessage({ type: "open_computer_panel" })
+                          }
+                        >
+                          打开桌面投影
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
             )}
             <div className="capability-section">
               <div className="capability-section-head">

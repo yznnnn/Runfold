@@ -464,6 +464,20 @@ const browserViewOptions = {
   logLevel: "info",
 };
 
+/** @type {import("esbuild").BuildOptions} */
+const computerViewOptions = {
+  entryPoints: [path.join(root, "packages/webview/src/computer/main.tsx")],
+  bundle: true,
+  platform: "browser",
+  format: "iife",
+  target: "es2022",
+  jsx: "automatic",
+  outfile: path.join(distDir, "computer.js"),
+  sourcemap: false,
+  minify: false,
+  logLevel: "info",
+};
+
 /** Office 面板入口：ESM 输出，React 与 BetterOffice 由 importmap 映射到 vendor 文件 */
 /** @type {import("esbuild").BuildOptions} */
 const officeViewOptions = {
@@ -495,6 +509,7 @@ if (watch) {
     esbuild.context(speechWorkerOptions),
     esbuild.context(webviewOptions),
     esbuild.context(browserViewOptions),
+    esbuild.context(computerViewOptions),
     esbuild.context(officeViewOptions),
   ]);
   await Promise.all(contexts.map((ctx) => ctx.watch()));
@@ -507,6 +522,7 @@ if (watch) {
     esbuild.build(speechWorkerOptions),
     esbuild.build(webviewOptions),
     esbuild.build(browserViewOptions),
+    esbuild.build(computerViewOptions),
     esbuild.build(officeViewOptions),
   ]);
   console.log("[build] done");

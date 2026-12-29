@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { BROWSER_VIEW_TYPE } from "./browser/panel";
+import { COMPUTER_VIEW_TYPE } from "./computer/panel.ts";
 import { ExtensionCoordinator } from "./extension-coordinator";
 import { registerRuntimeTabSerializer } from "./panels/runtime-tab.ts";
 import { SESSION_VIEW_TYPE } from "@runfold/agent-runtime";
@@ -45,11 +46,19 @@ export function activate(context: vscode.ExtensionContext): void {
       resolveRuntimeTabId,
       (panel, sessionId) => coordinator.reviveBrowserPanel(panel, sessionId),
     ),
+    registerRuntimeTabSerializer(
+      COMPUTER_VIEW_TYPE,
+      () => "computer",
+      (panel) => coordinator.reviveComputerPanel(panel),
+    ),
     vscode.commands.registerCommand("runfold.newSession", () => {
       void coordinator.createNewSession();
     }),
     vscode.commands.registerCommand("runfold.openBrowser", () => {
       void coordinator.openManualBrowser();
+    }),
+    vscode.commands.registerCommand("runfold.openComputer", () => {
+      void coordinator.openComputerPanel();
     }),
     vscode.commands.registerCommand("runfold.addFileContext", (uri?: vscode.Uri) => {
       void coordinator.addFileContext(uri);
