@@ -1,4 +1,3 @@
-import type * as vscode from "vscode";
 import type {
   AgentEvent,
   ImageAttachment,
@@ -8,8 +7,6 @@ import type {
   TokenUsage,
   TurnMeta,
 } from "@runfold/agent-core";
-import type { WebviewViewHost } from "../../webview-view-host";
-import type { SessionRuntime } from "../runtime/session-runtime";
 import type { SessionStore } from "@runfold/storage";
 
 const MAX_UI_TOOL_RESULT = 12000;
@@ -36,12 +33,13 @@ interface BuildingStep {
 }
 
 export interface TurnRecorderOptions {
-  runtime: SessionRuntime;
   sessionId: string;
   startedAt: number;
-  output: vscode.OutputChannel;
-  sessionStore: SessionStore;
-  viewHost: WebviewViewHost;
+  sessionStore: Pick<SessionStore, "appendStep" | "appendTurnEnd">;
+  log(message: string): void;
+  /** 转发给调用方的 Agent 事件；超长工具结果会按界面长度上限截断，落盘内容保持完整 */
+  emitAgentEvent(event: AgentEvent): void;
+  notify(level: "info" | "error", message: string): void;
 }
 
 /**
@@ -67,14 +65,13 @@ export class TurnRecorder {
 
   reportPersistError(error: unknown): void {
     const message = error instanceof Error ? error.message : String(error);
-    this.options.output.appendLine(`[storage] 写入会话失败：${message}`);
+    this.options.log(`[storage] 写入会话失败：${message}`);
     if (!this.persistenceWarned) {
       this.persistenceWarned = true;
-      this.options.viewHost.postToRuntime(this.options.runtime, {
-        type: "notice",
-        level: "error",
-        message: `持久化写入失败：${message}。本次对话仍可继续，但重启后可能丢失记录。`,
-      });
+      this.options.notify(
+        "error",
+        `持久化写入失败：${message}。本次对话仍可继续，但重启后可能丢失记录。`,
+      );
     }
   }
 
@@ -221,19 +218,13 @@ export class TurnRecorder {
 
   private postEvent(outputEvent: AgentEvent): void {
     if (outputEvent.type === "tool_result" && outputEvent.content.length > MAX_UI_TOOL_RESULT) {
-      this.options.viewHost.postToRuntime(this.options.runtime, {
-        type: "agent_event",
-        event: {
-          ...outputEvent,
-          content: `${outputEvent.content.slice(0, MAX_UI_TOOL_RESULT)}\n…(结果已截断)`,
-        },
+      this.options.emitAgentEvent({
+        ...outputEvent,
+        content: `${outputEvent.content.slice(0, MAX_UI_TOOL_RESULT)}\n…(结果已截断)`,
       });
       return;
     }
-    this.options.viewHost.postToRuntime(this.options.runtime, {
-      type: "agent_event",
-      event: outputEvent,
-    });
+    this.options.emitAgentEvent(outputEvent);
   }
 
   private ensureStep(now: number): BuildingStep {

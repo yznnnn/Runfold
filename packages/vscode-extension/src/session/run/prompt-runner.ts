@@ -116,12 +116,12 @@ export class PromptRunner {
     const { output, configStore, sessionStore, viewHost, sessionManager } = this.options;
     const sessionId = runtime.sessionId;
     const recorder = new TurnRecorder({
-      runtime,
       sessionId,
       startedAt,
-      output,
       sessionStore,
-      viewHost,
+      log: (line) => output.appendLine(line),
+      emitAgentEvent: (event) => viewHost.postToRuntime(runtime, { type: "agent_event", event }),
+      notify: (level, message) => viewHost.postToRuntime(runtime, { type: "notice", level, message }),
     });
 
     const postContextUsage = (): void => {

@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { TurnRecorder } from "../src/session/run/turn-recorder.ts";
 
 function createRecorder(overrides = {}) {
-  const posts = [];
+  const events = [];
+  const notices = [];
+  const logs = [];
   const persisted = [];
   const recorder = new TurnRecorder({
-    runtime: { sessionId: "s1" },
     sessionId: "s1",
     startedAt: 1000,
-    output: { appendLine() {} },
     sessionStore: {
       async appendStep(_id, record) {
         persisted.push(record);
@@ -19,15 +19,16 @@ function createRecorder(overrides = {}) {
       },
       async appendTurnEnd(_id, record) {
         persisted.push(record);
+        if (overrides.onTurnEnd) {
+          await overrides.onTurnEnd(record);
+        }
       },
     },
-    viewHost: {
-      postToRuntime(_runtime, message) {
-        posts.push(message);
-      },
-    },
+    log: (line) => logs.push(line),
+    emitAgentEvent: (event) => events.push(event),
+    notify: (level, message) => notices.push({ level, message }),
   });
-  return { recorder, posts, persisted };
+  return { recorder, events, notices, logs, persisted };
 }
 
 test("TurnRecorder 终止事件延后到落盘完成并由运行层释放后才转发", async () => {
@@ -35,7 +36,7 @@ test("TurnRecorder 终止事件延后到落盘完成并由运行层释放后才�
   const stepGate = new Promise((resolve) => {
     releaseStep = resolve;
   });
-  const { recorder, posts, persisted } = createRecorder({
+  const { recorder, events, persisted } = createRecorder({
     onStep: () => stepGate,
   });
 
@@ -44,9 +45,8 @@ test("TurnRecorder 终止事件延后到落盘完成并由运行层释放后才�
   recorder.handleEvent({ type: "text_delta", delta: "完成" });
   recorder.handleEvent({ type: "done", finishReason: "completed" });
 
-  const isDone = (message) =>
-    message.type === "agent_event" && message.event.type === "done";
-  assert.equal(posts.some(isDone), false, "终止事件不应立即下发");
+  const isDone = (event) => event.type === "done";
+  assert.equal(events.some(isDone), false, "终止事件不应立即下发");
 
   let flushed = false;
   const flushing = recorder.flush().then(() => {
@@ -59,26 +59,84 @@ test("TurnRecorder 终止事件延后到落盘完成并由运行层释放后才�
   assert.equal(flushed, true);
   assert.equal(persisted[0].type, "step");
   assert.equal(persisted[1].type, "turn_end");
-  assert.equal(posts.some(isDone), false, "flush 本身不释放终止事件");
+  assert.equal(events.some(isDone), false, "flush 本身不释放终止事件");
 
   recorder.releaseTerminal();
-  const donePosts = posts.filter(isDone);
-  assert.equal(donePosts.length, 1);
-  assert.equal(donePosts[0].event.finishReason, "completed");
+  const doneEvents = events.filter(isDone);
+  assert.equal(doneEvents.length, 1);
+  assert.equal(doneEvents[0].finishReason, "completed");
 
   recorder.releaseTerminal();
-  assert.equal(posts.filter(isDone).length, 1, "终止事件只应释放一次");
+  assert.equal(events.filter(isDone).length, 1, "终止事件只应释放一次");
 });
 
 test("TurnRecorder.fail 的错误终止事件同样延后转发", () => {
-  const { recorder, posts } = createRecorder();
+  const { recorder, events } = createRecorder();
   recorder.begin("t1", "test-model");
   recorder.fail("boom");
-  const isError = (message) =>
-    message.type === "agent_event" && message.event.type === "error";
-  assert.equal(posts.some(isError), false);
+  const isError = (event) => event.type === "error";
+  assert.equal(events.some(isError), false);
   recorder.releaseTerminal();
-  const errors = posts.filter(isError);
+  const errors = events.filter(isError);
   assert.equal(errors.length, 1);
-  assert.equal(errors[0].event.message, "boom");
+  assert.equal(errors[0].message, "boom");
+});
+
+test("TurnRecorder 聚合步骤落盘完整内容，同时仅截断转发给界面的事件", async () => {
+  const longResult = "x".repeat(13000);
+  const { recorder, events, persisted } = createRecorder();
+
+  recorder.begin("t1", "test-model");
+  recorder.handleEvent({ type: "assistant_start", step: 1 });
+  recorder.handleEvent({ type: "reasoning_delta", delta: "先分析" });
+  recorder.handleEvent({ type: "text_delta", delta: "再调用工具" });
+  recorder.handleEvent({
+    type: "tool_start",
+    call: { id: "c1", name: "read_file", arguments: { path: "a.ts" } },
+  });
+  recorder.handleEvent({ type: "tool_result", callId: "c1", name: "read_file", ok: true, content: longResult });
+  recorder.handleEvent({ type: "done", finishReason: "completed" });
+  await recorder.flush();
+  recorder.releaseTerminal();
+
+  assert.equal(persisted.length, 2);
+  const [step, turnEnd] = persisted;
+  assert.equal(step.type, "step");
+  assert.equal(step.turnId, "t1");
+  assert.equal(step.index, 1);
+  assert.equal(step.reasoning, "先分析");
+  assert.equal(step.content, "再调用工具");
+  assert.equal(step.toolCalls[0].result, longResult);
+  assert.equal(turnEnd.type, "turn_end");
+  assert.equal(turnEnd.finishReason, "completed");
+
+  const emittedToolResult = events.find((event) => event.type === "tool_result");
+  assert.equal(emittedToolResult.content, `${longResult.slice(0, 12000)}\n…(结果已截断)`);
+  assert.equal(step.toolCalls[0].result, longResult, "截断不得影响已落盘的完整工具结果");
+});
+
+test("TurnRecorder 落盘失败时记录日志且只通知一次，flush 不抛错", async () => {
+  const { recorder, notices, logs } = createRecorder({
+    onStep: () => {
+      throw new Error("disk full");
+    },
+    onTurnEnd: () => {
+      throw new Error("disk full");
+    },
+  });
+
+  recorder.begin("t1", "test-model");
+  recorder.handleEvent({ type: "assistant_start", step: 0 });
+  recorder.handleEvent({ type: "text_delta", delta: "内容" });
+  recorder.handleEvent({ type: "done", finishReason: "completed" });
+  await recorder.flush();
+
+  assert.equal(logs.length, 2);
+  assert.equal(logs[0], "[storage] 写入会话失败：disk full");
+  assert.deepEqual(notices, [
+    {
+      level: "error",
+      message: "持久化写入失败：disk full。本次对话仍可继续，但重启后可能丢失记录。",
+    },
+  ]);
 });
