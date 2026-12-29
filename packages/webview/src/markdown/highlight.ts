@@ -24,6 +24,7 @@ import php from "highlight.js/lib/languages/php";
 import ruby from "highlight.js/lib/languages/ruby";
 import lua from "highlight.js/lib/languages/lua";
 import makefile from "highlight.js/lib/languages/makefile";
+import hljs from "highlight.js/lib/core";
 
 export const HIGHLIGHT_LANGUAGES = {
   javascript,
@@ -105,3 +106,72 @@ export const LANGUAGE_LABELS: Record<string, string> = {
   text: "Text",
   plaintext: "Text",
 };
+
+/** Mermaid 轻量语法定义，用于图形卡片「代码」视图的语法高亮 */
+const mermaidLanguage = () => ({
+  name: "Mermaid",
+  keywords: {
+    keyword:
+      "flowchart graph sequenceDiagram stateDiagram stateDiagram-v2 classDiagram erDiagram mindmap gantt pie journey subgraph end participant actor loop alt else opt par and rect note over left of right direction TD TB LR RL BT click classDef class style linkStyle accTitle accDescr",
+  },
+  contains: [
+    { className: "comment", begin: /%%/, end: /$/ },
+    { className: "string", begin: /"[^"]*"/ },
+    {
+      className: "symbol",
+      begin: /---|-->|-.->|==>|->>|-->>|--x|--o|--\|/,
+      relevance: 0,
+    },
+    { className: "type", begin: /\[[^\]]*\]|\{[^}]*\}|\(\([^)]*\)\)/ },
+  ],
+});
+
+/** Graphviz DOT 轻量语法定义 */
+const dotLanguage = () => ({
+  name: "DOT",
+  keywords: {
+    keyword: "strict graph digraph subgraph node edge",
+    literal: "true false",
+  },
+  contains: [
+    hljs.C_LINE_COMMENT_MODE,
+    hljs.C_BLOCK_COMMENT_MODE,
+    { className: "string", begin: /"/, end: /"/ },
+    { className: "symbol", begin: /->|--/ },
+    { className: "attr", begin: /\[[^\]]*\]/ },
+  ],
+});
+
+let visualHighlighterRegistered = false;
+function ensureVisualHighlighter(): void {
+  if (visualHighlighterRegistered) {
+    return;
+  }
+  visualHighlighterRegistered = true;
+  for (const [name, language] of Object.entries(HIGHLIGHT_LANGUAGES)) {
+    hljs.registerLanguage(name, language as never);
+  }
+  hljs.registerLanguage("mermaid", mermaidLanguage as never);
+  hljs.registerLanguage("dot", dotLanguage as never);
+}
+
+function escapeHtmlSource(source: string): string {
+  return source
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+/** 对图形卡片源码视图做语法高亮；未知语言回退为纯文本转义 */
+export function highlightVisualCode(code: string, language?: string): string {
+  ensureVisualHighlighter();
+  const normalized = language?.trim().toLowerCase();
+  if (normalized && hljs.getLanguage(normalized)) {
+    try {
+      return hljs.highlight(code, { language: normalized, ignoreIllegals: true }).value;
+    } catch {
+      // 高亮失败时回退纯文本
+    }
+  }
+  return escapeHtmlSource(code);
+}

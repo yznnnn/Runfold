@@ -3,10 +3,18 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
-import { Check, Copy, Maximize2, RefreshCw } from "lucide-react";
+import { Check, Copy, Download, FileCode, ImageDown, Maximize2, RefreshCw } from "lucide-react";
+import { highlightVisualCode } from "../markdown/highlight";
+import {
+  downloadPngSnapshot,
+  downloadSvgSnapshot,
+  extractSvgMarkup,
+  hasSvgSnapshot,
+} from "./snapshot-actions";
 import { readVisualPalette, useVisualTheme } from "./theme";
 import type { MountResult, VisualRenderer } from "./types";
 import { VisualZoomModal } from "./VisualZoomModal";
@@ -16,6 +24,7 @@ export const VisualStreamingContext = createContext(false);
 
 type RenderStatus = "loading" | "ready" | "error";
 type ViewMode = "visual" | "code";
+type CopiedKind = "code" | "svg" | null;
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -53,7 +62,7 @@ export function VisualBlock({
   const [snapshot, setSnapshot] = useState<string | null>(null);
   const [visible, setVisible] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
-  const [copied, setCopied] = useState(false);
+  const [copiedKind, setCopiedKind] = useState<CopiedKind>(null);
   const [zoomOpen, setZoomOpen] = useState(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -201,16 +210,47 @@ export function VisualBlock({
       });
   }, [isStreaming, visible, renderer, theme, retryNonce, code, cleanupCurrent]);
 
-  const handleCopy = async () => {
-    if (!code) {
-      return;
-    }
-    if (!(await copyText(code))) {
-      return;
-    }
-    setCopied(true);
+  const highlightedCode = useMemo(
+    () => highlightVisualCode(code, renderer.codeLanguage),
+    [code, renderer.codeLanguage],
+  );
+  const svgAvailable = useMemo(() => hasSvgSnapshot(snapshot), [snapshot]);
+  const baseName = renderer.language.replace(/^runfoldviz-/, "runfold-");
+
+  const markCopied = (kind: Exclude<CopiedKind, null>) => {
+    setCopiedKind(kind);
     window.clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = window.setTimeout(() => setCopied(false), 1500);
+    copyTimerRef.current = window.setTimeout(() => setCopiedKind(null), 1500);
+  };
+
+  const handleCopy = async () => {
+    if (!code || !(await copyText(code))) {
+      return;
+    }
+    markCopied("code");
+  };
+
+  const handleCopySvg = async () => {
+    const svg = extractSvgMarkup(snapshot);
+    if (!svg || !(await copyText(svg))) {
+      return;
+    }
+    markCopied("svg");
+  };
+
+  const handleDownloadSvg = () => {
+    if (snapshot) {
+      downloadSvgSnapshot(snapshot, baseName);
+    }
+  };
+
+  const handleDownloadPng = () => {
+    if (!snapshot) {
+      return;
+    }
+    void downloadPngSnapshot(snapshot, baseName, theme === "dark" ? "#1e1e1e" : "#ffffff").catch(
+      () => undefined,
+    );
   };
 
   const handleRetry = () => {
@@ -253,15 +293,52 @@ export function VisualBlock({
               type="button"
               className="visual-action"
               onClick={handleCopy}
-              title={copied ? "已复制" : "复制代码"}
-              aria-label={copied ? "已复制" : "复制代码"}
+              title={copiedKind === "code" ? "已复制" : "复制代码"}
+              aria-label={copiedKind === "code" ? "已复制" : "复制代码"}
             >
-              {copied ? (
+              {copiedKind === "code" ? (
                 <Check size={12} strokeWidth={2} aria-hidden="true" />
               ) : (
                 <Copy size={12} strokeWidth={1.75} aria-hidden="true" />
               )}
             </button>
+            {snapshot && svgAvailable && (
+              <>
+                <button
+                  type="button"
+                  className="visual-action"
+                  onClick={handleCopySvg}
+                  title={copiedKind === "svg" ? "已复制 SVG" : "复制 SVG"}
+                  aria-label={copiedKind === "svg" ? "已复制 SVG" : "复制 SVG"}
+                >
+                  {copiedKind === "svg" ? (
+                    <Check size={12} strokeWidth={2} aria-hidden="true" />
+                  ) : (
+                    <FileCode size={12} strokeWidth={1.75} aria-hidden="true" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="visual-action"
+                  onClick={handleDownloadSvg}
+                  title="下载 SVG"
+                  aria-label="下载 SVG"
+                >
+                  <Download size={12} strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              </>
+            )}
+            {snapshot && (
+              <button
+                type="button"
+                className="visual-action"
+                onClick={handleDownloadPng}
+                title="下载 PNG"
+                aria-label="下载 PNG"
+              >
+                <ImageDown size={12} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            )}
             {snapshot && view === "visual" && (
               <button
                 type="button"
@@ -324,13 +401,19 @@ export function VisualBlock({
         className="visual-source"
         style={{ display: !isStreaming && view === "code" ? "block" : "none" }}
       >
-        <code>{code}</code>
+        <code
+          className="hljs"
+          dangerouslySetInnerHTML={{ __html: highlightedCode }}
+        />
       </pre>
 
       {zoomOpen && snapshot && (
         <VisualZoomModal
           label={renderer.label}
           snapshotHtml={snapshot}
+          renderer={renderer}
+          code={code}
+          theme={theme}
           onClose={() => setZoomOpen(false)}
         />
       )}

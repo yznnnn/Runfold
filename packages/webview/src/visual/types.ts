@@ -31,5 +31,9 @@ export interface VisualRenderer {
   readonly language: string;
   /** 卡片头部展示名，如 "JSXGraph"、"Mermaid" */
   readonly label: string;
+  /** 全屏弹窗内是否以更大尺寸重新挂载交互实例（默认使用静态快照） */
+  readonly supportsInteractiveZoom?: boolean;
+  /** 源码视图语法高亮语言标识（传给 highlight.js，如 javascript、mermaid、dot） */
+  readonly codeLanguage?: string;
   mount(container: HTMLElement, code: string, ctx: RenderContext): Promise<MountResult>;
 }

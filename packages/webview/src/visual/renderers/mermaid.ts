@@ -125,5 +125,6 @@ async function mount(
 export const mermaidRenderer: VisualRenderer = {
   language: "runfoldviz-mermaid",
   label: "Mermaid",
+  codeLanguage: "mermaid",
   mount,
 };
