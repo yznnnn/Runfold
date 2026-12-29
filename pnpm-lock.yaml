@@ -200,7 +200,7 @@ importers:
 
   packages/agent-core: {}
 
-  packages/extension:
+  packages/vscode-extension:
     dependencies:
       playwright-core:
         specifier: 1.66.1

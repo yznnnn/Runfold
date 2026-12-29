@@ -8,7 +8,7 @@
 pnpm run test:office
 ```
 
-测试位于 `packages/webview/test/office/`，使用 Playwright + 本地静态宿主直接加载 `packages/extension/dist/office`，覆盖：
+测试位于 `packages/webview/test/office/`，使用 Playwright + 本地静态宿主直接加载 `packages/vscode-extension/dist/office`，覆盖：
 
 - 三种格式打开、zh-CN 语言包加载、无失败请求/控制台错误
 - 自绘工具栏按格式渲染命令

@@ -9,13 +9,13 @@ import {
 
 test("buildToolCommand 将基础参数序列化为 CLI flags", () => {
   const command = buildToolCommand(
-    JSON.stringify({ glob: "**/*.{ts,tsx}", path: "packages/extension/src", maxResults: 200 }),
+    JSON.stringify({ glob: "**/*.{ts,tsx}", path: "packages/vscode-extension/src", maxResults: 200 }),
   );
   assert.deepEqual(command.tokens, [
     { kind: "flag", text: "--glob" },
     { kind: "value", text: '"**/*.{ts,tsx}"' },
     { kind: "flag", text: "--path" },
-    { kind: "value", text: "packages/extension/src" },
+    { kind: "value", text: "packages/vscode-extension/src" },
     { kind: "flag", text: "--maxResults" },
     { kind: "value", text: "200" },
   ]);

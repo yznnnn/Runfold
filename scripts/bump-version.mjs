@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const extensionDir = path.join(root, "packages", "extension");
+const extensionDir = path.join(root, "packages", "vscode-extension");
 const pkgFile = path.join(extensionDir, "package.json");
 const changelogFile = path.join(extensionDir, "CHANGELOG.md");
 
@@ -60,7 +60,7 @@ if (fs.existsSync(changelogFile)) {
   }
 }
 
-console.log(`[version] packages/extension/package.json: ${previous} → ${next}`);
+console.log(`[version] packages/vscode-extension/package.json: ${previous} → ${next}`);
 if (changelogUpdated) {
   console.log(`[version] CHANGELOG.md 已生成 [${next}] 条目`);
 } else {

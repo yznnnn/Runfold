@@ -107,7 +107,7 @@
 ### 依赖打包
 
 - 在根 `package.json` 增加固定版本的 `playwright-core` 依赖（当前固定为 `1.66.1`）。
-- esbuild 构建扩展时将 `playwright-core` 标记为 external，不直接打进 `extension.js`；构建脚本会把 `node_modules/playwright-core` 复制到 `packages/extension/dist/node_modules/playwright-core`，随 VSIX 一起发布。
+- esbuild 构建扩展时将 `playwright-core` 标记为 external，不直接打进 `extension.js`；构建脚本会把 `node_modules/playwright-core` 复制到 `packages/vscode-extension/dist/node_modules/playwright-core`，随 VSIX 一起发布。
 - 不能直接打进 bundle 的原因：`playwright-core` 运行时会通过 `__dirname` 推断 `packageRoot` 并读取自身 `package.json` 与 `browsers.json`，打包后 `__dirname` 改变会导致初始化失败。
 - 扩展产物 `dist/extension.js` 约 300KB，`dist/node_modules/playwright-core` 约 13.5MB；实测 VSIX 压缩后约 5MB。
 - 插件运行时不执行 `npx`，不依赖网络下载；升级 `playwright-core` 版本随插件版本一起发布。
@@ -304,32 +304,32 @@ type BrowserPanelCommand =
 
 ### 新增文件（已实现）
 
-- `packages/extension/src/browser/manager.ts`：`BrowserManager`，浏览器启动、会话上下文管理、请求拦截、空闲回收、信任状态与连续画面开关。
-- `packages/extension/src/browser/session.ts`：`BrowserSession`，会话生命周期、视口调整、画面帧推送、动作追踪与页面状态广播，对外保留原有方法门面。
-- `packages/extension/src/browser/session-tabs.ts`：`BrowserTabs`，多标签页列表、新建/切换/关闭、context 新页接管与页面关闭后的重建/切换。
-- `packages/extension/src/browser/session-actions.ts`：`BrowserPageActions`，导航、快照/查找、点击/输入/选择/按键/等待/截图、前进/后退/刷新、对话框处理与控制台/网络查询。
-- `packages/extension/src/browser/session-refs.ts`：`RefRegistry`，快照 ref 映射重建、eN 格式与有效性校验、DOM 失效清理与元素定位。
-- `packages/extension/src/browser/telemetry.ts`：`PageTelemetry`，按标签页采集控制台/网络日志、跟踪待处理对话框并驱动动作竞态中断。
-- `packages/extension/src/browser/input.ts`：`InputDispatcher`，人工接管鼠标/滚轮/键盘/文本输入的串行注入队列。
-- `packages/extension/src/browser/screencast.ts`：`PageScreencast`，CDP `Page.startScreencast` 连续帧采集、ack 背压与帧率控制、页面切换/关闭清理。
-- `packages/extension/src/browser/launcher.ts`：按平台探测系统浏览器可执行文件。
-- `packages/extension/src/browser/snapshot.ts`：基于可见 DOM 遍历的页面结构序列化、查找过滤与 ref 注册。
-- `packages/extension/src/tools/browser/`：`tools.ts` 为工具集门面，`specs.ts` 声明 `browser_*` 工具规格，`runtime.ts` 提供会话获取、投影面板准备与信任审批共享运行时，`interaction-tools.ts` 注册页面交互工具（navigate / snapshot / click / type / select_option / press_key / wait_for / screenshot / back），`inspection-tools.ts` 注册查找、标签页、控制台/网络与对话框工具，`format.ts` 提供纯参数校验与结果格式化。
-- `packages/extension/src/browser/panel.ts`：编辑器 WebviewPanel 管理与消息桥接、事件缓存、标题同步、可见性驱动的连续画面启停与面板恢复。
-- `packages/protocol/src/browser.ts`：扩展与浏览器 Webview 的消息类型（原 `packages/extension/src/browser/protocol.ts`，已移入共享协议包 `@runfold/protocol`）。
-- `packages/extension/src/browser/security.ts`：URL 协议校验与云元数据/链路本地地址拦截。
-- `packages/extension/src/browser/settings.ts`：统一 `settings.json` 中 `browser` 域的开关读写。
+- `packages/vscode-extension/src/browser/manager.ts`：`BrowserManager`，浏览器启动、会话上下文管理、请求拦截、空闲回收、信任状态与连续画面开关。
+- `packages/vscode-extension/src/browser/session.ts`：`BrowserSession`，会话生命周期、视口调整、画面帧推送、动作追踪与页面状态广播，对外保留原有方法门面。
+- `packages/vscode-extension/src/browser/session-tabs.ts`：`BrowserTabs`，多标签页列表、新建/切换/关闭、context 新页接管与页面关闭后的重建/切换。
+- `packages/vscode-extension/src/browser/session-actions.ts`：`BrowserPageActions`，导航、快照/查找、点击/输入/选择/按键/等待/截图、前进/后退/刷新、对话框处理与控制台/网络查询。
+- `packages/vscode-extension/src/browser/session-refs.ts`：`RefRegistry`，快照 ref 映射重建、eN 格式与有效性校验、DOM 失效清理与元素定位。
+- `packages/vscode-extension/src/browser/telemetry.ts`：`PageTelemetry`，按标签页采集控制台/网络日志、跟踪待处理对话框并驱动动作竞态中断。
+- `packages/vscode-extension/src/browser/input.ts`：`InputDispatcher`，人工接管鼠标/滚轮/键盘/文本输入的串行注入队列。
+- `packages/vscode-extension/src/browser/screencast.ts`：`PageScreencast`，CDP `Page.startScreencast` 连续帧采集、ack 背压与帧率控制、页面切换/关闭清理。
+- `packages/vscode-extension/src/browser/launcher.ts`：按平台探测系统浏览器可执行文件。
+- `packages/vscode-extension/src/browser/snapshot.ts`：基于可见 DOM 遍历的页面结构序列化、查找过滤与 ref 注册。
+- `packages/vscode-extension/src/tools/browser/`：`tools.ts` 为工具集门面，`specs.ts` 声明 `browser_*` 工具规格，`runtime.ts` 提供会话获取、投影面板准备与信任审批共享运行时，`interaction-tools.ts` 注册页面交互工具（navigate / snapshot / click / type / select_option / press_key / wait_for / screenshot / back），`inspection-tools.ts` 注册查找、标签页、控制台/网络与对话框工具，`format.ts` 提供纯参数校验与结果格式化。
+- `packages/vscode-extension/src/browser/panel.ts`：编辑器 WebviewPanel 管理与消息桥接、事件缓存、标题同步、可见性驱动的连续画面启停与面板恢复。
+- `packages/protocol/src/browser.ts`：扩展与浏览器 Webview 的消息类型（原 `packages/vscode-extension/src/browser/protocol.ts`，已移入共享协议包 `@runfold/protocol`）。
+- `packages/vscode-extension/src/browser/security.ts`：URL 协议校验与云元数据/链路本地地址拦截。
+- `packages/vscode-extension/src/browser/settings.ts`：统一 `settings.json` 中 `browser` 域的开关读写。
 - `packages/webview/src/browser/main.tsx`、`BrowserView.tsx`、`BrowserToolbar.tsx`、`useFrameRenderer.ts`、`useInputBridge.ts`、`frame.ts`、`browserApi.ts`、`browser.css`：独立浏览器投影前端入口；`main.tsx` 持久化 `sessionId` 供面板恢复；`useFrameRenderer` 负责帧解码/绘制/尺寸监听，`useInputBridge` 负责人工接管输入桥，`BrowserToolbar` 负责地址栏与导航按钮。
-- `packages/extension/test/browser-security.test.mjs`：URL 校验与请求拦截单元测试。
-- `packages/extension/test/browser-refs.test.mjs`：ref 注册表映射重建、格式与失效校验单元测试。
-- `packages/extension/test/browser-tool-format.test.mjs`：浏览器工具参数校验与结果格式化单元测试。
+- `packages/vscode-extension/test/browser-security.test.mjs`：URL 校验与请求拦截单元测试。
+- `packages/vscode-extension/test/browser-refs.test.mjs`：ref 注册表映射重建、格式与失效校验单元测试。
+- `packages/vscode-extension/test/browser-tool-format.test.mjs`：浏览器工具参数校验与结果格式化单元测试。
 
 ### 修改文件（已实现）
 
 - `package.json`：新增固定版本 `playwright-core` 依赖；新增 `test:browser`、`test:browser-refs` 与 `test:browser-tools` 脚本。
 - `scripts/build.mjs`：新增浏览器 Webview 构建入口（产物 `dist/browser.js`、`dist/browser.css`）；复制 `playwright-core` 到 `dist/node_modules`。
-- `packages/extension/src/browser/bridge.ts`：`BrowserBridge` 内部初始化 `BrowserManager` / `BrowserPanelManager` / 开关设置，处理能力管理开关与状态、打开浏览器面板、投影命令路由、会话删除/关闭与扩展停用时清理；`extension-coordinator.ts` 仅负责装配，并通过回调在开关变化后刷新会话能力与广播；`extension.ts` 仅负责激活入口与注册。
-- `packages/agent-core/src/capability.ts`、`system-prompt.ts`：系统提示词由内核骨架与能力片段（`toolLines` / `rules` / `sections`）拼装，不再为单个能力开布尔选项；浏览器片段位于 `packages/extension/src/tools/browser/prompt.ts`。
+- `packages/vscode-extension/src/browser/bridge.ts`：`BrowserBridge` 内部初始化 `BrowserManager` / `BrowserPanelManager` / 开关设置，处理能力管理开关与状态、打开浏览器面板、投影命令路由、会话删除/关闭与扩展停用时清理；`extension-coordinator.ts` 仅负责装配，并通过回调在开关变化后刷新会话能力与广播；`extension.ts` 仅负责激活入口与注册。
+- `packages/agent-core/src/capability.ts`、`system-prompt.ts`：系统提示词由内核骨架与能力片段（`toolLines` / `rules` / `sections`）拼装，不再为单个能力开布尔选项；浏览器片段位于 `packages/vscode-extension/src/tools/browser/prompt.ts`。
 - `packages/protocol/src/ui.ts`：新增 `BrowserCapabilityInfo`、`CapabilitiesSnapshot.browser` 与 `set_browser_enabled` 消息类型（原先暂存于 `packages/agent-core/src/types.ts`，已移入共享协议包）。
 - `packages/webview/src/App.tsx`：能力管理视图增加“浏览器控制”卡片、开关与检测结果展示。
 

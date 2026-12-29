@@ -169,7 +169,7 @@ packages/llm/src/
 
 ### 4. Capability 能力机制
 
-相关代码：`packages/agent-core/src/capability.ts`、`tool-registry.ts`、`packages/extension/src/tools/registry.ts`。
+相关代码：`packages/agent-core/src/capability.ts`、`tool-registry.ts`、`packages/vscode-extension/src/tools/registry.ts`。
 
 工具不再只是“一个函数”，而是和提示词片段、启用条件一起组织为能力：
 
@@ -203,7 +203,7 @@ Capability
 
 ### 1. ExtensionCoordinator 职责膨胀（高）
 
-文件：`packages/extension/src/extension-coordinator.ts`，审查时约 841 行，已经承担了：
+文件：`packages/vscode-extension/src/extension-coordinator.ts`，审查时约 841 行，已经承担了：
 
 - 模块初始化与依赖装配
 - 配置管理与模型来源管理
@@ -285,17 +285,17 @@ AgentSession.messages
 
 审查中识别的具体风险：
 
-**4.1 回复结束后立即发送，可能丢失消息。** `packages/extension/src/session/run/prompt-runner.ts` 在 `runtime.busy` 时直接 `return`；而 `AgentSession` 发出 `done` 事件后，前端可能已将忙碌状态解除，宿主却还在 `await recorder.flush()`。理论上会出现：前端允许发送 → 用户立即提交下一条 → 宿主仍在等持久化 → 消息被静默丢弃，而输入框已被清空。
+**4.1 回复结束后立即发送，可能丢失消息。** `packages/vscode-extension/src/session/run/prompt-runner.ts` 在 `runtime.busy` 时直接 `return`；而 `AgentSession` 发出 `done` 事件后，前端可能已将忙碌状态解除，宿主却还在 `await recorder.flush()`。理论上会出现：前端允许发送 → 用户立即提交下一条 → 宿主仍在等持久化 → 消息被静默丢弃，而输入框已被清空。
 
-**4.2 取消工具审批可能留下不完整的模型历史。** `packages/agent-core/src/agent.ts` 在发起审批前已经将带 `toolCalls` 的 assistant 消息写入内存；如果等待审批时取消，会直接以 `aborted` 返回，内存中可能缺少对应的 `tool` 结果。与此同时，`packages/extension/src/session/store/replay.ts` 在重建模型历史时会跳过中断步骤。于是**“中止后直接继续对话”与“关闭后重新打开再继续”可能送给模型不同的上下文**。
+**4.2 取消工具审批可能留下不完整的模型历史。** `packages/agent-core/src/agent.ts` 在发起审批前已经将带 `toolCalls` 的 assistant 消息写入内存；如果等待审批时取消，会直接以 `aborted` 返回，内存中可能缺少对应的 `tool` 结果。与此同时，`packages/vscode-extension/src/session/store/replay.ts` 在重建模型历史时会跳过中断步骤。于是**“中止后直接继续对话”与“关闭后重新打开再继续”可能送给模型不同的上下文**。
 
-**4.3 中止 Agent 不代表中止正在执行的命令。** `AbortSignal` 已传递给模型、Web 工具和 MCP 等，但命令执行接口目前只传超时，`packages/extension/src/host/command.ts` 主要依靠超时终止进程，用户点击停止后某些命令可能仍在运行。
+**4.3 中止 Agent 不代表中止正在执行的命令。** `AbortSignal` 已传递给模型、Web 工具和 MCP 等，但命令执行接口目前只传超时，`packages/vscode-extension/src/host/command.ts` 主要依靠超时终止进程，用户点击停止后某些命令可能仍在运行。
 
 建议为一次对话建立明确的运行生命周期，由宿主维护权威状态，UI 依据宿主状态更新；引入 `sessionId` / `turnId` / `runId`，并为每次提交提供接受或拒绝的明确反馈。不一定需要状态机框架，使用 TypeScript 联合类型和显式状态转换函数即可。详细设计见第五章。
 
 ### 5. 安全边界需要专项治理（最高）
 
-**5.1 模型 API Key 可能被跨厂商使用。** `packages/extension/src/tools/web/index.ts` 中，搜索 API Key 未独立配置时会回退到当前模型的 API Key；而内置搜索提供商 `packages/extension/src/tools/web/search.ts` 使用 DeepSeek 地址。这意味着当前激活的是其他厂商或自定义网关时，启用内置 DeepSeek 搜索后，该来源的模型凭据可能被发送至 DeepSeek 服务。这是根据源码确认的请求路径风险，不表示已经发生泄露。建议搜索凭据与模型凭据默认隔离，只有明确属于同一受信任服务时才允许复用，未配置时禁用工具并说明原因。
+**5.1 模型 API Key 可能被跨厂商使用。** `packages/vscode-extension/src/tools/web/index.ts` 中，搜索 API Key 未独立配置时会回退到当前模型的 API Key；而内置搜索提供商 `packages/vscode-extension/src/tools/web/search.ts` 使用 DeepSeek 地址。这意味着当前激活的是其他厂商或自定义网关时，启用内置 DeepSeek 搜索后，该来源的模型凭据可能被发送至 DeepSeek 服务。这是根据源码确认的请求路径风险，不表示已经发生泄露。建议搜索凭据与模型凭据默认隔离，只有明确属于同一受信任服务时才允许复用，未配置时禁用工具并说明原因。
 
 **5.2 凭据目前明文存储。** `settings.json` 的 `secrets` 域（API Key 与 SIWC OAuth 凭据）是便于本地实验的折中。长期看建议抽象 `CredentialStore` 接口（读取、写入、删除），底层按运行环境选择 SecretStorage 或受保护存储，业务模块不依赖具体存放位置。
 
@@ -408,7 +408,7 @@ extension     → agent-runtime、llm、protocol、agent-core（组装依赖）
 | `tools/registry.ts`、`tools/inventory.ts` | 能力选择、可用原因、权限与快照 | 各类工具发现、连接和具体实现 |
 | `extension-coordinator.ts` | 按变化原因分离模型来源、目录、额度和能力服务 | 激活、依赖装配、宿主资源生命周期 |
 
-表中路径相对 `packages/extension/src/`。按职责移出逻辑，不建议将整个 `session/` 目录原样搬到新包。
+表中路径相对 `packages/vscode-extension/src/`。按职责移出逻辑，不建议将整个 `session/` 目录原样搬到新包。
 
 同时逐步收窄内核边界：让文件、搜索和命令工具在创建时获得所需的工作区接口，减少 `AgentHost` 对具体工具的了解。将 `AgentConfig` 中的搜索厂商、模型参数，以及 `session-log.ts` 中的索引和磁盘格式逐步归还给使用它们的模块。只为跨边界的行为建立接口，不要求每个类都有对应接口。
 
@@ -608,7 +608,7 @@ extension     → agent-runtime、llm、protocol、agent-core（组装依赖）
 | 输出预算 | 模型适配器可读取 `params.maxOutputTokens`，`session/runtime/session-runtime.ts` 创建内核和 `session/run/prompt-runner.ts` 切换配置时未同步该输出预留参数 | 明确有效输出参数和上下文预算的换算及上限；验证新建、切换来源、恢复会话三条路径 |
 | 凭据存储 | 当前 API Key 与 SIWC 凭据明文存放在 `settings.json` 的 `secrets` 域，直接备份数据目录可能包含敏感信息 | 隔离凭据读写接口，评估目标宿主的 SecretStorage 或其他受保护存储；迁移前验证权限、失败恢复和备份排除规则 |
 
-表中未以 `packages/` 开头的源码路径相对 `packages/extension/src/`。以上测试应补充现有内核、模型适配器、日志解析和 Webview reducer 单元测试，特别关注跨模块组合后的行为。本节所列行号和规模均为 2026-12-26 审查基线时的观测，后续重构后应复核。
+表中未以 `packages/` 开头的源码路径相对 `packages/vscode-extension/src/`。以上测试应补充现有内核、模型适配器、日志解析和 Webview reducer 单元测试，特别关注跨模块组合后的行为。本节所列行号和规模均为 2026-12-26 审查基线时的观测，后续重构后应复核。
 
 ## 附录 B：配套文档
 

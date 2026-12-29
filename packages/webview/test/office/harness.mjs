@@ -6,11 +6,11 @@ import { createRequire } from "node:module";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const repoRoot = path.resolve(here, "../../../..");
-export const distRoot = path.join(repoRoot, "packages/extension/dist");
+export const distRoot = path.join(repoRoot, "packages/vscode-extension/dist");
 export const fixtureDir = path.join(here, "fixtures");
 export const screenshotDir = process.env.OFFICE_E2E_SCREENSHOTS || "";
 
-const require = createRequire(path.join(repoRoot, "packages/extension/package.json"));
+const require = createRequire(path.join(repoRoot, "packages/vscode-extension/package.json"));
 const { chromium } = require("playwright-core");
 
 const MIME = {
@@ -143,7 +143,7 @@ function createServer() {
 
 export async function startHarness() {
   if (!fs.existsSync(path.join(distRoot, "office/main.js"))) {
-    throw new Error("缺少构建产物 packages/extension/dist/office/main.js，请先执行 pnpm run build");
+    throw new Error("缺少构建产物 packages/vscode-extension/dist/office/main.js，请先执行 pnpm run build");
   }
   const { server, requested } = createServer();
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));

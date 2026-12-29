@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const extensionDir = path.join(root, "packages", "extension");
+const extensionDir = path.join(root, "packages", "vscode-extension");
 const outDir = path.join(root, "release");
 const { version } = JSON.parse(fs.readFileSync(path.join(extensionDir, "package.json"), "utf8"));
 const outFile = path.join(outDir, `runfold-${version}.vsix`);

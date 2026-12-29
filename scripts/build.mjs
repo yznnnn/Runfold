@@ -5,10 +5,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const distDir = path.join(root, "packages", "extension", "dist");
+const distDir = path.join(root, "packages", "vscode-extension", "dist");
 const watch = process.argv.includes("--watch");
 const webviewRequire = createRequire(path.join(root, "packages", "webview", "package.json"));
-const extensionRequire = createRequire(path.join(root, "packages", "extension", "package.json"));
+const extensionRequire = createRequire(path.join(root, "packages", "vscode-extension", "package.json"));
 
 /** 按使用方包的解析结果定位依赖真实目录（兼容 pnpm 符号链接布局） */
 function resolvePackageDir(localRequire, name) {
@@ -294,7 +294,7 @@ if (!watch) {
 
 /** @type {import("esbuild").BuildOptions} */
 const extensionOptions = {
-  entryPoints: [path.join(root, "packages/extension/src/extension.ts")],
+  entryPoints: [path.join(root, "packages/vscode-extension/src/extension.ts")],
   bundle: true,
   platform: "node",
   format: "cjs",
@@ -307,7 +307,7 @@ const extensionOptions = {
 
 /** @type {import("esbuild").BuildOptions} */
 const officePeerOptions = {
-  entryPoints: [path.join(root, "packages/extension/src/office/peer.ts")],
+  entryPoints: [path.join(root, "packages/vscode-extension/src/office/peer.ts")],
   bundle: true,
   platform: "node",
   format: "esm",
@@ -320,7 +320,7 @@ const officePeerOptions = {
 
 /** @type {import("esbuild").BuildOptions} */
 const serverOptions = {
-  entryPoints: [path.join(root, "packages/extension/src/mcp/servers/websearch.ts")],
+  entryPoints: [path.join(root, "packages/vscode-extension/src/mcp/servers/websearch.ts")],
   bundle: true,
   platform: "node",
   format: "cjs",
@@ -332,7 +332,7 @@ const serverOptions = {
 
 /** @type {import("esbuild").BuildOptions} */
 const speechWorkerOptions = {
-  entryPoints: [path.join(root, "packages/extension/src/speech/worker.ts")],
+  entryPoints: [path.join(root, "packages/vscode-extension/src/speech/worker.ts")],
   bundle: true,
   platform: "node",
   format: "cjs",

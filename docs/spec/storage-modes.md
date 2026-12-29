@@ -525,24 +525,24 @@ GET /api/v1/settings
 
 | 模块 | 职责 |
 |---|---|
-| `packages/extension/src/instance-config.ts` | 读取 / 写入 `instance.json`、生成默认值与 `machineKey`、校验路径与地址、解析当前模式活跃 `dataDir`、初始化目录结构、读写 SecretStorage 令牌 |
-| `packages/extension/src/remote/http-client.ts` | 客户端 HTTP 客户端：Bearer token、超时、ETag / 条件头、错误码映射、JSON / 字节请求 |
-| `packages/extension/src/remote/sync-service.ts` | 客户端连接与同步编排：settings / skills / index 刷新、缓存失效与变更通知、machines 注册、resources 清单获取与离线状态；不包含配置写回 |
-| `packages/extension/src/server/http-server.ts` | 服务器模式内嵌 HTTP 服务：监听、路由分发、鉴权、请求体限制、路径校验、优雅关闭 |
-| `packages/extension/src/server/routes.ts` | 第 7.4 节各 API 实现：只读配置 / 技能 / 资源接口、机器命名空间会话写入接口、注册与语音模型下载管理接口，复用 `SettingsStore` / `SessionStore` 文件格式与原子写工具 |
-| `packages/extension/src/server/archive.ts` | 归档只读扫描与汇总、JSONL 摘要重建 |
-| `packages/extension/src/server/admin/` | `/admin` 静态页面与回放脚本（构建到 `dist/`） |
+| `packages/vscode-extension/src/instance-config.ts` | 读取 / 写入 `instance.json`、生成默认值与 `machineKey`、校验路径与地址、解析当前模式活跃 `dataDir`、初始化目录结构、读写 SecretStorage 令牌 |
+| `packages/vscode-extension/src/remote/http-client.ts` | 客户端 HTTP 客户端：Bearer token、超时、ETag / 条件头、错误码映射、JSON / 字节请求 |
+| `packages/vscode-extension/src/remote/sync-service.ts` | 客户端连接与同步编排：settings / skills / index 刷新、缓存失效与变更通知、machines 注册、resources 清单获取与离线状态；不包含配置写回 |
+| `packages/vscode-extension/src/server/http-server.ts` | 服务器模式内嵌 HTTP 服务：监听、路由分发、鉴权、请求体限制、路径校验、优雅关闭 |
+| `packages/vscode-extension/src/server/routes.ts` | 第 7.4 节各 API 实现：只读配置 / 技能 / 资源接口、机器命名空间会话写入接口、注册与语音模型下载管理接口，复用 `SettingsStore` / `SessionStore` 文件格式与原子写工具 |
+| `packages/vscode-extension/src/server/archive.ts` | 归档只读扫描与汇总、JSONL 摘要重建 |
+| `packages/vscode-extension/src/server/admin/` | `/admin` 静态页面与回放脚本（构建到 `dist/`） |
 
 改造：
 
 | 模块 | 改动 |
 |---|---|
-| [extension-coordinator.ts](../../packages/extension/src/extension-coordinator.ts) | 启动读取 `instance.json`、解析活跃 `dataDir`；按模式注入本地 / 远程实现；服务器模式启动 / 关闭 HTTP；客户端模式初始化同步服务，维护在线状态并转发配置变更通知（触发各 store 重新加载与界面刷新） |
-| [settings-store.ts](../../packages/extension/src/settings-store.ts) | 支持外部传入 `dataDir`；客户端模式为只读缓存（`update` 拒绝并抛出明确错误，外部 `refresh` 替换缓存并发出变更事件，不执行旧数据迁移 / 写盘）；本地 / 服务器模式保持直接原子写 |
-| [session-store.ts](../../packages/extension/src/session/store/session-store.ts) | 会话根路径改为 `sessions/<machineKey>/<workspaceKey>`；客户端模式读写通过远程同步层（缓存 + 服务器先写 + 对账）；本地 / 服务器模式保持本地文件实现；缓存初始化不触发远端写或迁移 |
-| [config-store.ts](../../packages/extension/src/config-store.ts) | 接口不变；客户端模式下写操作被 `SettingsStore` 拒绝并透传错误，读操作使用刷新后的缓存 |
-| [speech-service.ts](../../packages/extension/src/speech/speech-service.ts)、[model-download.ts](../../packages/extension/src/speech/model-download.ts) | 支持资源来源优先级（客户端模式：服务器清单 / 文件 → 上游地址）；资源目录跟随活跃 `dataDir` |
-| [skills/manager.ts](../../packages/extension/src/skills/manager.ts) | 客户端模式从缓存目录扫描，配合技能同步服务刷新清单并响应配置变更通知；扫描规则不变 |
+| [extension-coordinator.ts](../../packages/vscode-extension/src/extension-coordinator.ts) | 启动读取 `instance.json`、解析活跃 `dataDir`；按模式注入本地 / 远程实现；服务器模式启动 / 关闭 HTTP；客户端模式初始化同步服务，维护在线状态并转发配置变更通知（触发各 store 重新加载与界面刷新） |
+| [settings-store.ts](../../packages/vscode-extension/src/settings-store.ts) | 支持外部传入 `dataDir`；客户端模式为只读缓存（`update` 拒绝并抛出明确错误，外部 `refresh` 替换缓存并发出变更事件，不执行旧数据迁移 / 写盘）；本地 / 服务器模式保持直接原子写 |
+| [session-store.ts](../../packages/vscode-extension/src/session/store/session-store.ts) | 会话根路径改为 `sessions/<machineKey>/<workspaceKey>`；客户端模式读写通过远程同步层（缓存 + 服务器先写 + 对账）；本地 / 服务器模式保持本地文件实现；缓存初始化不触发远端写或迁移 |
+| [config-store.ts](../../packages/vscode-extension/src/config-store.ts) | 接口不变；客户端模式下写操作被 `SettingsStore` 拒绝并透传错误，读操作使用刷新后的缓存 |
+| [speech-service.ts](../../packages/vscode-extension/src/speech/speech-service.ts)、[model-download.ts](../../packages/vscode-extension/src/speech/model-download.ts) | 支持资源来源优先级（客户端模式：服务器清单 / 文件 → 上游地址）；资源目录跟随活跃 `dataDir` |
+| [skills/manager.ts](../../packages/vscode-extension/src/skills/manager.ts) | 客户端模式从缓存目录扫描，配合技能同步服务刷新清单并响应配置变更通知；扫描规则不变 |
 
 ## 12. 安全与隐私
 

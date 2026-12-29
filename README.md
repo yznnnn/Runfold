@@ -68,7 +68,7 @@ packages/              # pnpm workspace，各包依赖与公共导出见各自 p
     src/provider-api/  # 上游目录与额度接口：DeepSeek/MiniMax/SIWC 模型列表、MiniMax M Plan 额度
     src/shared/        # 跨协议公共能力：错误归一化与调试日志
   protocol/            # @runfold/protocol：扩展宿主与 Webview 的共享契约：ui.ts（会话/视图消息与快照）、browser.ts（浏览器面板协议）
-  extension/           # runfold：VS Code 扩展 + 组合根（AgentHost 适配、面板宿主、能力装配）
+  vscode-extension/    # runfold：VS Code 扩展 + 组合根（AgentHost 适配、面板宿主、能力装配）
     src/extension.ts   # 扩展激活入口：注册侧边栏视图、会话/浏览器面板序列化器与命令
     src/extension-coordinator.ts # 组合根：装配管理器与 store，负责初始化、能力装配与广播、配置保存、余额刷新
     src/browser/bridge.ts # 浏览器子系统门面：BrowserManager / BrowserPanelManager / 开关与投影命令路由
@@ -218,7 +218,7 @@ docker run -d --name runfold-ubuntu26 -p 41881:8080 -v "${PWD}\release:/mnt/rele
 
 ```powershell
 pnpm run typecheck     # TypeScript 类型检查
-pnpm run build         # 构建扩展与 Webview 到 packages/extension/dist
+pnpm run build         # 构建扩展与 Webview 到 packages/vscode-extension/dist
 pnpm run watch         # 监听构建
 pnpm run package       # 构建并打包 release/runfold-<version>.vsix
 pnpm run install:ext   # 安装当前版本 VSIX 到本地 code-server

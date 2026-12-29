@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { TASKS } from "../evals/windows-skill/tasks.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const SKILL_DIR = path.join(ROOT, "packages", "extension", "skills", "windows-shell");
+const SKILL_DIR = path.join(ROOT, "packages", "vscode-extension", "skills", "windows-shell");
 const DEFAULT_DATA_DIR = path.join(
   ROOT,
   "dev",
