@@ -155,13 +155,14 @@ board.create('text', [-1, -2.5, () => '变换后长度 = ' + (a.Value() * Math.s
 - `() => ...` 函数式动态坐标是 JSXGraph 原生惯用写法，滑块拖动联动完全由 JSXGraph 引擎内部驱动，无需模型编写定时器或事件循环；
 - 宿主 wrapper 对 `@bbox` 做顺序容错：若解析出的 `top < bottom`，自动交换上下边界，防止模型写反导致图形落到视野之外。
 
-### 5.3 后续类型的扩展方式（候选，不在首批强制范围）
+### 5.3 已扩展的渲染类型
 
-新增类型只需新增一个 `VisualRenderer` 适配器、注册一行、补一份 `references/` 文档，模型侧依然是 ```` ```runfoldViz-xxx ```` + 对应代码：
+新增类型只需新增一个 `VisualRenderer` 适配器、注册一行、补一份 `references/` 文档，模型侧依然是 ```` ```runfoldViz-xxx ```` + 对应代码。除首批 Mermaid / JSXGraph 外，现已实现：
 
-- **`runfoldViz-dot`（代码模块依赖图）**：模型写原生 Graphviz DOT 文本，适配器通过 `@hpcc-js/wasm-graphviz`（WASM 内嵌单文件约 630KB，纯浏览器运行、毫秒级布局）渲染 SVG，外层叠加缩放平移与“点击节点高亮上下游依赖”交互。相比 Mermaid 的 Dagre 分层布局，`dot` 更擅长代码依赖常见的多枢纽、成环和 `subgraph cluster` 分簇场景。
-- **关系网络图（历史人物关系等）**：接入 Cytoscape.js 等图网络引擎，提供力导向/同心圆自动布局与点击人物高亮邻居交互。
-- **3D 场景（空间线性变换、三维几何）**：在共享 JS 沙箱底座中预置 Three.js 与轨道相机控制，模型写原生 3D 场景代码或受控场景脚本，生命周期结束时调用 `renderer.dispose()` 释放 WebGL 上下文。
+- **`runfoldViz-dot`（代码模块依赖图）**：模型写原生 Graphviz DOT 文本，适配器通过 `@hpcc-js/wasm-graphviz`（WASM 内嵌单文件，纯浏览器离线运行）渲染 SVG，并对 SVG 做脚本、外链与事件属性清理；支持 `PALETTE.*` 属性占位符替换与主题默认样式注入。外层支持复制 SVG、下载 SVG/PNG 与全屏查看。
+- **`runfoldViz-cytoscape`（关系网络图）**：复用共享 JS 沙箱底座预置 Cytoscape.js，注入已初始化的 `cy`、默认主题样式与自动 `breadthfirst` 布局；模型通过 `cy.add`、`cy.layout`、`cy.on('tap', ...)` 实现力导向/同心圆布局与点击高亮邻居；快照为静态 PNG（`<img>`）参与全屏与导出。
+- **`runfoldViz-echarts`（数据图表）**：沙箱内预置 ECharts（SVG 渲染器）与主题色板注入，模型调用 `chart.setOption(...)` 输出柱状/折线/饼图/散点图；SVG 快照用于复制、下载与导出，全屏弹窗支持交互重挂。
+- **`runfoldViz-three`（3D 场景）**：共享沙箱内预置 Three.js 场景、相机、`OrbitControls` 与基础灯光，模型直接向 `scene` 添加几何体或箭头；宿主负责持续渲染、`renderer.dispose()` 与 WebGL 上下文释放，快照为 PNG。
 
 ## 六、JSXGraph 原生 JS 的沙箱执行方案（共享 JS 沙箱底座）
 
@@ -171,7 +172,7 @@ board.create('text', [-1, -2.5, () => '变换后长度 = ' + (a.Value() * Math.s
 
 ### 6.2 iframe 形态与 CSP（两道防线缺一不可）
 
-1. **加载方式**：构建 `dist/visual/frame.mjs`，导出一个内嵌预装 JSXGraph 与通信 wrapper 的沙箱 HTML 模板。父层通过动态 `import()` 加载模板（子资源请求可被 webview Service Worker 正常代理），再用 `iframe.srcdoc` 注入模板。
+1. **加载方式**：为每个 JS 引擎构建独立的沙箱模板模块（`frame.mjs`、`cytoscape-frame.mjs`、`echarts-frame.mjs`、`three-frame.mjs`），导出内嵌预装引擎与共享通信 wrapper 的 HTML 模板。父层通过动态 `import()` 加载模板（子资源请求可被 webview Service Worker 正常代理），再用 `iframe.srcdoc` 注入模板。
    - **不能把 `webview.asWebviewUri` 直接作为 iframe `src`**：在 code-server 浏览器端，webview Service Worker 不拦截 iframe 到 `vscode-resource.vscode-cdn.net` 的跨源导航请求，浏览器直接连接该虚拟域名会返回 `ERR_CONNECTION_CLOSED`，表现为 iframe 错误页。
    - `srcdoc` 会继承父页面 CSP：父层从自身 `<meta http-equiv="Content-Security-Policy">` 读取 nonce，替换模板中 `__RUNFOLD_NONCE__` 占位，使沙箱内脚本与模型脚本都复用同一合法 nonce。
 2. **sandbox 属性**：`sandbox="allow-scripts"`，**绝不加 `allow-same-origin`**，使子文档处于不透明源（无法访问父 DOM、`localStorage`、Cookie，也无法导航顶层窗口）。
@@ -194,8 +195,8 @@ board.create('text', [-1, -2.5, () => '变换后长度 = ' + (a.Value() * Math.s
 - **发送方校验**：不透明源的 `event.origin` 恒为字符串 `"null"`，**严禁把 `"null"` 当作白名单校验**。父层必须校验 `event.source === iframe.contentWindow`，并校验消息 payload 结构与字段类型。
 - **消息类型（最小集合）**：
   - 父 → 子：`render`（携带当前完整 `code`、主题色板 `palette`、画板宽高或容器宽度信息、可选 `bbox`/`height` 解析参数）；
-  - 子 → 父：`ready`（就绪）、`result`（渲染成功：回传当前画布的**静态 SVG 字符串快照**与自适应高度 `height`）、`error`（渲染异常：回传 `error.message`）。
-- **重跑与画布清理**：沙箱每次收到新的 `render` 时，先清理上一次渲染的所有定时器与动画帧（见下）、再 `JXG.JSXGraph.freeBoard(oldBoard)` 释放旧画板并新建 `board`（按最新宽度、`@bbox` 创建坐标轴），然后执行新代码；`try/catch` 捕获异常并回传 `error`。外层保留上一次成功画面（如主题切换重绘失败），首次渲染失败则直接降级源码视图。
+  - 子 → 父：`ready`（就绪）、`result`（渲染成功：回传当前画布的**静态快照**与自适应高度 `height`；SVG 直出的引擎回传 SVG，Canvas/WebGL 引擎回传 `<img src="data:image/png;base64,...">`）、`error`（渲染异常：回传 `error.message`）。
+- **重跑与画布清理**：沙箱每次收到新的 `render` 时，先清理上一次渲染的所有定时器与动画帧（见下）、调用当前引擎 `dispose()` 释放实例（JSXGraph `freeBoard`、Cytoscape `cy.destroy()`、ECharts `chart.dispose()`、Three.js `renderer.dispose()` 等），再执行新代码；`try/catch` 与 `window` 错误事件捕获语法/运行时异常并回传 `error`。外层保留上一次成功画面（如主题切换重绘失败），首次渲染失败则直接降级源码视图。
 - **定时器与动画帧回收**：沙箱 wrapper 在脚本执行作用域内注入包装过的 `setInterval` / `setTimeout` / `requestAnimationFrame`（或执行前后快照比对），记录脚本创建的定时器 ID；重跑脚本、隐藏卸载和收到清理指令时统一 `clearInterval` / `clearTimeout` / `cancelAnimationFrame`，防止后台残留空转。
 
 ### 6.4 尺寸自适应与全屏放大
@@ -265,6 +266,10 @@ export interface VisualRenderer {
   readonly language: string;
   /** 卡片头部展示名，如 "JSXGraph"、"Mermaid" */
   readonly label: string;
+  /** 全屏弹窗是否以更大尺寸重新挂载交互实例（JS 沙箱类型为 true） */
+  readonly supportsInteractiveZoom?: boolean;
+  /** 代码视图语法高亮语言（传给 highlight.js） */
+  readonly codeLanguage?: string;
   mount(container: HTMLElement, code: string, ctx: RenderContext): Promise<MountResult>;
 }
 ```
@@ -282,13 +287,20 @@ packages/webview/src/visual/
 ├── types.ts               # VisualRenderer、RenderContext 窄接口类型（纯类型）
 ├── registry.ts            # 注册表 Map（key 统一小写）与 getRenderer 查找（纯 TS，可 Node 测）
 ├── header-meta.ts         # @bbox / @height 注释解析与边界纠偏（纯 TS，可 Node 测）
-├── VisualBlock.tsx        # 统一外壳：占位/成功/失败三态、可见性检查、图形|代码切换、复制、全屏、主题与快照缓存
-├── VisualZoomModal.tsx    # 全屏缩放查看弹窗
+├── theme.ts               # VS Code 明暗主题监听与 PALETTE 读取
+├── snapshot-actions.ts    # SVG 提取、复制与 SVG/PNG 下载
+├── VisualBlock.tsx        # 统一外壳：占位/成功/失败三态、可见性检查、图形|代码切换、复制/下载、全屏、主题与快照缓存
+├── VisualZoomModal.tsx    # 全屏查看弹窗（沙箱类型交互重挂，静态类型展示快照）
 └── renderers/
     ├── index.ts           # 统一注册入口
+    ├── sandbox-client.ts  # 共享 JS 沙箱运行时（握手、nonce 注入执行、定时器回收、快照同步）
+    ├── sandbox-adapter.ts # 父层通用沙箱适配器（模板加载、srcdoc、iframe 生命周期）
+    ├── sandbox-frame.ts   # 沙箱 HTML 模板生成
+    ├── engines/           # JSXGraph / Cytoscape / ECharts / Three.js 引擎适配
     ├── mermaid.ts         # runfoldViz-mermaid 直渲适配器
-    ├── jsxgraph.ts        # runfoldViz-jsxgraph 沙箱适配器（封装 iframe 通信）
-    └── sandbox-frame.ts   # 沙箱 wrapper 源码字符串或独立 HTML 入口生成逻辑
+    ├── dot.ts             # runfoldViz-dot Graphviz WASM 直渲适配器
+    ├── jsxgraph.ts / cytoscape.ts / echarts.ts / three.ts # 沙箱适配器配置
+    └── dot-entry.ts / sandbox-main.ts / cytoscape-main.ts / echarts-main.ts / three-main.ts # 构建入口
 ```
 
 接入点：`packages/webview/src/markdown/CodeBlock.tsx` 识别 `language-runfoldviz-*`（或完整标签在注册表命中）时渲染 `<VisualBlock>`，否则保持原有代码块逻辑；`AssistantStepView.tsx` → `MarkdownView.tsx` → `CodeBlock` 透传当前步骤的流式布尔值（用小型 React Context 传递可避免 `MarkdownView` 的 `COMPONENTS` 对象引用变化破坏 memo）。
@@ -296,8 +308,8 @@ packages/webview/src/visual/
 构建侧（`scripts/build.mjs`）：
 
 
-- 参考现有 `officeVendorBuilds` 的 esbuild ESM 构建方式：Mermaid 单独打压缩单文件 ESM 到 `dist/visual/mermaid.mjs` 并按需动态加载（需相应放行 `script-src` 的 `webview.cspSource`）；JSXGraph 与沙箱 wrapper 打进 HTML 模板并导出为 `dist/visual/frame.mjs`，由父层动态 import 后写入 iframe `srcdoc`；
-- 会话 `webview.js` 主包保持轻量，不静态打入 Mermaid / JSXGraph 引擎；
+- 参考现有 `officeVendorBuilds` 的 esbuild ESM 构建方式：Mermaid 与 Graphviz 分别打压缩单文件 ESM 到 `dist/visual/mermaid.mjs` / `dot.mjs` 并按需动态加载（需相应放行 `script-src` 的 `webview.cspSource`，DOT 另需 `'wasm-unsafe-eval'` 以编译 WASM）；JSXGraph / Cytoscape / ECharts / Three.js 的沙箱 wrapper 与模板分别导出为 `frame.mjs` / `cytoscape-frame.mjs` / `echarts-frame.mjs` / `three-frame.mjs`，由父层动态 import 后写入 iframe `srcdoc`；
+- 会话 `webview.js` 主包保持轻量，不静态打入图引擎；
 - 检查 VSIX 打包包含 `dist/visual/` 下的新产物。
 
 ## 九、模型侧 Skill 设计与一致性守卫
@@ -315,18 +327,22 @@ packages/vscode-extension/skills/visual/
 ├── SKILL.md
 └── references/
     ├── mermaid.md
-    └── jsxgraph.md
+    ├── dot.md
+    ├── cytoscape.md
+    ├── echarts.md
+    ├── jsxgraph.md
+    └── three.md
 ```
 
 - **`SKILL.md`**：
-  - `name` / `description`（明确触发场景：用户要求画流程图、数学/函数/几何/矩阵数形结合演示、结构关系图，或纯文字解释较抽象难以理解时主动用图辅助）以及按需配置的 `promptHook`；
-  - **精简路由表**：告诉模型遇到哪类场景选哪个 `runfoldViz-*` 标签（如：标准流程/时序 → `runfoldViz-mermaid`；平面函数/几何/向量/矩阵与滑块交互 → `runfoldViz-jsxgraph`；后续增加依赖图或 3D 再补充）；
-  - **通用规则**：`runfoldViz-` 前缀、主题色交给 `PALETTE`、禁外链与死循环、篇幅上限、`@bbox`/`@height` 头部指令格式；
-  - **最小正例**：每个首批类型放 1 个简短正确示例；并说明“需要更复杂类型用法时，调用 `load_skill` 并传 `file: "references/<type>.md"` 读取详细参考”。
+  - `name` / `description`（明确触发场景：流程图/依赖图/关系网络/数据图表/函数几何/3D 场景等）以及按需配置的 `promptHook`；
+  - **精简路由表**：六种类型与场景一一对应，说明各引擎注入变量与“只写图形本体、不写初始化样板”的约定；
+  - **通用规则**：`runfoldViz-` 前缀、主题色交给 `PALETTE`（DOT 使用占位符替换）、禁外链与死循环、篇幅上限、`@bbox`（仅 JSXGraph）/`@height`（JS 沙箱引擎）头部指令格式；
+  - **最小正例**：每种类型放 1 个简短正确示例；并说明“需要更复杂类型用法时，调用 `load_skill` 并传 `file: "references/<type>.md"` 读取详细参考”。
 - **`references/<type>.md`**：
-  - 该类型的注入变量、头部指令、常用元素/API 参数速查（如 JSXGraph 常用 `point` / `arrow` / `vector` / `segment` / `functiongraph` / `slider` / `circle` / `polygon` / `intersection` / `midpoint` / `text` 与函数式坐标 `() => ...` 写法）；
-  - 2 个在沙箱内**实测运行通过**的完整示例（一个静态基础例 + 一个滑块动态例）；
-  - 鼓励模型用几何关系构造（中点、交点、垂线）与函数表达式，减少手工写死坐标。
+  - 各类型的注入变量、头部指令、常用元素/API 参数速查与主题配色规则；
+  - 2 个在沙箱/渲染预览中**实测运行通过**的完整示例（静态基础例 + 交互或进阶例）；
+  - 鼓励模型用语义与几何关系构造，减少手工写死坐标与颜色。
 
 ### 9.3 单一事实来源与纯 Node 守卫测试
 
@@ -370,9 +386,11 @@ packages/vscode-extension/skills/visual/
 - 语言标签统一加前缀 **`runfoldViz-`**（如 `runfoldViz-mermaid`、`runfoldViz-jsxgraph`），注册表小写归一查找；
 - 流式输出期间不渲染，统一展示简单的“图形绘制中…”动画占位，输出完成后再一次性渲染；
 - 主题配色由宿主通过 `PALETTE` 与 Mermaid 配置统一下发，模型不硬编码主题；JSXGraph 用薄头部注释 `@bbox` / `@height` 声明画板范围与高度；
-- 挂载前检查容器可见且宽度非零（防折叠 `<details>` 中零宽初始化），`图形 | 代码` 切换隐藏而非卸载以保留交互状态；导出 HTML 使用缓存的静态矢量快照替换 iframe；
-- **首批渲染器范围**：先实现 `runfoldViz-mermaid` + `runfoldViz-jsxgraph` 两个类型跑通“直渲 + 沙箱”两条链路，形成 MVP；`runfoldViz-dot` 等其他类型后续按适配器扩展。
+- 挂载前检查容器可见且宽度非零（防折叠 `<details>` 中零宽初始化），`图形 | 代码` 切换隐藏而非卸载以保留交互状态；导出 HTML 使用缓存的静态快照（SVG 或 PNG 图片）替换 iframe；
+- **渲染器范围**：已实现 `runfoldViz-mermaid`、`runfoldViz-dot`、`runfoldViz-jsxgraph`、`runfoldViz-cytoscape`、`runfoldViz-echarts`、`runfoldViz-three` 六种类型，覆盖直渲与共享 JS 沙箱两条链路；
+- **体验完善**：JSXGraph 对模型自建 axis 自动关闭宿主默认坐标轴避免双坐标轴；全屏弹窗对 JS 沙箱类型以更大尺寸重挂交互实例；卡片支持复制代码、复制 SVG、下载 SVG/PNG 与源码语法高亮；
+- **后续扩展**：新增渲染器沿用适配器 + Skill 路由 + 守卫测试扩展方式。
 
 ### 待最终拍板
 
-- 无（首批 MVP 范围已确认，后续新增渲染器沿用适配器 + Skill 路由扩展方式）。
+- 无。
