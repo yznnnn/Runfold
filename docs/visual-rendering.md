@@ -171,18 +171,20 @@ board.create('text', [-1, -2.5, () => '变换后长度 = ' + (a.Value() * Math.s
 
 ### 6.2 iframe 形态与 CSP（两道防线缺一不可）
 
-1. **加载方式**：在 `dist/` 下打包一个独立的静态沙箱页面（如 `dist/visual/frame.html`），内嵌预装的 JSXGraph 等引擎库与通信 wrapper。外层用 `<iframe>` 通过 `webview.asWebviewUri` 生成的完整 URI 作为 `src` 加载。
-   - **不用 `srcdoc`**：浏览器规定 `srcdoc` 文档继承父文档 CSP，父页面 `script-src` 只有 nonce，会导致沙箱内模型内联脚本被拦截。
+1. **加载方式**：构建 `dist/visual/frame.mjs`，导出一个内嵌预装 JSXGraph 与通信 wrapper 的沙箱 HTML 模板。父层通过动态 `import()` 加载模板（子资源请求可被 webview Service Worker 正常代理），再用 `iframe.srcdoc` 注入模板。
+   - **不能把 `webview.asWebviewUri` 直接作为 iframe `src`**：在 code-server 浏览器端，webview Service Worker 不拦截 iframe 到 `vscode-resource.vscode-cdn.net` 的跨源导航请求，浏览器直接连接该虚拟域名会返回 `ERR_CONNECTION_CLOSED`，表现为 iframe 错误页。
+   - `srcdoc` 会继承父页面 CSP：父层从自身 `<meta http-equiv="Content-Security-Policy">` 读取 nonce，替换模板中 `__RUNFOLD_NONCE__` 占位，使沙箱内脚本与模型脚本都复用同一合法 nonce。
 2. **sandbox 属性**：`sandbox="allow-scripts"`，**绝不加 `allow-same-origin`**，使子文档处于不透明源（无法访问父 DOM、`localStorage`、Cookie，也无法导航顶层窗口）。
 3. **外层会话 Webview CSP**（`vscode-extension` 的 `renderWebviewHtml` / `webview-view-host.ts`）：
-   - 当前基础策略 `default-src 'none'` 会拦截 iframe，需通过 `options.csp` 追加 `"frame-src": [webview.cspSource]`；
-   - 外层 `script-src` 无需修改（内联脚本在子文档自己的策略下运行）。
+   - 通过 `options.csp` 为 `script-src` 追加 `webview.cspSource`，允许动态 `import()` 加载 `dist/visual/` 下的 Mermaid 模块与沙箱模板；
+   - 保留 `"frame-src": [webview.cspSource]`，兼容 srcdoc iframe 的框架策略；
+   - 外层基础策略仍保持 `default-src 'none'` 与基于 nonce 的脚本白名单。
 4. **沙箱文档自身的 CSP（`<meta>`）**：
    ```html
-   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none';">
+   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-__RUNFOLD_NONCE__'; style-src 'unsafe-inline'; img-src data:; connect-src 'none';"> 
    ```
    - 关键点：`sandbox` 属性只能阻止 iframe 触碰父页面，**拦不住 `fetch()` 或 `new Image().src=...` 把上下文数据外发到网络**。必须在沙箱文档内叠加 `default-src 'none'` / `connect-src 'none'` 断网策略，防止会话中的代码或敏感信息被外泄，同时与本地/内网盒子的离线部署场景一致。
-   - iframe 内部代码用 `"use strict"` 包裹，通过 `new Function('board', 'JXG', 'PALETTE', ...)` 在沙箱自己的上下文内构造并 `try/catch` 执行。
+   - 模型代码不使用 `eval` / `new Function`：wrapper 创建带 CSP nonce 的 `<script>` 元素注入执行，并配合 `try/catch` 与 `window` 的 `error` 事件捕获运行时与语法错误，因此沙箱策略无需放行 `'unsafe-eval'`。
 
 ### 6.3 通信桥接与生命周期协议
 
@@ -293,7 +295,8 @@ packages/webview/src/visual/
 
 构建侧（`scripts/build.mjs`）：
 
-- 参考现有 `officeVendorBuilds` 的 esbuild ESM 构建方式：Mermaid 单独打压缩单文件 ESM 到 `dist/visual/` 并按需动态加载（需相应放行 `script-src` 的 `webview.cspSource` 或用沙箱内 `<script type="module">` 引入本地 webview URI）；JSXGraph 与沙箱 wrapper 打进 `dist/visual/frame.html` 及其本地脚本资源；
+
+- 参考现有 `officeVendorBuilds` 的 esbuild ESM 构建方式：Mermaid 单独打压缩单文件 ESM 到 `dist/visual/mermaid.mjs` 并按需动态加载（需相应放行 `script-src` 的 `webview.cspSource`）；JSXGraph 与沙箱 wrapper 打进 HTML 模板并导出为 `dist/visual/frame.mjs`，由父层动态 import 后写入 iframe `srcdoc`；
 - 会话 `webview.js` 主包保持轻量，不静态打入 Mermaid / JSXGraph 引擎；
 - 检查 VSIX 打包包含 `dist/visual/` 下的新产物。
 
@@ -367,8 +370,9 @@ packages/vscode-extension/skills/visual/
 - 语言标签统一加前缀 **`runfoldViz-`**（如 `runfoldViz-mermaid`、`runfoldViz-jsxgraph`），注册表小写归一查找；
 - 流式输出期间不渲染，统一展示简单的“图形绘制中…”动画占位，输出完成后再一次性渲染；
 - 主题配色由宿主通过 `PALETTE` 与 Mermaid 配置统一下发，模型不硬编码主题；JSXGraph 用薄头部注释 `@bbox` / `@height` 声明画板范围与高度；
-- 挂载前检查容器可见且宽度非零（防折叠 `<details>` 中零宽初始化），`图形 | 代码` 切换隐藏而非卸载以保留交互状态；导出 HTML 使用缓存的静态矢量快照替换 iframe。
+- 挂载前检查容器可见且宽度非零（防折叠 `<details>` 中零宽初始化），`图形 | 代码` 切换隐藏而非卸载以保留交互状态；导出 HTML 使用缓存的静态矢量快照替换 iframe；
+- **首批渲染器范围**：先实现 `runfoldViz-mermaid` + `runfoldViz-jsxgraph` 两个类型跑通“直渲 + 沙箱”两条链路，形成 MVP；`runfoldViz-dot` 等其他类型后续按适配器扩展。
 
 ### 待最终拍板
 
-- **首批渲染器范围**：是否首批即包含 `runfoldViz-dot`（Graphviz 代码依赖图），还是第一批先做 `runfoldViz-mermaid` + `runfoldViz-jsxgraph` 两个类型跑通“直渲 + 沙箱”两条链路后再扩展。
+- 无（首批 MVP 范围已确认，后续新增渲染器沿用适配器 + Skill 路由扩展方式）。
