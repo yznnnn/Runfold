@@ -35,3 +35,10 @@ test("visual Skill 中声明的全部 runfoldViz-* 标签均由前端渲染器�
     "Skill 文档中的标签应与前端注册表保持一致",
   );
 });
+
+test("visual Skill 的触发提示包含主动用图原则，同时约束不要强行配图", () => {
+  const skill = fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf8");
+  assert.ok(skill.includes("一图胜千言"));
+  assert.ok(skill.includes("不要为了画图而强行配图"));
+  assert.ok(skill.includes("不要用大段文字复述图中已有内容"));
+});
