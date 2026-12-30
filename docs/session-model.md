@@ -20,7 +20,7 @@ Session（会话）
 
 ### 核心规则
 
-1. **Session 是唯一的对话容器**：持有系统提示词、工具表、消息历史和运行状态；重置会话会清空 turn 历史并恢复初始系统提示词。
+1. **Session 是唯一的对话容器**：持有系统提示词、工具表、消息历史和运行状态；系统提示词作为独立字段保存（不在历史数组中），请求投影时置于消息最前；重置会话会清空 turn 历史并保留当前系统提示词。
 2. **Turn 由一次用户提交开启**：当前实现禁止运行中提交新消息（`busy` 时输入框不可发送），因此一个 turn 与一条用户消息一一对应。
 3. **Step 是一次模型请求周期**：一次 `model.complete()` 调用的全部产物加上它产生的工具调用与执行结果。
 4. **思考、正文、工具调用不是 step 类型，而是同一个 step 内的内容块**：同一次模型响应可以同时包含 reasoning 与 content，也可以同时包含 content 与 toolCalls。
@@ -81,15 +81,27 @@ assistant_start(step)           # 开启一个 step（同一 turn 内可多次�
 
 | 概念 | 实现位置 | 说明 |
 |---|---|---|
-| Session | `Session`（[session/session.ts](../packages/agent-core/src/session/session.ts)） | 持有 `messages`、`systemPrompt`、`tools` 与上下文预算；通过 `beginTurn(input)` 创建 Turn 并驱动执行 |
-| Turn | `Turn.run()`（[session/turn.ts](../packages/agent-core/src/session/turn.ts)） | 从写入 user 消息到发出 `done` / `aborted` / `error`；中止或异常时把历史回滚到当前 step 起点 |
-| Step | `Step`（[session/step.ts](../packages/agent-core/src/session/step.ts)） | 流式累积思考与正文，`complete()` 定稿 assistant 消息，`recordToolResult()` 产出 tool 消息并收集工具图片；步数只计数不设上限，终止权交给模型（无 `tool_calls` 即结束） |
+| Session | `Session`（[session/session.ts](../packages/agent-core/src/session/session.ts)） | 持有非 system 的权威历史 `messages`、独立字段 `systemPrompt`、工具表与上下文预算；`toolSnapshot()` 为每个 step 冻结工具快照，`beginTurn(input)` 创建 Turn 并驱动执行 |
+| Turn | `Turn.run()`（[session/turn.ts](../packages/agent-core/src/session/turn.ts)） | 从写入 user 消息到发出 `done` / `aborted` / `error`；只负责循环、循环守卫与提交/丢弃决策，Step 成功才把消息原子写入历史，中止/异常/熔断时整步丢弃 |
+| Step | `Step.run()`（[session/step.ts](../packages/agent-core/src/session/step.ts)） | 最小执行单元：完成一次「冻结请求投影 → 采样模型 → 执行本步工具」，返回 `completed` / `tool_calls` / `aborted` / `failed` 与可提交消息；`snapshot()` 产出内存快照供 `TurnRecorder` 落盘；步数只计数不设上限 |
 | 思考块 | `ChatMessage.reasoning`、`ModelResponse.reasoning` | 来源为 DeepSeek 流式 `delta.reasoning_content`，通过 `onReasoningDelta` 上报 |
 | 正文块 | `ChatMessage.content`、`ModelResponse.text` | 流式 `delta.content`，通过 `onTextDelta` 上报 |
 | 工具调用块 | `ChatMessage.toolCalls` | 流式 `delta.tool_calls` 聚合为完整调用 |
-| 工具结果 | `role: "tool"` 消息（`Step.recordToolResult()`） | 含 `toolCallId`、`toolName`、`content`，回传模型形成 observation；工具图片由 `Step.toolImageMessage()` 另起一条合成 `user` 消息承载 |
-| 上下文管理 | `ContextManager`（[context/manager.ts](../packages/agent-core/src/context/manager.ts)） | 每步由 `Turn` 经 `Session.buildRequest()` 调用，按预算与模型能力生成请求快照：图片治理、工具结果截断/清理、按回合省略历史、usage 校准；不修改会话历史 |
-| 事件流 | `AgentEvent`（[types.ts](../packages/agent-core/src/types.ts)） | `assistant_start` / `reasoning_delta` / `text_delta` / `step_usage` / `tool_start` / `tool_result` / `done` / `aborted` / `error`；顺序由 `Turn.run()` 决定，工具事件由 `ToolExecutor` 发出 |
+| 工具结果 | `role: "tool"` 消息（[session/history.ts](../packages/agent-core/src/session/history.ts) 的 `buildStepMessages`） | 含 `toolCallId`、`toolName`、`content`，回传模型形成 observation；工具图片由同一纯函数另起一条合成 `user` 消息承载，实时执行与日志回放共用 |
+| 上下文管理 | `ContextManager`（[context/manager.ts](../packages/agent-core/src/context/manager.ts)） | 每步由 `Turn` 经 `Session.buildRequest()` 调用，系统提示词在投影时注入消息最前，按预算与模型能力生成请求快照：图片治理、工具结果截断/清理、按回合省略历史、usage 校准；不修改会话历史 |
+| 事件流 | `AgentEvent`（[shared/events.ts](../packages/agent-core/src/shared/events.ts)） | `assistant_start` / `reasoning_delta` / `text_delta` / `step_usage` / `tool_start` / `tool_result` / `done` / `aborted` / `error`；顺序由 `Turn.run()` 决定，工具事件由 `ToolExecutor` 发出 |
+
+Agent Core 内部按三模块 + 薄共享契约组织，依赖方向为 `session → context`、`session → tool`，`context` 与 `tool` 互不依赖：
+
+```text
+packages/agent-core/src/
+├── shared/        # 纯类型与窄端口：消息、配置、事件、权限类型与 PermissionGate、WorkspaceToolEnv / InteractionPort、URL 工具
+├── context/       # 上下文工程：instructions（系统提示词骨架）、tokens、images、tool-results、manager（请求投影）、log
+├── tool/          # 工具目录与执行管道：types、registry（ToolRegistry + ToolSnapshot）、pipeline（ToolExecutor）、capability
+└── session/       # 会话与调度：session、turn、step、loop-guard（RepeatGuard）、input（用户输入与上下文引用）、history、log（落盘 schema）
+```
+
+`index.ts` 统一从根入口 re-export 全部公共符号，包外仍只通过 `@runfold/agent-core` 导入；`session/log.ts` 仅承载纯 schema，`Step` 只暴露内存快照，持久化记录由运行层 `TurnRecorder` 组装。
 
 模型协议转换（协议层基于官方 SDK，重试、超时与 SSE 解析由 SDK 负责）：
 

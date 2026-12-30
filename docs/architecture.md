@@ -169,7 +169,7 @@ packages/llm/src/
 
 ### 4. Capability 能力机制
 
-相关代码：`packages/agent-core/src/capability.ts`、`tool-registry.ts`、`packages/agent-runtime/src/tools/registry.ts`。
+相关代码：`packages/agent-core/src/tool/capability.ts`、`packages/agent-core/src/tool/registry.ts`、`packages/agent-runtime/src/tools/registry.ts`。
 
 工具不再只是“一个函数”，而是和提示词片段、启用条件一起组织为能力：
 
