@@ -38,7 +38,7 @@
     "test:visual": "node --import ./scripts/ts-test-loader.mjs --test packages/webview/test/visual-meta.test.mjs packages/webview/test/visual-registry.test.mjs packages/webview/test/visual-skill-guard.test.mjs",
     "test:toolkit": "node --import ./scripts/ts-test-loader.mjs --test packages/agent-runtime/test/toolkit.test.mjs",
     "test:permission": "node --import ./scripts/ts-test-loader.mjs --test packages/agent-runtime/test/permission-service.test.mjs",
-    "test:reliability": "node --import ./scripts/ts-test-loader.mjs --test packages/vscode-extension/test/host-command.test.mjs packages/vscode-extension/test/host-files.test.mjs packages/agent-runtime/test/context-budget.test.mjs packages/agent-runtime/test/turn-recorder.test.mjs packages/agent-runtime/test/message-router.test.mjs packages/agent-runtime/test/prompt-runner.test.mjs packages/agent-runtime/test/session-manager.test.mjs",
+    "test:reliability": "node --import ./scripts/ts-test-loader.mjs --test packages/vscode-extension/test/host-command.test.mjs packages/vscode-extension/test/host-files.test.mjs packages/agent-runtime/test/context-budget.test.mjs packages/agent-runtime/test/turn-recorder.test.mjs packages/agent-runtime/test/message-router.test.mjs packages/agent-runtime/test/prompt-runner.test.mjs packages/agent-runtime/test/session-manager.test.mjs packages/agent-runtime/test/session-consistency.test.mjs",
     "test:mcp": "node --import ./scripts/ts-test-loader.mjs --test packages/agent-runtime/test/mcp-tool-adapter.test.mjs",
     "test:websearch": "node --test packages/agent-runtime/test/websearch-fixtures.test.mjs",
     "test:browser": "node --test packages/agent-runtime/test/browser-security.test.mjs",
