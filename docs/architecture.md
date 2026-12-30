@@ -60,7 +60,7 @@
                │                 │
 ┌──────────────▼─────────┐ ┌─────▼──────────────┐
 │       Agent Core       │ │        LLM         │
-│ AgentSession           │ │ OpenAI Adapter     │
+│ Session / Turn         │ │ OpenAI Adapter     │
 │ ContextManager         │ │ Anthropic Adapter  │
 │ ToolRegistry           │ │ Responses Adapter  │
 │ SystemPrompt           │ │ Mock Adapter       │
@@ -85,7 +85,7 @@ webview     → agent-core、protocol
 
 | 包 | 当前职责 | 评审意见 |
 |---|---|---|
-| `agent-core` | `AgentSession` 主循环、消息、上下文预算、模型与工具端口、事件 | 保持独立和轻量；逐步移出具体产品配置、宿主操作和磁盘格式 |
+| `agent-core` | `Session` / `Turn` 主循环、消息、上下文预算、模型与工具端口、事件 | 保持独立和轻量；逐步移出具体产品配置、宿主操作和磁盘格式 |
 | `llm` | 模型协议适配、厂商预设、鉴权、模型目录与额度接口 | 保留。相同协议优先增加预设，协议结构变化才新增适配器 |
 | `protocol` | 扩展与 Webview 共享的消息、公开配置、能力快照、浏览器面板契约 | 保留。只描述跨边界交换的数据，不承担会话调度或权限决策 |
 | `extension` | VS Code 集成、依赖装配、应用编排、工具与存储实现 | 保留。主要改进点是分开应用规则与 IDE 资源管理 |
@@ -97,7 +97,7 @@ webview     → agent-core、protocol
 Webview 提交输入
   → Extension 接收消息，定位会话
   → PromptRunner 读取配置，装配模型、工具和宿主
-  → AgentSession.send() 驱动一个 Turn
+  → Session.beginTurn() 驱动一个 Turn
       → ContextManager 生成本次模型请求
       → ModelClient.complete() 获取回复或工具调用
       → ToolRegistry 解析工具，经审批后执行，结果进入下一 Step
@@ -109,7 +109,7 @@ Webview 提交输入
 
 ### 1. Agent Core 独立于 VS Code
 
-核心文件：`packages/agent-core/src/agent.ts`。
+核心文件：`packages/agent-core/src/session/turn.ts`。
 
 最有价值的架构决策是没有把 Agent 的核心逻辑直接写进 VS Code 扩展，而是让内核只依赖几个关键接口：
 
@@ -133,7 +133,7 @@ ToolRegistry  # 列举与解析工具（由组合根装配）
 
 ### 2. Agent 主循环保持简单
 
-`AgentSession` 的核心逻辑可以概括为：
+`Turn.run()` 的核心逻辑可以概括为：
 
 ```text
 用户输入 → 构建模型上下文 → 请求大模型
@@ -143,7 +143,7 @@ ToolRegistry  # 列举与解析工具（由组合根装配）
                      └── 是 → 审批 → 执行工具 → 写入工具结果 → 再次请求模型
 ```
 
-目前 `agent.ts` 约 308 行，已经支持流式输出、推理内容、工具调用、工具审批、图片输入、上下文治理、中止执行、用量统计和会话恢复。对这么多能力来说，复杂度控制得相当好。
+目前 `session/turn.ts` 已支持流式输出、推理内容、工具调用、工具审批、图片输入、上下文治理、中止执行、用量统计和会话恢复。对这么多能力来说，复杂度控制得相当好。
 
 不建议现在引入 LangChain、LangGraph 或其他大型 Agent 编排框架。**Agent 循环应该是整个系统中最容易理解、最不容易发生变化的部分。**
 
@@ -276,7 +276,7 @@ interface ResolvedCapability {
 一次对话同时存在多种状态表示，它们都有必要，但目前各自维护一部分生命周期：
 
 ```text
-AgentSession.messages
+Session.messages
         │
         ├── TurnRecorder → JSONL 持久化记录
         ├── SessionRuntime → 运行状态（busy、abortController 等）
@@ -285,9 +285,9 @@ AgentSession.messages
 
 审查中识别的具体风险：
 
-**4.1 回复结束后立即发送，可能丢失消息。** `packages/agent-runtime/src/session/run/prompt-runner.ts` 在 `runtime.busy` 时直接 `return`；而 `AgentSession` 发出 `done` 事件后，前端可能已将忙碌状态解除，宿主却还在 `await recorder.flush()`。理论上会出现：前端允许发送 → 用户立即提交下一条 → 宿主仍在等持久化 → 消息被静默丢弃，而输入框已被清空。
+**4.1 回复结束后立即发送，可能丢失消息。** `packages/agent-runtime/src/session/run/prompt-runner.ts` 在 `runtime.busy` 时直接 `return`；而 `Turn` 发出 `done` 事件后，前端可能已将忙碌状态解除，宿主却还在 `await recorder.flush()`。理论上会出现：前端允许发送 → 用户立即提交下一条 → 宿主仍在等持久化 → 消息被静默丢弃，而输入框已被清空。
 
-**4.2 取消工具审批可能留下不完整的模型历史。** `packages/agent-core/src/agent.ts` 在发起审批前已经将带 `toolCalls` 的 assistant 消息写入内存；如果等待审批时取消，会直接以 `aborted` 返回，内存中可能缺少对应的 `tool` 结果。与此同时，`packages/storage/src/session/store/replay.ts` 在重建模型历史时会跳过中断步骤。于是**“中止后直接继续对话”与“关闭后重新打开再继续”可能送给模型不同的上下文**。
+**4.2 取消工具审批可能留下不完整的模型历史。** `packages/agent-core/src/session/turn.ts` 在发起审批前已经将带 `toolCalls` 的 assistant 消息写入内存；如果等待审批时取消，会直接以 `aborted` 返回，内存中可能缺少对应的 `tool` 结果。与此同时，`packages/storage/src/session/store/replay.ts` 在重建模型历史时会跳过中断步骤。于是**“中止后直接继续对话”与“关闭后重新打开再继续”可能送给模型不同的上下文**。
 
 **4.3 中止 Agent 不代表中止正在执行的命令。** `AbortSignal` 已传递给模型、Web 工具和 MCP 等，但命令执行接口目前只传超时，`packages/vscode-extension/src/host/command.ts` 主要依靠超时终止进程，用户点击停止后某些命令可能仍在运行。
 
@@ -305,7 +305,7 @@ AgentSession.messages
 
 当前一边是很清晰的 Agent Core，一边是很完整的 VS Code Extension，两者之间的业务编排分散在 `PromptRunner`、`TurnRecorder`、`SessionManager`、`TitleGenerator`、`CapabilityToolkit` 中，其中不少逻辑并不属于 VS Code。
 
-如果未来要开发 CLI，`AgentSession` 可以直接复用，但会话运行、历史保存、能力装配、标题生成、事件记录、中止与状态管理可能还要重新组织一遍，因为它们与 VS Code 宿主存在一定耦合。
+如果未来要开发 CLI，`Session` 可以直接复用，但会话运行、历史保存、能力装配、标题生成、事件记录、中止与状态管理可能还要重新组织一遍，因为它们与 VS Code 宿主存在一定耦合。
 
 长期方向是增加独立的 `agent-runtime` 包；但**先实现逻辑解耦，再实现物理分包**，不要现在就为了“可复用”而分包。详见第五、八章。
 
@@ -477,7 +477,7 @@ vscode-extension → agent-runtime、agent-core、llm、protocol、storage（组
 | 状态 | 建议的权威来源 | 其他模块如何使用 |
 |---|---|---|
 | 当前是否接受输入、是否等待审批、是否正在取消 | 宿主中的应用运行层 | Webview 订阅状态，不从最后一段文本自行推断 |
-| 模型消息及工具调用配对 | `AgentSession` | 上下文管理生成请求快照，不以 UI 展示文本恢复历史 |
+| 模型消息及工具调用配对 | `Session` | 上下文管理生成请求快照，不以 UI 展示文本恢复历史 |
 | 已持久化的回合与步骤 | 会话日志 | 恢复模型历史与 UI；索引用于查询，不能替代日志 |
 | 当前工具可用性及原因 | 能力解析结果 | 注册表、提示词与设置页分别投影 |
 | 输入草稿、折叠、聚焦、滚动 | Webview | 不参与工具权限或任务终态判断 |
@@ -587,7 +587,7 @@ vscode-extension → agent-runtime、agent-core、llm、protocol、storage（组
 | 改版聊天界面 | `webview`，必要时扩展 `protocol` | 是否可以不改变模型消息与日志格式？ |
 | 增加 VS Code 快捷键、标签页操作 | `extension` | 是否只调用已有应用命令？ |
 | 新增 CLI 或无界面运行 | 新宿主适配器与组合根 | 会话、权限、取消和恢复是否可直接复用？ |
-| 多会话调度、子任务和 Agent 协作 | 应用运行层 | 单个 `AgentSession` 是否仍只负责自己的循环？ |
+| 多会话调度、子任务和 Agent 协作 | 应用运行层 | 单个 `Session` 是否仍只负责自己的循环？ |
 
 ## 附录 A：静态审查发现与回归建议
 
@@ -597,7 +597,7 @@ vscode-extension → agent-runtime、agent-core、llm、protocol、storage（组
 |---|---|---|
 | 搜索凭据隔离 | `tools/web/index.ts` 在搜索 Key 为空时回退到当前模型 Key，`tools/web/search.ts` 使用 DeepSeek 地址。切换厂商或自定义网关后，可能把不相干的凭据发往搜索服务 | 默认隔离；只有明确授权且目标服务匹配时才复用。用模拟请求和虚构 Key 验证目标地址及请求头，不发送真实请求 |
 | 提交与收尾竞态 | `session/run/turn-recorder.ts` 转发终止事件后，前端可解除忙碌；`session/run/prompt-runner.ts` 仍等待 `flush()`，忙碌分支直接返回 | 人为延迟存储，立即提交下一条；验证明确接受或拒绝、草稿可恢复、界面不挂起 |
-| 取消后的模型历史 | `packages/agent-core/src/agent.ts` 在审批前写入工具调用；`session/store/replay.ts` 跳过中断步骤。直接继续和重新加载可能不一致 | 在等待审批及多工具中途取消，对比两条路径的下一次模型请求；验证调用与结果配对且不会重复执行已完成操作 |
+| 取消后的模型历史 | `packages/agent-core/src/session/turn.ts` 在审批前写入工具调用；`session/store/replay.ts` 跳过中断步骤。直接继续和重新加载可能不一致 | 在等待审批及多工具中途取消，对比两条路径的下一次模型请求；验证调用与结果配对且不会重复执行已完成操作 |
 | 命令取消 | `tools/core/tools.ts` 到 `host/command.ts` 的命令接口主要传递超时，未贯穿用户取消信号 | 将取消传到执行层；验证停止、超时、关闭面板时受管进程和等待中的交互均按约定收尾 |
 | 消息校验 | `session/runtime/panel-host.ts` 与 `message-router.ts` 依赖静态消息类型，审批结果存在宽松布尔转换 | 从 `unknown` 校验关键消息的结构、类型和请求归属；测试错误类型、重复响应和过期请求，默认拒绝无效授权 |
 | 能力一致性 | `tools/inventory.ts` 与 `tools/web/index.ts` 分别判断启用条件 | 覆盖搜索开关、MCP 替代、缺少凭据等组合，对比工具清单、提示词与实际可执行工具 |

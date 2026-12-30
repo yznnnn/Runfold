@@ -42,7 +42,7 @@
 ```text
 扩展宿主进程
 ├─ 模型侧（控制与理解）
-│   ├─ AgentSession（agent-core，不变）
+│   ├─ Session / Turn（agent-core）
 │   └─ tools/browser/tools.ts（Agent 工具适配）
 │        │ 调用 browser_* 内置工具
 │        ▼

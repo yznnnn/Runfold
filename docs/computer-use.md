@@ -122,7 +122,7 @@
 扩展宿主进程（所在机器 = 目标电脑）
 │
 ├─ 模型侧：控制与理解链路（进入模型上下文）
-│   └─ AgentSession（agent-core 不变）
+│   └─ Session / Turn（agent-core）
 │        └─ tools/computer（computer_* 内置工具包装）
 │             │ 白名单参数映射、前台策略、批量上限、结果裁剪
 │             ▼

@@ -81,7 +81,7 @@ assistant_start(step)           # 开启一个 step（同一 turn 内可多次�
 
 | 概念 | 实现位置 | 说明 |
 |---|---|---|
-| Session | `Session`（[session/session.ts](../packages/agent-core/src/session/session.ts)） | 持有 `messages`、`systemPrompt`、`tools`；`AgentSession`（[agent.ts](../packages/agent-core/src/agent.ts)）是只做转发的门面 |
+| Session | `Session`（[session/session.ts](../packages/agent-core/src/session/session.ts)） | 持有 `messages`、`systemPrompt`、`tools` 与上下文预算；通过 `beginTurn(input)` 创建 Turn 并驱动执行 |
 | Turn | `Turn.run()`（[session/turn.ts](../packages/agent-core/src/session/turn.ts)） | 从写入 user 消息到发出 `done` / `aborted` / `error`；中止或异常时把历史回滚到当前 step 起点 |
 | Step | `Step`（[session/step.ts](../packages/agent-core/src/session/step.ts)） | 流式累积思考与正文，`complete()` 定稿 assistant 消息，`recordToolResult()` 产出 tool 消息并收集工具图片；步数只计数不设上限，终止权交给模型（无 `tool_calls` 即结束） |
 | 思考块 | `ChatMessage.reasoning`、`ModelResponse.reasoning` | 来源为 DeepSeek 流式 `delta.reasoning_content`，通过 `onReasoningDelta` 上报 |

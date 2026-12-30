@@ -307,7 +307,7 @@
 
 持久化日志同时是界面展示与模型上下文的唯一来源，不在日志之外另存第二份消息列表。
 
-### 重建模型上下文（`AgentSession`）
+### 重建模型上下文（`Session`）
 
 加载会话时先重置会话，再按日志顺序重建 `ChatMessage[]`，系统提示词始终使用扩展宿主当前生成的版本并置于首位：
 
@@ -321,7 +321,7 @@
 - `reasoning` 原样保留到 `ChatMessage.reasoning`，满足 DeepSeek 等模型带工具调用时回传 `reasoning_content` 的要求。
 - **`interrupted: true` 的 Step 不进入模型上下文**：中止可能发生在多个工具调用之间，此时 assistant 的 `toolCalls` 与已产生的 tool 结果并不完整，直接回放会产生缺少配对的非法消息。被中止的 Turn 在模型上下文中退化为「只有用户消息、没有回复」，与用户实际没有收到完整回复一致。
 - 会话头中的 `workspaceRoot` 仅供展示与索引重建，不改变当前工作区；切换工作区后从对应 `<workspace-key>` 目录加载。
-- `AgentSession` 需要提供从历史消息恢复的入口（如 `hydrate(history: ChatMessage[])`），行为等价于：清空 `messages`，写入当前系统提示词，再按上表顺序追加历史消息。
+- `Session` 提供从历史消息恢复的入口（`hydrate(history: ChatMessage[])`），行为等价于：清空 `messages`，写入当前系统提示词，再按上表顺序追加历史消息。
 
 ### 重建界面状态
 
@@ -346,7 +346,7 @@ Webview 不再自行从 `setState` 恢复消息，而由扩展宿主在初始化
 - **中间编辑器区**：每个会话是一个普通 `WebviewPanel` 编辑器标签，可并排、拆分、关闭；标签标题与会话标题同步；通过 `WebviewPanelSerializer` 在刷新或重连后恢复打开的标签。
 - **右侧栏**：不再由 Runfold 占用，归还给 GitHub Copilot Chat；扩展不再写入 `chat.disableAIFeatures`，并清理旧版本留下的禁用状态。
 
-扩展宿主按 `sessionId` 持有会话运行时（`SessionRuntime`：独立的 `AgentSession`、运行状态、中止控制器与待审批队列），多个标签可以各自独立运行与审批；事件、审批与通知按面板路由。会话状态的唯一权威仍是扩展宿主，Webview 只负责展示与发送操作指令。
+扩展宿主按 `sessionId` 持有会话运行时（`SessionRuntime`：独立的 `Session`、运行状态、中止控制器与待审批队列），多个标签可以各自独立运行与审批；事件、审批与通知按面板路由。会话状态的唯一权威仍是扩展宿主，Webview 只负责展示与发送操作指令。
 
 | 操作 | 行为 |
 |---|---|
@@ -384,7 +384,7 @@ Webview 不再自行从 `setState` 恢复消息，而由扩展宿主在初始化
 | 模型配置门面 | [config-store.ts](../packages/agent-runtime/src/config-store.ts) | 基于 `SettingsStore` 处理 `models` / `speech` / `secrets` 域：来源增删改切、全局设置、语音设置、`toPublicConfig` 凭据脱敏视图 |
 | 能力域接入 | [mcp/config.ts](../packages/agent-runtime/src/mcp/config.ts)、[browser/settings.ts](../packages/agent-runtime/src/browser/settings.ts)、[skills/state.ts](../packages/agent-runtime/src/skills/state.ts)、[siwc-auth-service.ts](../packages/vscode-extension/src/siwc-auth-service.ts)、[llm/src/auth/siwc/store.ts](../packages/llm/src/auth/siwc/store.ts) | MCP、浏览器、技能状态、SIWC 凭据通过 `SettingsStore` 读写对应域；SIWC 由宿主注入 `SiwcCredentialStorage` 适配器，`@runfold/llm` 仍保留独立文件存储用于测试 |
 | 会话存储 | [session-store.ts](../packages/storage/src/session/store/session-store.ts)、[log-format.ts](../packages/storage/src/session/store/log-format.ts)、[log-parser.ts](../packages/storage/src/session/store/log-parser.ts)、[replay.ts](../packages/storage/src/session/store/replay.ts)、[attachments.ts](../packages/storage/src/session/store/attachments.ts)、[session-index.ts](../packages/storage/src/session/store/session-index.ts) | 会话存储门面（写队列、JSONL 追加、`loadSession` 编排）；日志格式门面；JSONL 解析、记录归一化与兼容、标题与摘要；回放事件（附件还原为 data URL）与模型历史重建；内容寻址附件落盘/读取；`index.json` 加载、重建、排序与摘要更新 |
-| 会话恢复 | [agent.ts](../packages/agent-core/src/agent.ts) | `AgentSession.hydrate()` 从历史 `ChatMessage[]` 恢复模型上下文；请求快照按视觉能力与最近图片上限治理 |
+| 会话恢复 | [session.ts](../packages/agent-core/src/session/session.ts) | `Session.hydrate()` 从历史 `ChatMessage[]` 恢复模型上下文；请求快照按视觉能力与最近图片上限治理 |
 | 图片工具函数 | [image.ts](../packages/agent-core/src/image.ts) | 按字节识别格式、解析尺寸与 EXIF 方向、估算图片 token、工具图片说明文本 |
 | 图片归一化 | [image.ts](../packages/webview/src/image.ts) | Webview canvas 压缩（长边 1568px / 1MB）、EXIF 纠正、透明垫白、内存缓存 |
 | 扩展宿主接入 | [extension.ts](../packages/vscode-extension/src/extension.ts)、[extension-coordinator.ts](../packages/vscode-extension/src/extension-coordinator.ts)、[session/runtime/session-manager.ts](../packages/agent-runtime/src/session/runtime/session-manager.ts)、[session/runtime/session-runtime.ts](../packages/agent-runtime/src/session/runtime/session-runtime.ts)、[session/runtime/panel-host.ts](../packages/vscode-extension/src/session/runtime/panel-host.ts)、[session/runtime/message-router.ts](../packages/agent-runtime/src/session/runtime/message-router.ts)、[session/runtime/interactions.ts](../packages/agent-runtime/src/session/runtime/interactions.ts)、[session/run/prompt-runner.ts](../packages/agent-runtime/src/session/run/prompt-runner.ts)、[session/run/turn-recorder.ts](../packages/agent-runtime/src/session/run/turn-recorder.ts)、[webview-view-host.ts](../packages/vscode-extension/src/webview-view-host.ts) | 激活入口与组合根；多会话运行时、编辑器标签 `WebviewPanel` + Serializer、左侧历史/设置视图、事件边界落盘（`TurnRecorder`）、审批与会话管理 |
