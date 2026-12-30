@@ -300,7 +300,7 @@ export interface AgentHost {
     path: string,
     options?: { startLine?: number; endLine?: number },
   ): Promise<{ content: string; totalLines: number; truncated: boolean }>;
-  /** 读取工作区内的图片文件并归一化为可发送给模型的附件（可选能力） */
+  /** 读取图片文件并归一化为可发送给模型的附件（可选能力） */
   readImage?(path: string): Promise<ReadImageResult>;
   writeFile(path: string, content: string): Promise<{ path: string; bytes: number; created: boolean }>;
   editFile(path: string, oldText: string, newText: string): Promise<{ path: string; replaced: number }>;

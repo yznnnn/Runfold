@@ -7,11 +7,11 @@ function stringProp(description: string) {
 export const readFileSpec: ToolSpec = {
   name: "read_file",
   description:
-    "读取工作区内的文本文件。可用 startLine / endLine 指定 1-based 行范围，不传时默认返回前 500 行。也可以读取图片文件（PNG/JPEG/WebP/GIF），会把图片作为视觉内容附在工具结果之后（需要当前模型支持图片输入）。",
+    "读取文本文件。可用 startLine / endLine 指定 1-based 行范围，不传时默认返回前 500 行。也可以读取图片文件（PNG/JPEG/WebP/GIF），会把图片作为视觉内容附在工具结果之后（需要当前模型支持图片输入）。",
   parameters: {
     type: "object",
     properties: {
-      path: stringProp("相对于工作区根目录的文件路径"),
+      path: stringProp("文件路径（支持绝对路径；相对路径基于工作区根目录解析）"),
       startLine: { type: "number", description: "起始行（1-based，可选）" },
       endLine: { type: "number", description: "结束行（1-based，可选）" },
     },
@@ -22,11 +22,11 @@ export const readFileSpec: ToolSpec = {
 
 export const writeFileSpec: ToolSpec = {
   name: "write_file",
-  description: "创建或覆盖工作区内的文件，必须提供完整文件内容。此操作可能按当前权限挡位需要用户确认。",
+  description: "创建或覆盖文件，必须提供完整文件内容。此操作可能按当前权限挡位需要用户确认。",
   parameters: {
     type: "object",
     properties: {
-      path: stringProp("相对于工作区根目录的文件路径"),
+      path: stringProp("文件路径（支持绝对路径；相对路径基于工作区根目录解析）"),
       content: { type: "string", description: "完整的文件内容" },
     },
     required: ["path", "content"],
@@ -37,11 +37,11 @@ export const writeFileSpec: ToolSpec = {
 export const editFileSpec: ToolSpec = {
   name: "edit_file",
   description:
-    "对工作区内的文件做精确文本替换。oldText 必须在文件中恰好匹配一次；未匹配或多处匹配都会报错且不做修改。此操作可能按当前权限挡位需要用户确认。",
+    "对文件做精确文本替换。oldText 必须在文件中恰好匹配一次；未匹配或多处匹配都会报错且不做修改。此操作可能按当前权限挡位需要用户确认。",
   parameters: {
     type: "object",
     properties: {
-      path: stringProp("相对于工作区根目录的文件路径"),
+      path: stringProp("文件路径（支持绝对路径；相对路径基于工作区根目录解析）"),
       oldText: { type: "string", description: "要被替换的原文，必须在文件中唯一匹配" },
       newText: { type: "string", description: "替换后的新文本" },
     },
@@ -74,7 +74,7 @@ export const searchFilesSpec: ToolSpec = {
     properties: {
       pattern: stringProp("逐行匹配的内容正则（JavaScript 正则语法）；与 glob 至少提供一个"),
       glob: stringProp("匹配文件路径的 glob，如 **/*.ts、src/**/*.{ts,tsx}、*.json；与 pattern 至少提供一个"),
-      path: stringProp("搜索起始目录或文件（相对于工作区根目录，可选，默认整个工作区）"),
+      path: stringProp("搜索起始目录或文件（支持绝对路径，相对路径基于工作区根目录解析；可选，默认整个工作区）"),
       caseSensitive: { type: "boolean", description: "内容匹配是否区分大小写，默认 false" },
       maxResults: { type: "number", description: "最多返回的文件数或匹配条数（默认 100，上限 500）" },
     },

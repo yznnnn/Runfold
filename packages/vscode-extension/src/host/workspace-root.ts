@@ -7,3 +7,16 @@ export function requireWorkspaceRoot(workspaceRoot: string): string {
   }
   return path.resolve(workspaceRoot);
 }
+
+/** 解析文件路径：绝对路径直接使用，相对路径基于工作区根目录解析（不限制在工作区内） */
+export function resolveWorkspacePath(workspaceRoot: string, filePath: string): string {
+  const raw = String(filePath ?? "").trim();
+  if (!raw) {
+    throw new Error("path 不能为空");
+  }
+  if (path.isAbsolute(raw)) {
+    return path.resolve(raw);
+  }
+  const root = requireWorkspaceRoot(workspaceRoot);
+  return path.resolve(root, raw);
+}

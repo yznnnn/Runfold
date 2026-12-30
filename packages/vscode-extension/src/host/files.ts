@@ -1,30 +1,12 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { requireWorkspaceRoot } from "./workspace-root";
+import { resolveWorkspacePath } from "./workspace-root";
 
-export { requireWorkspaceRoot } from "./workspace-root";
+export { requireWorkspaceRoot, resolveWorkspacePath } from "./workspace-root";
 
 const MAX_FILE_BYTES = 512 * 1024;
 const MAX_READ_LINES = 500;
-
-/** 把工作区相对路径解析为绝对路径，并确保不越出工作区边界 */
-export function resolveWorkspacePath(workspaceRoot: string, relativePath: string): string {
-  const root = requireWorkspaceRoot(workspaceRoot);
-  const raw = String(relativePath ?? "").trim();
-  if (!raw) {
-    throw new Error("path 不能为空");
-  }
-  if (path.isAbsolute(raw)) {
-    throw new Error("请使用相对于工作区根目录的路径");
-  }
-  const absolute = path.resolve(root, raw);
-  const rootWithSeparator = root.endsWith(path.sep) ? root : `${root}${path.sep}`;
-  if (absolute !== root && !absolute.startsWith(rootWithSeparator)) {
-    throw new Error(`路径超出工作区：${relativePath}`);
-  }
-  return absolute;
-}
 
 export async function readWorkspaceFile(
   workspaceRoot: string,
@@ -67,9 +49,8 @@ export async function writeWorkspaceFile(
   filePath: string,
   content: string,
 ): Promise<{ path: string; bytes: number; created: boolean }> {
-  const root = requireWorkspaceRoot(workspaceRoot);
   const absolute = resolveWorkspacePath(workspaceRoot, filePath);
-  if (absolute === root) {
+  if (workspaceRoot && absolute === path.resolve(workspaceRoot)) {
     throw new Error("路径不能是工作区根目录");
   }
 
