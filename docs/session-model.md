@@ -81,15 +81,15 @@ assistant_start(step)           # 开启一个 step（同一 turn 内可多次�
 
 | 概念 | 实现位置 | 说明 |
 |---|---|---|
-| Session | `AgentSession`（[agent.ts](../packages/agent-core/src/agent.ts)） | 持有 `messages`、`systemPrompt`、`tools` |
-| Turn | `AgentSession.send()` 调用周期 | 从 push user 消息到发出 `done` / `aborted` / `error` |
-| Step | `send()` 中的 `for (let step = 0; ; step++)` 循环 | 每次迭代对应一个 step，并发出 `assistant_start`；步数只计数不设上限，终止权交给模型（无 `tool_calls` 即结束） |
+| Session | `Session`（[session/session.ts](../packages/agent-core/src/session/session.ts)） | 持有 `messages`、`systemPrompt`、`tools`；`AgentSession`（[agent.ts](../packages/agent-core/src/agent.ts)）是只做转发的门面 |
+| Turn | `Turn.run()`（[session/turn.ts](../packages/agent-core/src/session/turn.ts)） | 从写入 user 消息到发出 `done` / `aborted` / `error`；中止或异常时把历史回滚到当前 step 起点 |
+| Step | `Step`（[session/step.ts](../packages/agent-core/src/session/step.ts)） | 流式累积思考与正文，`complete()` 定稿 assistant 消息，`recordToolResult()` 产出 tool 消息并收集工具图片；步数只计数不设上限，终止权交给模型（无 `tool_calls` 即结束） |
 | 思考块 | `ChatMessage.reasoning`、`ModelResponse.reasoning` | 来源为 DeepSeek 流式 `delta.reasoning_content`，通过 `onReasoningDelta` 上报 |
 | 正文块 | `ChatMessage.content`、`ModelResponse.text` | 流式 `delta.content`，通过 `onTextDelta` 上报 |
 | 工具调用块 | `ChatMessage.toolCalls` | 流式 `delta.tool_calls` 聚合为完整调用 |
-| 工具结果 | `role: "tool"` 消息 | 含 `toolCallId`、`toolName`、`content`，回传模型形成 observation；工具图片另起一条合成 `user` 消息承载 |
-| 上下文管理 | `ContextManager`（[context/manager.ts](../packages/agent-core/src/context/manager.ts)） | 每步由 `AgentSession` 调用，按预算与模型能力生成请求快照：图片治理、工具结果截断/清理、按回合省略历史、usage 校准；不修改会话历史 |
-| 事件流 | `AgentEvent`（[types.ts](../packages/agent-core/src/types.ts)） | `assistant_start` / `reasoning_delta` / `text_delta` / `step_usage` / `tool_start` / `tool_result` / `done` / `aborted` / `error` |
+| 工具结果 | `role: "tool"` 消息（`Step.recordToolResult()`） | 含 `toolCallId`、`toolName`、`content`，回传模型形成 observation；工具图片由 `Step.toolImageMessage()` 另起一条合成 `user` 消息承载 |
+| 上下文管理 | `ContextManager`（[context/manager.ts](../packages/agent-core/src/context/manager.ts)） | 每步由 `Turn` 经 `Session.buildRequest()` 调用，按预算与模型能力生成请求快照：图片治理、工具结果截断/清理、按回合省略历史、usage 校准；不修改会话历史 |
+| 事件流 | `AgentEvent`（[types.ts](../packages/agent-core/src/types.ts)） | `assistant_start` / `reasoning_delta` / `text_delta` / `step_usage` / `tool_start` / `tool_result` / `done` / `aborted` / `error`；顺序由 `Turn.run()` 决定，工具事件由 `ToolExecutor` 发出 |
 
 模型协议转换（协议层基于官方 SDK，重试、超时与 SSE 解析由 SDK 负责）：
 

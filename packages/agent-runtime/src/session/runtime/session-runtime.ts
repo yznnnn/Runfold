@@ -85,6 +85,7 @@ export function createSessionRuntime(
   const toolkit = new CapabilityToolkit(capabilities);
   const maxOutputTokens = resolveMaxOutputTokens(config);
   const session = new AgentSession({
+    id: sessionId,
     toolRegistry: toolkit,
     systemPrompt: deps.buildSystemPromptFromCapabilities(capabilities),
     supportsVision: config.supportsVision,
