@@ -56,6 +56,32 @@ test("包外代码只从 @runfold/agent-runtime 根入口导入，不引用内�
   }
 });
 
+test("agent-core 模块依赖方向：shared 为纯底座，context 与 tool 互不依赖，session 单向编排", () => {
+  const packagesDir = path.dirname(packageRoot);
+  const coreSrc = path.join(packagesDir, "agent-core", "src");
+  const allowedTargets = {
+    shared: new Set(["shared"]),
+    context: new Set(["context", "shared"]),
+    tool: new Set(["tool", "shared"]),
+    session: new Set(["session", "context", "tool", "shared"]),
+  };
+  for (const [module, allowed] of Object.entries(allowedTargets)) {
+    for (const file of walk(path.join(coreSrc, module))) {
+      const text = fs.readFileSync(file, "utf8");
+      for (const match of text.matchAll(/(?:from\s+|import\s*\(\s*)["'](\.[^"']+)["']/g)) {
+        const target = path.resolve(path.dirname(file), match[1]);
+        const rel = path.relative(coreSrc, target).replace(/\\/g, "/");
+        if (rel.startsWith("..")) continue;
+        const targetModule = rel.split("/")[0];
+        assert.ok(
+          allowed.has(targetModule),
+          `${file} 不应依赖 ${targetModule} 模块：${match[1]}`,
+        );
+      }
+    }
+  }
+});
+
 test("llm 独立拥有模型契约，agent-core 仅从 @runfold/llm/contract 引用类型", () => {
   const packagesDir = path.dirname(packageRoot);
   const llmDir = path.join(packagesDir, "llm");
