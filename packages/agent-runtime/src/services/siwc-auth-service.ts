@@ -1,4 +1,3 @@
-import * as vscode from "vscode";
 import {
   SiwcAuthManager,
   fetchProviderModels,
@@ -11,13 +10,15 @@ import {
 export interface SiwcAuthServiceOptions {
   credentialStore: SiwcCredentialStorage;
   log: (line: string) => void;
+  /** 宿主打开系统浏览器并返回是否成功（由宿主注入具体实现） */
+  openExternal(url: string): Promise<boolean>;
   /** 可选：经代理转发的 fetch 实现 */
   fetch?: typeof fetch;
 }
 
 /**
- * 宿主侧 SIWC 认证服务：封装系统浏览器授权与模型列表拉取；
- * 凭据存取端口由运行层注入，具体 OAuth 流程与 token 生命周期由 @runfold/llm 负责。
+ * SIWC 认证服务：封装系统浏览器授权与模型列表拉取；
+ * 浏览器打开与凭据存取端口由外部注入，具体 OAuth 流程与 token 生命周期由 @runfold/llm 负责。
  */
 export class SiwcAuthService {
   private readonly manager: SiwcAuthManager;
@@ -39,7 +40,7 @@ export class SiwcAuthService {
       timeoutMs,
       onAuthorizeUrl: async (url) => {
         this.options.log("[siwc] 已在系统浏览器打开 ChatGPT 授权页");
-        const opened = await vscode.env.openExternal(vscode.Uri.parse(url));
+        const opened = await this.options.openExternal(url);
         if (!opened) {
           throw new Error("无法打开系统浏览器，请检查运行环境后重试");
         }

@@ -1,10 +1,10 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { createProxyFetch } from "@runfold/llm";
 import {
   CapabilityService,
   ConfigStore,
+  createModelFetch,
   describeProxyUrl,
   McpManager,
   MediaCaptureService,
@@ -16,6 +16,7 @@ import {
   SessionManager,
   SessionMediaController,
   type SessionRuntime,
+  SiwcAuthService,
   SiwcService,
   SkillManager,
   SpeechService,
@@ -28,7 +29,6 @@ import { HtmlExporter } from "./export-html";
 import { describeRuntimeEnvironment, VsCodeAgentHost } from "./host";
 import { OfficeManager } from "./office/manager";
 import { SettingsPanelHost } from "./panels/settings-panel.ts";
-import { SiwcAuthService } from "./siwc-auth-service";
 import { WebviewViewHost } from "./webview-view-host";
 import { WorkspaceActions } from "./workspace-actions";
 import { SessionPanelHost } from "./session/runtime/panel-host";
@@ -78,7 +78,7 @@ export class ExtensionCoordinator {
     const proxyUrl = resolveNetworkProxy({
       httpProxySetting: vscode.workspace.getConfiguration("http").get<string>("proxy"),
     });
-    this.modelFetch = proxyUrl ? createProxyFetch(proxyUrl) : undefined;
+    this.modelFetch = createModelFetch(proxyUrl);
     if (proxyUrl) {
       log(`[network] 检测到网络代理 ${describeProxyUrl(proxyUrl)}，模型请求与 ChatGPT 登录将经由代理`);
     }
@@ -99,6 +99,7 @@ export class ExtensionCoordinator {
     this.siwcAuthService = new SiwcAuthService({
       credentialStore: this.storage.siwcCredentialStore,
       log,
+      openExternal: async (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
       fetch: this.modelFetch,
     });
     this.mcpManager = new McpManager({

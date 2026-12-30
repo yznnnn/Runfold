@@ -22,7 +22,6 @@
   },
   "devDependencies": {
     "@runfold/agent-runtime": "workspace:*",
-    "@runfold/llm": "workspace:*",
     "@runfold/protocol": "workspace:*",
     "@types/vscode": "^1.150.0"
   },

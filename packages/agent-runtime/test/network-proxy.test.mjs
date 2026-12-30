@@ -1,10 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  createModelFetch,
   describeProxyUrl,
   normalizeProxyUrl,
   resolveNetworkProxy,
 } from "../src/network-proxy.ts";
+
+test("createModelFetch 仅在有代理地址时返回代理 fetch", () => {
+  assert.equal(createModelFetch(undefined), undefined);
+  assert.equal(typeof createModelFetch("http://127.0.0.1:7890"), "function");
+});
 
 test("normalizeProxyUrl 补全 scheme 并拒绝非 HTTP 代理", () => {
   assert.equal(normalizeProxyUrl("127.0.0.1:7890"), "http://127.0.0.1:7890");

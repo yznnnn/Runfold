@@ -59,7 +59,15 @@ export type {
   UserQuestionRequest,
   UserQuestionResponse,
 } from "@runfold/agent-core";
-export { describeProxyUrl, resolveNetworkProxy } from "./network-proxy.ts";
+export {
+  createModelFetch,
+  describeProxyUrl,
+  resolveNetworkProxy,
+} from "./network-proxy.ts";
+export {
+  SiwcAuthService,
+  type SiwcAuthServiceOptions,
+} from "./services/siwc-auth-service.ts";
 export { BrowserManager } from "./browser/manager.ts";
 export { BrowserSettingsStore } from "./browser/settings.ts";
 export { ComputerSettingsStore } from "./computer/settings.ts";

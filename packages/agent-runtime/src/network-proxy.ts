@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createProxyFetch } from "@runfold/llm";
 
 const PROXY_ENV_ORDER = [
   "HTTPS_PROXY",
@@ -114,6 +115,11 @@ export function resolveNetworkProxy(input: ProxyResolutionInput = {}): string | 
   }
   const picked = pickWindowsProxyServer(raw);
   return normalizeProxyUrl(picked);
+}
+
+/** 按已解析的代理地址创建模型网络请求用的 fetch；无代理时返回 undefined 走默认全局 fetch */
+export function createModelFetch(proxyUrl: string | undefined): typeof fetch | undefined {
+  return proxyUrl ? createProxyFetch(proxyUrl) : undefined;
 }
 
 /** 隐藏代理 URL 中的凭据，供日志安全输出 */

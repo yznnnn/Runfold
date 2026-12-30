@@ -56,10 +56,10 @@ test("包外代码只从 @runfold/agent-runtime 根入口导入，不引用内�
   }
 });
 
-test("vscode-extension 不跳层依赖内核与存储包，统一经 agent-runtime 门面接入", () => {
+test("vscode-extension 不跳层依赖内核、模型与存储包，统一经 agent-runtime 门面接入", () => {
   const packagesDir = path.dirname(packageRoot);
   const extensionDir = path.join(packagesDir, "vscode-extension");
-  const forbiddenPackages = ["@runfold/agent-core", "@runfold/storage"];
+  const forbiddenPackages = ["@runfold/agent-core", "@runfold/llm", "@runfold/storage"];
   for (const file of walk(path.join(extensionDir, "src"))) {
     const text = fs.readFileSync(file, "utf8");
     for (const name of forbiddenPackages) {

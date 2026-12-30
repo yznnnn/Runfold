@@ -267,9 +267,6 @@ importers:
       '@runfold/agent-runtime':
         specifier: workspace:*
         version: link:../agent-runtime
-      '@runfold/llm':
-        specifier: workspace:*
-        version: link:../llm
       '@runfold/protocol':
         specifier: workspace:*
         version: link:../protocol

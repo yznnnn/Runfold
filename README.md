@@ -87,7 +87,6 @@ packages/              # pnpm workspace，各包依赖与公共导出见各自 p
     src/session/runtime/panel-host.ts # 会话 WebviewPanel 创建、挂载、恢复与标题同步（实现 SessionPanelPort）
     src/session/panel-adapter.ts # SessionPanelHandle → WebviewPanel 宿主侧转换
     src/webview-view-host.ts # 侧边栏 Webview 宿主：实现 SessionViewSink
-    src/siwc-auth-service.ts # 使用 vscode.env 打开系统浏览器的 SIWC 登录适配器
   webview/             # @runfold/webview：React Webview UI（对话、历史、设置、能力管理、浏览器/Office 视图）
     src/MarkdownView.tsx # Markdown 渲染入口
     src/markdown/      # Markdown 渲染子模块
