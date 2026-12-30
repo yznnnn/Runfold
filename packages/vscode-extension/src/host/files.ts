@@ -1,46 +1,121 @@
 import * as fs from "node:fs/promises";
+import { createReadStream } from "node:fs";
 import * as path from "node:path";
+import { createInterface } from "node:readline";
 import * as vscode from "vscode";
+import {
+  applyTextEdit,
+  computeLineWindow,
+  sliceTextLines,
+  type EditFileResult,
+  type ReadFileResult,
+} from "@runfold/agent-core";
 import { resolveWorkspacePath } from "./workspace-root";
 
 export { requireWorkspaceRoot, resolveWorkspacePath } from "./workspace-root";
 
 const MAX_FILE_BYTES = 512 * 1024;
 const MAX_READ_LINES = 500;
+const MAX_NOT_FOUND_ENTRIES = 20;
+
+async function buildFileNotFoundMessage(absolute: string, filePath: string): Promise<string> {
+  const parent = path.dirname(absolute);
+  try {
+    const entries = await fs.readdir(parent);
+    const shown = entries.slice(0, MAX_NOT_FOUND_ENTRIES).join(", ");
+    const more = entries.length > MAX_NOT_FOUND_ENTRIES ? ` …（共 ${entries.length} 项）` : "";
+    return `文件不存在：${filePath}。父目录下现有条目：${shown}${more}。请根据实际文件名修正路径（也可先用 search_files 检索）。`;
+  } catch {
+    return `文件不存在：${filePath}（父目录也不存在）。请先用 search_files 确认正确目录与文件名，不要臆测路径。`;
+  }
+}
+
+async function statFileOrThrow(absolute: string, filePath: string): Promise<import("node:fs").Stats> {
+  try {
+    return await fs.stat(absolute);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      throw new Error(await buildFileNotFoundMessage(absolute, filePath));
+    }
+    throw error;
+  }
+}
+
+/** 大文件按流式逐行扫描，只保留目标窗口行、统计完整行数，避免整文件进内存 */
+async function readLargeFileWindow(
+  absolute: string,
+  options: { startLine?: number; endLine?: number },
+): Promise<ReadFileResult> {
+  const stream = createReadStream(absolute, { encoding: "utf8" });
+  const rl = createInterface({ input: stream, crlfDelay: Infinity });
+  const rawStart = options.startLine !== undefined ? Math.max(1, Math.floor(options.startLine)) : 1;
+  const keepUntil = rawStart + MAX_READ_LINES - 1;
+  const collected: string[] = [];
+  let lineNumber = 0;
+
+  for await (const line of rl) {
+    lineNumber += 1;
+    if (lineNumber >= rawStart && lineNumber <= keepUntil) {
+      collected.push(lineNumber === 1 ? line.replace(/^\uFEFF/, "") : line);
+    }
+  }
+  const window = computeLineWindow(lineNumber, {
+    startLine: options.startLine,
+    endLine: options.endLine,
+    maxLines: MAX_READ_LINES,
+  });
+  const isEmpty = window.end < window.start;
+  const contentLines = collected.slice(0, isEmpty ? 0 : window.end - window.start + 1);
+  return {
+    content: contentLines.join("\n"),
+    totalLines: lineNumber,
+    truncated: window.truncated,
+    startLine: isEmpty ? 0 : window.start,
+    endLine: isEmpty ? 0 : window.end,
+    hasMore: window.hasMore,
+    ...(window.hasMore && window.nextStartLine !== undefined
+      ? { nextStartLine: window.nextStartLine }
+      : {}),
+  };
+}
 
 export async function readWorkspaceFile(
   workspaceRoot: string,
   filePath: string,
   options?: { startLine?: number; endLine?: number },
-): Promise<{ content: string; totalLines: number; truncated: boolean }> {
+): Promise<ReadFileResult> {
   const absolute = resolveWorkspacePath(workspaceRoot, filePath);
-  const stat = await fs.stat(absolute);
+  const stat = await statFileOrThrow(absolute, filePath);
   if (stat.isDirectory()) {
     throw new Error(`不能读取目录：${filePath}`);
   }
   if (stat.size > MAX_FILE_BYTES) {
-    throw new Error(
-      `文件过大（${Math.round(stat.size / 1024)} KB），请指定行范围或让用户处理。`,
-    );
+    if (options?.startLine === undefined && options?.endLine === undefined) {
+      throw new Error(
+        `文件过大（${Math.round(stat.size / 1024)} KB），无法整文件读取；请指定 startLine / endLine 分段读取（如 startLine: 1, endLine: 500）。`,
+      );
+    }
+    return readLargeFileWindow(absolute, options);
   }
+
   const raw = await fs.readFile(absolute, "utf8");
   if (raw.includes("\u0000")) {
     throw new Error(`看起来不是文本文件：${filePath}`);
   }
-  const lines = raw.split(/\r?\n/);
-  const totalLines = lines.length;
-  const start = Math.max(1, Math.floor(options?.startLine ?? 1));
-  const end = Math.min(
-    totalLines,
-    Math.floor(options?.endLine ?? Math.min(totalLines, MAX_READ_LINES)),
-  );
-  if (end < start) {
-    throw new Error(`无效的行范围：${start}-${end}`);
-  }
+  const slice = sliceTextLines(raw, {
+    startLine: options?.startLine,
+    endLine: options?.endLine,
+    maxLines: MAX_READ_LINES,
+  });
   return {
-    content: lines.slice(start - 1, end).join("\n"),
-    totalLines,
-    truncated: end < totalLines,
+    content: slice.content,
+    totalLines: slice.totalLines,
+    truncated: slice.truncated,
+    startLine: slice.startLine,
+    endLine: slice.endLine,
+    hasMore: slice.hasMore,
+    lineEnding: slice.lineEnding,
+    ...(slice.nextStartLine !== undefined ? { nextStartLine: slice.nextStartLine } : {}),
   };
 }
 
@@ -100,56 +175,27 @@ export async function editWorkspaceFile(
   filePath: string,
   oldText: string,
   newText: string,
-): Promise<{ path: string; replaced: number }> {
+): Promise<EditFileResult> {
   const absolute = resolveWorkspacePath(workspaceRoot, filePath);
-  try {
-    const stat = await fs.stat(absolute);
-    if (stat.isDirectory()) {
-      throw new Error(`目标路径是目录：${filePath}`);
-    }
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      throw new Error(`文件不存在：${filePath}`);
-    }
-    throw error;
-  }
-  if (oldText.length === 0) {
-    throw new Error("oldText 不能为空");
+  const stat = await statFileOrThrow(absolute, filePath);
+  if (stat.isDirectory()) {
+    throw new Error(`目标路径是目录：${filePath}`);
   }
 
   const uri = vscode.Uri.file(absolute);
   const document = await vscode.workspace.openTextDocument(uri);
   const content = document.getText();
-
-  // 严格检查唯一匹配（步进 +1 以识别重叠匹配）
-  const matches: number[] = [];
-  let from = 0;
-  while (true) {
-    const index = content.indexOf(oldText, from);
-    if (index < 0) {
-      break;
-    }
-    matches.push(index);
-    if (matches.length > 1) {
-      break;
-    }
-    from = index + 1;
+  const outcome = applyTextEdit(content, oldText, newText, filePath);
+  if (!outcome.ok) {
+    throw new Error(outcome.message);
   }
 
-  if (matches.length === 0) {
-    throw new Error(`oldText 未在 ${filePath} 中找到，未做任何修改`);
-  }
-  if (matches.length > 1) {
-    throw new Error(`oldText 在 ${filePath} 中匹配到多处，请提供更多上下文使其唯一匹配`);
-  }
-
-  const startIndex = matches[0]!;
   const range = new vscode.Range(
-    document.positionAt(startIndex),
-    document.positionAt(startIndex + oldText.length),
+    document.positionAt(outcome.start),
+    document.positionAt(outcome.end),
   );
   const edit = new vscode.WorkspaceEdit();
-  edit.replace(uri, range, newText);
+  edit.replace(uri, range, outcome.replacement);
   const applied = await vscode.workspace.applyEdit(edit);
   if (!applied) {
     throw new Error("应用文件编辑失败");
@@ -158,5 +204,12 @@ export async function editWorkspaceFile(
     await document.save();
   }
 
-  return { path: filePath, replaced: 1 };
+  return {
+    path: filePath,
+    replaced: 1,
+    startLine: outcome.startLine,
+    endLine: outcome.endLine,
+    lineEnding: outcome.lineEnding,
+    preview: outcome.preview,
+  };
 }

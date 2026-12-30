@@ -3,9 +3,11 @@ import type {
   AgentHost,
   ApprovalRequest,
   CommandResult,
+  EditFileResult,
   ImageAttachment,
   PermissionRequest,
   PermissionResolution,
+  ReadFileResult,
   ReadImageResult,
   SearchFilesOptions,
   SearchFilesResult,
@@ -48,7 +50,7 @@ export class VsCodeAgentHost implements AgentHost {
   async readFile(
     filePath: string,
     options?: { startLine?: number; endLine?: number },
-  ): Promise<{ content: string; totalLines: number; truncated: boolean }> {
+  ): Promise<ReadFileResult> {
     return readWorkspaceFile(this.workspaceRoot, filePath, options);
   }
 
@@ -71,7 +73,7 @@ export class VsCodeAgentHost implements AgentHost {
     filePath: string,
     oldText: string,
     newText: string,
-  ): Promise<{ path: string; replaced: number }> {
+  ): Promise<EditFileResult> {
     return editWorkspaceFile(this.workspaceRoot, filePath, oldText, newText);
   }
 

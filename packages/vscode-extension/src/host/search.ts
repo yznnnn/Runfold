@@ -6,13 +6,14 @@ import type {
   SearchFilesOptions,
   SearchFilesResult,
 } from "@runfold/agent-core";
-import { resolveWorkspacePath } from "./files";
-import { requireWorkspaceRoot } from "./workspace-root";
+import { requireWorkspaceRoot, resolveWorkspacePath } from "./workspace-root";
 
 const SEARCH_IGNORED_DIRS = new Set(["node_modules", ".git"]);
 const MAX_SEARCH_FILE_BYTES = 1024 * 1024;
 const MAX_SEARCH_FILES_SCANNED = 20000;
 const MAX_SEARCH_LINE_CHARS = 240;
+/** 长行匹配命中时，匹配点之前保留的上下文长度（其余预算留给匹配点之后） */
+const MATCH_CONTEXT_LEAD_CHARS = 60;
 const DEFAULT_SEARCH_MAX_RESULTS = 100;
 const MAX_SEARCH_MAX_RESULTS = 500;
 
@@ -61,6 +62,19 @@ function globToRegExpSource(glob: string): string {
     source += escapeRegExpChar(ch);
   }
   return source;
+}
+
+/** 截取包含匹配点的行片段：匹配位置很靠后时也能在返回文本中看到匹配内容 */
+export function snippetAroundMatch(line: string, matchIndex: number): string {
+  if (line.length <= MAX_SEARCH_LINE_CHARS) {
+    return line.trimEnd();
+  }
+  let start = Math.max(0, matchIndex - MATCH_CONTEXT_LEAD_CHARS);
+  if (start + MAX_SEARCH_LINE_CHARS > line.length) {
+    start = Math.max(0, line.length - MAX_SEARCH_LINE_CHARS);
+  }
+  const end = start + MAX_SEARCH_LINE_CHARS;
+  return `${start > 0 ? "…" : ""}${line.slice(start, end).trimEnd()}${end < line.length ? "…" : ""}`;
 }
 
 /** 编译 glob：含 / 时匹配完整相对路径，不含 / 时匹配任意层级的文件名 */
@@ -140,16 +154,15 @@ export async function searchWorkspaceFiles(
     const lines = buffer.toString("utf8").split(/\r?\n/);
     for (let i = 0; i < lines.length; i += 1) {
       const line = lines[i]!;
-      if (!matcher.test(line)) {
+      const match = matcher.exec(line);
+      if (!match) {
         continue;
       }
       if (matches.length >= maxResults) {
         truncated = true;
         return;
       }
-      const clipped =
-        line.length > MAX_SEARCH_LINE_CHARS ? `${line.slice(0, MAX_SEARCH_LINE_CHARS)}…` : line;
-      matches.push({ path: relativePath, line: i + 1, text: clipped.trimEnd() });
+      matches.push({ path: relativePath, line: i + 1, text: snippetAroundMatch(line, match.index) });
     }
   };
 

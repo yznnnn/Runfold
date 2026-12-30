@@ -2,9 +2,11 @@ import { spawn } from "node:child_process";
 import type { CommandResult } from "@runfold/agent-core";
 import { requireWorkspaceRoot } from "./workspace-root.ts";
 
-const MAX_OUTPUT_CHARS = 128 * 1024;
-const MAX_OUTPUT_BYTES = 1024 * 1024;
-const TRUNCATED_SUFFIX = "\n…(输出已截断)";
+const MAX_OUTPUT_CHARS = 48 * 1024;
+const HEAD_TAIL_RATIO = 0.65;
+/** 字节级保留头/尾的预算，确保超长命令输出在字符截断前也不丢尾部 */
+const HEAD_BYTE_BUDGET = 192 * 1024;
+const TAIL_BYTE_BUDGET = 192 * 1024;
 const OUTPUT_FALLBACK_ENCODINGS = [
   "gb18030",
   "gbk",
@@ -44,15 +46,70 @@ function decodeOutput(bytes: Buffer): string {
   return bytes.toString("utf8");
 }
 
-function toLimitedOutput(bytes: Buffer, byteLimitReached: boolean): string {
-  if (bytes.length === 0) {
-    return "";
+/** 纯文本输出截断：保留头（默认 65%）与尾（35%），中段标注省略信息 */
+export function truncateCommandText(
+  text: string,
+  maxChars: number = MAX_OUTPUT_CHARS,
+  headRatio: number = HEAD_TAIL_RATIO,
+): string {
+  if (text.length <= maxChars) {
+    return text;
   }
-  const text = decodeOutput(bytes);
-  if (text.length > MAX_OUTPUT_CHARS) {
-    return `${text.slice(0, MAX_OUTPUT_CHARS)}${TRUNCATED_SUFFIX}`;
+  const budget = Math.max(16, maxChars);
+  const markerReserve = Math.min(160, Math.floor(budget * 0.2));
+  const available = Math.max(2, budget - markerReserve);
+  const headLen = Math.max(1, Math.floor(available * headRatio));
+  const tailLen = Math.max(1, available - headLen);
+  const omittedChars = Math.max(0, text.length - headLen - tailLen);
+  const marker = `\n…[输出过长已截断：省略中间约 ${omittedChars} 字符（共 ${text.length} 字符），如需完整输出请缩小范围或重定向到文件后分段读取]…\n`;
+  return `${text.slice(0, headLen)}${marker}${text.slice(text.length - tailLen)}`;
+}
+
+/** 分头尾有界缓存子进程输出字节，丢弃中段时统计省略字节数，避免内存无上限增长 */
+class HeadTailBytes {
+  private readonly head: Buffer[] = [];
+  private readonly tail: Buffer[] = [];
+  private headBytes = 0;
+  private tailBytes = 0;
+  private omittedBytes = 0;
+
+  push(chunk: Buffer): void {
+    let offset = 0;
+    if (this.headBytes < HEAD_BYTE_BUDGET) {
+      const take = Math.min(chunk.length, HEAD_BYTE_BUDGET - this.headBytes);
+      this.head.push(chunk.subarray(0, take));
+      this.headBytes += take;
+      offset = take;
+    }
+    if (offset < chunk.length) {
+      const rest = chunk.subarray(offset);
+      this.tail.push(rest);
+      this.tailBytes += rest.length;
+      while (this.tailBytes > TAIL_BYTE_BUDGET && this.tail.length > 0) {
+        const excess = this.tailBytes - TAIL_BYTE_BUDGET;
+        const first = this.tail[0]!;
+        if (first.length <= excess) {
+          this.tail.shift();
+          this.tailBytes -= first.length;
+          this.omittedBytes += first.length;
+        } else {
+          this.tail[0] = first.subarray(excess);
+          this.tailBytes -= excess;
+          this.omittedBytes += excess;
+        }
+      }
+    }
   }
-  return byteLimitReached ? `${text}${TRUNCATED_SUFFIX}` : text;
+
+  toLimitedOutput(): string {
+    if (this.omittedBytes === 0) {
+      return truncateCommandText(decodeOutput(Buffer.concat([...this.head, ...this.tail])));
+    }
+    const head = decodeOutput(Buffer.concat(this.head));
+    const tail = decodeOutput(Buffer.concat(this.tail));
+    const marker = `\n…[命令输出过大：已省略中段约 ${this.omittedBytes} 字节，保留开头与末尾输出]…\n`;
+    return truncateCommandText(`${head}${marker}${tail}`);
+  }
 }
 
 export function runWorkspaceCommand(
@@ -84,12 +141,8 @@ export function runWorkspaceCommand(
         })
       : spawn("/bin/bash", ["-lc", command], { cwd: root, env: process.env });
 
-    const stdoutChunks: Buffer[] = [];
-    const stderrChunks: Buffer[] = [];
-    let stdoutBytes = 0;
-    let stderrBytes = 0;
-    let stdoutTruncated = false;
-    let stderrTruncated = false;
+    const stdoutBuffer = new HeadTailBytes();
+    const stderrBuffer = new HeadTailBytes();
     let timedOut = false;
     let cancelled = false;
     let settled = false;
@@ -97,32 +150,8 @@ export function runWorkspaceCommand(
     let timer: NodeJS.Timeout | undefined;
     let graceTimer: NodeJS.Timeout | undefined;
 
-    const markTruncated = (stream: "stdout" | "stderr") => {
-      if (stream === "stdout") {
-        stdoutTruncated = true;
-      } else {
-        stderrTruncated = true;
-      }
-    };
-
     const append = (stream: "stdout" | "stderr", chunk: Buffer) => {
-      const used = stream === "stdout" ? stdoutBytes : stderrBytes;
-      const remaining = MAX_OUTPUT_BYTES - used;
-      if (remaining <= 0) {
-        markTruncated(stream);
-        return;
-      }
-      const cut = chunk.length > remaining;
-      const slice = cut ? chunk.subarray(0, remaining) : chunk;
-      (stream === "stdout" ? stdoutChunks : stderrChunks).push(slice);
-      if (stream === "stdout") {
-        stdoutBytes += slice.length;
-      } else {
-        stderrBytes += slice.length;
-      }
-      if (cut) {
-        markTruncated(stream);
-      }
+      (stream === "stdout" ? stdoutBuffer : stderrBuffer).push(chunk);
     };
 
     function finish(code: number | null) {
@@ -139,8 +168,8 @@ export function runWorkspaceCommand(
       signal?.removeEventListener("abort", onAbort);
       resolve({
         exitCode: code,
-        stdout: toLimitedOutput(Buffer.concat(stdoutChunks), stdoutTruncated),
-        stderr: toLimitedOutput(Buffer.concat(stderrChunks), stderrTruncated),
+        stdout: stdoutBuffer.toLimitedOutput(),
+        stderr: stderrBuffer.toLimitedOutput(),
         timedOut,
         ...(cancelled ? { cancelled: true } : {}),
       });

@@ -7,13 +7,13 @@ function stringProp(description: string) {
 export const readFileSpec: ToolSpec = {
   name: "read_file",
   description:
-    "读取文本文件。可用 startLine / endLine 指定 1-based 行范围，不传时默认返回前 500 行。也可以读取图片文件（PNG/JPEG/WebP/GIF），会把图片作为视觉内容附在工具结果之后（需要当前模型支持图片输入）。",
+    "读取文本文件。返回内容统一按 LF 换行（edit_file 会自动兼容原文件的 CRLF，直接按读到的文本编辑即可）。用 startLine / endLine 指定 1-based 行范围；省略 endLine 时从 startLine 起最多返回 500 行。truncated 表示请求范围因行数上限未读全；hasMore / nextStartLine 表示该段之后是否还有未读行。大文件（>512KB）需显式指定 startLine / endLine 分段读取。也可以读取图片文件（PNG/JPEG/WebP/GIF），会把图片作为视觉内容附在工具结果之后（需要当前模型支持图片输入）。",
   parameters: {
     type: "object",
     properties: {
       path: stringProp("文件路径（支持绝对路径；相对路径基于工作区根目录解析）"),
       startLine: { type: "number", description: "起始行（1-based，可选）" },
-      endLine: { type: "number", description: "结束行（1-based，可选）" },
+      endLine: { type: "number", description: "结束行（1-based，包含；可选）" },
     },
     required: ["path"],
     additionalProperties: false,
@@ -22,7 +22,8 @@ export const readFileSpec: ToolSpec = {
 
 export const writeFileSpec: ToolSpec = {
   name: "write_file",
-  description: "创建或覆盖文件，必须提供完整文件内容。此操作可能按当前权限挡位需要用户确认。",
+  description:
+    "创建新文件或整体覆盖文件，必须提供完整文件内容。修改已有文件的局部内容请优先使用 edit_file，避免全文覆盖引入意外差异。此操作可能按当前权限挡位需要用户确认。",
   parameters: {
     type: "object",
     properties: {
@@ -37,12 +38,12 @@ export const writeFileSpec: ToolSpec = {
 export const editFileSpec: ToolSpec = {
   name: "edit_file",
   description:
-    "对文件做精确文本替换。oldText 必须在文件中恰好匹配一次；未匹配或多处匹配都会报错且不做修改。此操作可能按当前权限挡位需要用户确认。",
+    "对文件做精确文本替换（自动兼容原文件的 CRLF 换行，oldText 直接按 read_file 读到的文本填写即可）。oldText 必须在文件中恰好匹配一次；未匹配或多处匹配都会报错且不做修改，报错会给出候选行号或最相近片段。成功后返回替换后的行范围与预览。修改已有文件优先使用本工具，不要用临时脚本做正则批量替换。此操作可能按当前权限挡位需要用户确认。",
   parameters: {
     type: "object",
     properties: {
       path: stringProp("文件路径（支持绝对路径；相对路径基于工作区根目录解析）"),
-      oldText: { type: "string", description: "要被替换的原文，必须在文件中唯一匹配" },
+      oldText: { type: "string", description: "要被替换的原文，必须在文件中唯一匹配（无需包含 \\r）" },
       newText: { type: "string", description: "替换后的新文本" },
     },
     required: ["path", "oldText", "newText"],
@@ -53,7 +54,7 @@ export const editFileSpec: ToolSpec = {
 export const runCommandSpec: ToolSpec = {
   name: "run_command",
   description:
-    "在工作区根目录执行 shell 命令并返回退出码与输出（Windows 为 cmd.exe，其他平台为 bash，具体见系统提示词的运行环境）。此操作可能按当前权限挡位需要用户确认。",
+    "在工作区根目录执行 shell 命令并返回退出码与输出（Windows 为 cmd.exe，其他平台为 bash，具体见系统提示词的运行环境）。Windows 的 cmd 串联命令请用 &&，不要用 ;；管道命令（如 findstr）无匹配时退出码可能为 1，需结合输出判断。此操作可能按当前权限挡位需要用户确认。",
   parameters: {
     type: "object",
     properties: {
@@ -72,7 +73,7 @@ export const searchFilesSpec: ToolSpec = {
   parameters: {
     type: "object",
     properties: {
-      pattern: stringProp("逐行匹配的内容正则（JavaScript 正则语法）；与 glob 至少提供一个"),
+      pattern: stringProp("逐行匹配的内容正则（JavaScript 正则语法）；与 glob 至少提供一个。按文件名/扩展名查找请用 glob，不要把 *.ts 传给 pattern"),
       glob: stringProp("匹配文件路径的 glob，如 **/*.ts、src/**/*.{ts,tsx}、*.json；与 pattern 至少提供一个"),
       path: stringProp("搜索起始目录或文件（支持绝对路径，相对路径基于工作区根目录解析；可选，默认整个工作区）"),
       caseSensitive: { type: "boolean", description: "内容匹配是否区分大小写，默认 false" },

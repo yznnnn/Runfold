@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assembleCapabilities, CapabilityToolkit } from "../src/tools/registry.ts";
 import { createCoreCapability } from "../src/tools/core/index.ts";
+import { buildRunCommandHint, formatSearchResult } from "../src/tools/core/tools.ts";
 import { createWebCapability, createWebTools } from "../src/tools/web/index.ts";
 import { createBrowserCapability } from "../src/tools/browser/index.ts";
 import { createSkillsCapability } from "../src/tools/skills/index.ts";
@@ -424,4 +425,97 @@ test("CapabilityToolkit 聚合能力工具并支持动态更新", () => {
     toolkit.list().map((tool) => tool.spec.name),
     ["web_search", "web_fetch"],
   );
+});
+
+test("search_files 非法正则给出 glob 引导，超长结果按字符预算截断", async () => {
+  const core = createCoreCapability();
+  const search = core.tools.find((tool) => tool.spec.name === "search_files");
+  const { host } = createHost();
+  await assert.rejects(
+    () =>
+      search.execute(
+        { pattern: "*.ts" },
+        { env: host, interaction: host, permissionGate: host, callId: "s1" },
+      ),
+    /glob 参数.*glob: "\*\.ts"/s,
+  );
+
+  const longPaths = Array.from({ length: 600 }, (_, i) => `packages/very/long/path/segment-${i}/file-with-long-name.ts`);
+  const text = formatSearchResult({ files: longPaths, matches: [], truncated: false }, false);
+  assert.ok(text.length <= 20_300, `搜索结果文本过长：${text.length}`);
+  assert.ok(text.includes("结果文本过长已截断"));
+});
+
+test("write_file 覆盖已有文件时附带优先 edit_file 提示，新建时不附带", async () => {
+  const core = createCoreCapability();
+  const write = core.tools.find((tool) => tool.spec.name === "write_file");
+  const host = {
+    ...createHost().host,
+    async writeFile(path, content) {
+      return { path, bytes: content.length, created: path.includes("new") };
+    },
+  };
+  const ctx = { env: host, interaction: host, permissionGate: host, callId: "w1" };
+  const overwrite = await write.execute({ path: "old.ts", content: "abc" }, ctx);
+  const create = await write.execute({ path: "new.ts", content: "abc" }, ctx);
+  assert.equal(JSON.parse(overwrite.content).created, false);
+  assert.ok(JSON.parse(overwrite.content).note.includes("edit_file"));
+  assert.equal(JSON.parse(create.content).note, undefined);
+});
+
+test("run_command 对 findstr 管道与 cmd 分号失败给出保守提示且不篡改退出码", async () => {
+  assert.equal(
+    buildRunCommandHint({ exitCode: 1, stdout: "", command: 'pnpm test | findstr /c:"fail"', platform: "win32" })?.includes("findstr 在无匹配内容时会返回退出码 1"),
+    true,
+  );
+  assert.equal(
+    buildRunCommandHint({ exitCode: 129, stdout: "", command: "git status --short; git diff", platform: "win32" })?.includes("cmd 不支持用 ;"),
+    true,
+  );
+  // 引号内的分号不触发提示
+  assert.equal(
+    buildRunCommandHint({ exitCode: 1, stdout: "", command: 'node -e "console.log(1;2)"', platform: "win32" }),
+    undefined,
+  );
+
+  const core = createCoreCapability();
+  const run = core.tools.find((tool) => tool.spec.name === "run_command");
+  const host = {
+    ...createHost().host,
+    async runCommand() {
+      return { exitCode: 1, stdout: "", stderr: "", timedOut: false };
+    },
+  };
+  const result = await run.execute(
+    { command: 'pnpm test 2>&1 | findstr /c:"fail"' },
+    { env: host, interaction: host, permissionGate: host, callId: "r1" },
+  );
+  assert.equal(result.ok, false);
+  const body = JSON.parse(result.content);
+  assert.equal(body.exitCode, 1);
+  assert.ok(body.hint.includes("findstr"));
+});
+
+test("read_file / edit_file 工具透传行范围、预览等定位元数据", async () => {
+  const core = createCoreCapability();
+  const read = core.tools.find((tool) => tool.spec.name === "read_file");
+  const edit = core.tools.find((tool) => tool.spec.name === "edit_file");
+  const host = {
+    ...createHost().host,
+    async readFile() {
+      return { content: "b", totalLines: 3, truncated: false, startLine: 2, endLine: 2, hasMore: true, nextStartLine: 3, lineEnding: "crlf" };
+    },
+    async editFile(path) {
+      return { path, replaced: 1, startLine: 4, endLine: 5, lineEnding: "crlf", preview: "4| new" };
+    },
+  };
+  const ctx = { env: host, interaction: host, permissionGate: host, callId: "c" };
+  const readBody = JSON.parse((await read.execute({ path: "a.ts", startLine: 2, endLine: 2 }, ctx)).content);
+  assert.equal(readBody.startLine, 2);
+  assert.equal(readBody.nextStartLine, 3);
+  assert.equal(readBody.truncated, false);
+  const editBody = JSON.parse((await edit.execute({ path: "a.ts", oldText: "b", newText: "c" }, ctx)).content);
+  assert.equal(editBody.startLine, 4);
+  assert.equal(editBody.endLine, 5);
+  assert.ok(editBody.preview.includes("new"));
 });

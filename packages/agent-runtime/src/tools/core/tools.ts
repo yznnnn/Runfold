@@ -75,29 +75,101 @@ function parseUserQuestions(raw: unknown): UserQuestion[] {
 }
 
 const MAX_SEARCH_RESULTS = 500;
+/** 单次 search_files 格式化文本上限，避免长路径列表塞爆单条工具消息 */
+const MAX_SEARCH_OUTPUT_CHARS = 20_000;
 
 /** 把检索结果格式化为紧凑的纯文本，比 JSON 更省 token 也更易读 */
-function formatSearchResult(result: SearchFilesResult, hasPattern: boolean): string {
+export function formatSearchResult(result: SearchFilesResult, hasPattern: boolean): string {
   const lines: string[] = [];
+  let usedChars = 0;
+  let charTruncated = false;
+  const pushLine = (line: string): boolean => {
+    if (usedChars + line.length + 1 > MAX_SEARCH_OUTPUT_CHARS) {
+      charTruncated = true;
+      return false;
+    }
+    lines.push(line);
+    usedChars += line.length + 1;
+    return true;
+  };
+
   if (hasPattern) {
     if (result.matches.length === 0) {
       return "未找到匹配的内容。";
     }
-    lines.push(`匹配结果（${result.matches.length} 条）：`);
+    pushLine(`匹配结果（${result.matches.length} 条）：`);
     for (const match of result.matches) {
-      lines.push(`${match.path}:${match.line}: ${match.text}`);
+      if (!pushLine(`${match.path}:${match.line}: ${match.text}`)) {
+        break;
+      }
     }
   } else {
     if (result.files.length === 0) {
       return "未找到匹配的文件。";
     }
-    lines.push(`匹配文件（${result.files.length} 个）：`);
-    lines.push(...result.files);
+    pushLine(`匹配文件（${result.files.length} 个）：`);
+    for (const file of result.files) {
+      if (!pushLine(file)) {
+        break;
+      }
+    }
   }
   if (result.truncated) {
-    lines.push("（结果已达上限，已截断。请缩小 path/glob 范围、提供更精确的 pattern 或增大 maxResults。）");
+    lines.push("（结果已达条数上限并截断。请缩小 path/glob 范围、提供更精确的 pattern，或增大 maxResults。）");
+  }
+  if (charTruncated) {
+    lines.push("（结果文本过长已截断，仅显示前部分结果。请缩小 path/glob 范围、提高 pattern 精度或减小 maxResults 分批查看。）");
   }
   return lines.join("\n");
+}
+
+function hasUnquotedSemicolon(command: string): boolean {
+  let quote: '"' | "'" | undefined;
+  for (let i = 0; i < command.length; i += 1) {
+    const ch = command[i];
+    if (quote) {
+      if (ch === quote) {
+        quote = undefined;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === ";") {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** 针对容易误判的 Windows/管道失败场景给出保守说明；不修改原始 exitCode 与输出 */
+export function buildRunCommandHint(result: {
+  exitCode: number | null;
+  stdout: string;
+  command: string;
+  platform?: NodeJS.Platform;
+}): string | undefined {
+  if (result.exitCode === 0 || result.exitCode === null) {
+    return undefined;
+  }
+  const platform = result.platform ?? process.platform;
+  if (platform === "win32" && hasUnquotedSemicolon(result.command)) {
+    return "当前 run_command 通过 cmd.exe 执行，cmd 不支持用 ; 串联多条命令（; 及后面的内容会被当成前一条命令的参数）。请改用 && 连接（前一条失败即停止）或拆成多次 run_command 调用。";
+  }
+  if (/\|\s*findstr\b/i.test(result.command) && result.stdout.trim() === "") {
+    return "命令经 findstr 过滤后没有输出行：findstr 在无匹配内容时会返回退出码 1（例如测试全部通过、没有失败关键字时也会返回 1），不一定是原命令失败。如需确认原命令结果，请去掉 findstr 单独执行。";
+  }
+  return undefined;
+}
+
+function buildInvalidRegexMessage(pattern: string, reason: string): string {
+  const trimmed = pattern.trim();
+  if (/^[^\s/\\]*\*\.[^\s/\\]+$/.test(trimmed) || /^\*\.?\{.*\}$/.test(trimmed)) {
+    return `pattern 不是合法的正则表达式：${reason}。检测到 ${pattern} 是文件名通配符，按文件名/扩展名查找请改用 glob 参数（例如 glob: "${pattern}"）。`;
+  }
+  return `pattern 不是合法的正则表达式：${reason}。pattern 按 JavaScript 正则解析；若要匹配文件名通配请改用 glob 参数，若要匹配字面量 * 请写成 \\*。`;
 }
 
 export const coreTools: ToolDefinition[] = [
@@ -144,7 +216,15 @@ export const coreTools: ToolDefinition[] = [
         throw new Error("参数 content 必须是字符串");
       }
       const result = await env.writeFile(path, args.content);
-      return { ok: true, content: json(result) };
+      return {
+        ok: true,
+        content: json({
+          ...result,
+          ...(result.created
+            ? {}
+            : { note: "已整体覆盖原文件内容；后续局部修改建议优先使用 edit_file。" }),
+        }),
+      };
     },
   },
   {
@@ -171,9 +251,12 @@ export const coreTools: ToolDefinition[] = [
         timeoutMs: asOptionalNumber(args.timeoutMs),
         ...(signal ? { signal } : {}),
       });
+      const hint = result.timedOut || result.cancelled
+        ? undefined
+        : buildRunCommandHint({ ...result, command });
       return {
         ok: result.exitCode === 0 && !result.timedOut && !result.cancelled,
-        content: json(result),
+        content: json({ ...result, ...(hint ? { hint } : {}) }),
       };
     },
   },
@@ -190,7 +273,7 @@ export const coreTools: ToolDefinition[] = [
           new RegExp(pattern, args.caseSensitive === true ? "" : "i");
         } catch (error) {
           const reason = error instanceof Error ? error.message : String(error);
-          throw new Error(`pattern 不是合法的正则表达式：${reason}`);
+          throw new Error(buildInvalidRegexMessage(pattern, reason));
         }
       }
       const rawMax = asOptionalNumber(args.maxResults);
