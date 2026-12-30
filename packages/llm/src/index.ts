@@ -1,4 +1,4 @@
-import type { AgentConfig, ModelClient } from "@runfold/agent-core";
+import type { ModelClient, ModelClientConfig } from "./contract.ts";
 import { resolveProviderPreset } from "./catalog/index.ts";
 import { AnthropicModelClient } from "./adapters/anthropic.ts";
 import { MockModelClient } from "./adapters/mock.ts";
@@ -22,7 +22,7 @@ function resolveCredential(credential?: string | ModelCredential): ModelCredenti
 }
 
 export function createModelClient(
-  config: AgentConfig,
+  config: ModelClientConfig,
   credential?: string | ModelCredential,
   debug?: (line: string) => void,
 ): ModelClient {
@@ -68,7 +68,21 @@ export function createModelClient(
 export { AnthropicModelClient, MockModelClient, OpenAICompatibleModelClient, ResponsesModelClient };
 export { describeResponsesError } from "./adapters/responses.ts";
 export type { ResponsesModelOptions } from "./adapters/responses.ts";
-export type { ModelClient, ModelRequestOptions, ModelResponse } from "@runfold/agent-core";
+export type {
+  ImageAttachment,
+  JsonSchema,
+  ModelClient,
+  ModelClientConfig,
+  ModelMessage,
+  ModelParamKey,
+  ModelParams,
+  ModelParamValue,
+  ModelRequestOptions,
+  ModelResponse,
+  TokenUsage,
+  ToolCall,
+  ToolSpec,
+} from "./contract.ts";
 export {
   DEFAULT_PROVIDER_ID,
   MODEL_CATALOG,

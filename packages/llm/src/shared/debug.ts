@@ -1,10 +1,10 @@
-import type { ChatMessage, ToolSpec } from "@runfold/agent-core";
+import type { ModelMessage, ToolSpec } from "../contract.ts";
 
 /** 统一的模型请求调试日志：由宿主在开启调试开关时注入 debug 回调 */
 export function logModelRequest(
   debug: ((line: string) => void) | undefined,
   model: string,
-  messages: ChatMessage[],
+  messages: ModelMessage[],
   tools: ToolSpec[],
 ): void {
   if (!debug) {

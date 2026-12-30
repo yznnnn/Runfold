@@ -37,7 +37,7 @@ export class TitleGenerator {
     try {
       const modelFactory = this.options.createModelClient ?? createModelClient;
       const model = modelFactory(
-        { ...config, searchProvider: "off" },
+        config,
         {
           ...(apiKey ? { apiKey } : {}),
           ...(this.options.siwcTokenProvider

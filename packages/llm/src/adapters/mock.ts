@@ -1,11 +1,11 @@
 import type {
-  ChatMessage,
+  ModelMessage,
   ModelClient,
   ModelRequestOptions,
   ModelResponse,
   ToolCall,
   ToolSpec,
-} from "@runfold/agent-core";
+} from "../contract.ts";
 
 function abortError(): Error {
   const error = new Error("Aborted");
@@ -43,7 +43,7 @@ export class MockModelClient implements ModelClient {
   private seq = 0;
 
   async complete(
-    messages: ChatMessage[],
+    messages: ModelMessage[],
     _tools: ToolSpec[],
     options: ModelRequestOptions,
   ): Promise<ModelResponse> {

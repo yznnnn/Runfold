@@ -1,7 +1,7 @@
 import OpenAI, { APIError, APIUserAbortError } from "openai";
 import type { ResponseCreateParamsStreaming } from "openai/resources/responses/responses";
 import type {
-  ChatMessage,
+  ModelMessage,
   ModelClient,
   ModelParams,
   ModelRequestOptions,
@@ -9,7 +9,7 @@ import type {
   TokenUsage,
   ToolCall,
   ToolSpec,
-} from "@runfold/agent-core";
+} from "../contract.ts";
 import { logModelRequest } from "../shared/debug.ts";
 import {
   abortError,
@@ -97,8 +97,8 @@ type ResponsesContentPart =
   | { type: "input_text"; text: string }
   | { type: "input_image"; image_url: string };
 
-/** ChatMessage[] → Responses input items；system 消息合并到 instructions */
-function toResponsesInput(messages: ChatMessage[]): {
+/** ModelMessage[] → Responses input items；system 消息合并到 instructions */
+function toResponsesInput(messages: ModelMessage[]): {
   instructions?: string;
   input: Record<string, unknown>[];
 } {
@@ -325,7 +325,7 @@ export class ResponsesModelClient implements ModelClient {
   }
 
   async complete(
-    messages: ChatMessage[],
+    messages: ModelMessage[],
     tools: ToolSpec[],
     requestOptions: ModelRequestOptions,
   ): Promise<ModelResponse> {
@@ -338,7 +338,7 @@ export class ResponsesModelClient implements ModelClient {
   }
 
   private async streamResponse(
-    messages: ChatMessage[],
+    messages: ModelMessage[],
     tools: ToolSpec[],
     requestOptions: ModelRequestOptions,
   ): Promise<ModelResponse> {

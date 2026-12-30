@@ -4,7 +4,7 @@ import type {
   ChatCompletionCreateParamsStreaming,
 } from "openai/resources/chat/completions/completions";
 import type {
-  ChatMessage,
+  ModelMessage,
   ModelClient,
   ModelParams,
   ModelRequestOptions,
@@ -12,7 +12,7 @@ import type {
   TokenUsage,
   ToolCall,
   ToolSpec,
-} from "@runfold/agent-core";
+} from "../contract.ts";
 import type { OpenAICompatOptions } from "../catalog/types.ts";
 import { logModelRequest } from "../shared/debug.ts";
 import {
@@ -105,7 +105,7 @@ interface PartialToolCall {
   args: string;
 }
 
-function toOpenAIMessages(messages: ChatMessage[]): OpenAIRequestMessage[] {
+function toOpenAIMessages(messages: ModelMessage[]): OpenAIRequestMessage[] {
   return messages.map((message) => {
     if (message.role === "assistant") {
       const reasoning = message.reasoning ? { reasoning_content: message.reasoning } : {};
@@ -239,7 +239,7 @@ export class OpenAICompatibleModelClient implements ModelClient {
   }
 
   async complete(
-    messages: ChatMessage[],
+    messages: ModelMessage[],
     tools: ToolSpec[],
     requestOptions: ModelRequestOptions,
   ): Promise<ModelResponse> {
@@ -252,7 +252,7 @@ export class OpenAICompatibleModelClient implements ModelClient {
   }
 
   private buildBody(
-    messages: ChatMessage[],
+    messages: ModelMessage[],
     tools: ToolSpec[],
     stream: boolean,
   ): ChatCompletionCreateParamsStreaming | ChatCompletionCreateParamsNonStreaming {
@@ -296,7 +296,7 @@ export class OpenAICompatibleModelClient implements ModelClient {
   }
 
   private async streamCompletion(
-    messages: ChatMessage[],
+    messages: ModelMessage[],
     tools: ToolSpec[],
     requestOptions: ModelRequestOptions,
   ): Promise<ModelResponse> {
@@ -389,7 +389,7 @@ export class OpenAICompatibleModelClient implements ModelClient {
   }
 
   private async nonStreamCompletion(
-    messages: ChatMessage[],
+    messages: ModelMessage[],
     tools: ToolSpec[],
     requestOptions: ModelRequestOptions,
   ): Promise<ModelResponse> {

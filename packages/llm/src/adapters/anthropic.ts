@@ -12,7 +12,7 @@ import type {
   Usage,
 } from "@anthropic-ai/sdk/resources/messages/messages";
 import type {
-  ChatMessage,
+  ModelMessage,
   ModelClient,
   ModelParams,
   ModelRequestOptions,
@@ -20,7 +20,7 @@ import type {
   TokenUsage,
   ToolCall,
   ToolSpec,
-} from "@runfold/agent-core";
+} from "../contract.ts";
 import { logModelRequest } from "../shared/debug.ts";
 import {
   abortError,
@@ -178,7 +178,7 @@ export class AnthropicModelClient implements ModelClient {
   }
 
   async complete(
-    messages: ChatMessage[],
+    messages: ModelMessage[],
     tools: ToolSpec[],
     requestOptions: ModelRequestOptions,
   ): Promise<ModelResponse> {
@@ -191,7 +191,7 @@ export class AnthropicModelClient implements ModelClient {
   }
 
   private async runCompletion(
-    messages: ChatMessage[],
+    messages: ModelMessage[],
     tools: ToolSpec[],
     requestOptions: ModelRequestOptions,
   ): Promise<ModelResponse> {
@@ -261,7 +261,7 @@ export class AnthropicModelClient implements ModelClient {
     };
   }
 
-  private buildParams(messages: ChatMessage[], tools: ToolSpec[]): MessageCreateParamsBase {
+  private buildParams(messages: ModelMessage[], tools: ToolSpec[]): MessageCreateParamsBase {
     const systemTexts = messages
       .filter((message) => message.role === "system" && message.content)
       .map((message) => message.content);
@@ -295,7 +295,7 @@ export class AnthropicModelClient implements ModelClient {
     return params;
   }
 
-  private toMessages(messages: ChatMessage[]): MessageParam[] {
+  private toMessages(messages: ModelMessage[]): MessageParam[] {
     const out: MessageParam[] = [];
     for (const message of messages) {
       if (message.role === "system") {
@@ -336,7 +336,7 @@ export class AnthropicModelClient implements ModelClient {
     return out;
   }
 
-  private appendAssistant(out: MessageParam[], message: ChatMessage): void {
+  private appendAssistant(out: MessageParam[], message: ModelMessage): void {
     if (message.toolCalls && message.toolCalls.length > 0) {
       const cached = this.assistantBlocksByToolCallId.get(message.toolCalls[0].id);
       if (cached) {

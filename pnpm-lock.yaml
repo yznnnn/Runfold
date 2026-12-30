@@ -232,10 +232,6 @@ importers:
       undici:
         specifier: ^8.14.1
         version: 8.14.1
-    devDependencies:
-      '@runfold/agent-core':
-        specifier: workspace:*
-        version: link:../agent-core
 
   packages/protocol:
     devDependencies:
