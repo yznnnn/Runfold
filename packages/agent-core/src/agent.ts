@@ -1,6 +1,6 @@
 import type { ContextStats } from "./context/index.ts";
 import type { ModelClient } from "./llm/types.ts";
-import { Session, UserInput, type SessionOptions } from "./session/index.ts";
+import { Session, UserInput, type SessionOptions, type Step } from "./session/index.ts";
 import type { AgentEvent, AgentHost, ChatMessage, ImageAttachment } from "./types.ts";
 
 /** 创建会话的参数，与 SessionOptions 相同（保留旧名字供调用方使用） */
@@ -11,6 +11,8 @@ export interface SendParams {
   model: ModelClient;
   signal?: AbortSignal;
   onEvent: (event: AgentEvent) => void;
+  /** step 关闭时回调（内容与时间戳已定稿，可供持久化或统计） */
+  onStepClosed?: (step: Step) => void;
 }
 
 /**

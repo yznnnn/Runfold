@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { Step } from "@runfold/agent-core";
 import { TurnRecorder } from "../src/session/run/turn-recorder.ts";
 
 function createRecorder(overrides = {}) {
@@ -41,6 +42,10 @@ test("TurnRecorder 终止事件延后到落盘完成并由运行层释放后才�
   });
 
   recorder.begin("t1", "test-model");
+  const step = new Step(0, 0);
+  step.appendText("完成");
+  step.close(false);
+  recorder.recordStep(step);
   recorder.handleEvent({ type: "assistant_start", step: 0 });
   recorder.handleEvent({ type: "text_delta", delta: "完成" });
   recorder.handleEvent({ type: "done", finishReason: "completed" });
@@ -82,37 +87,81 @@ test("TurnRecorder.fail 的错误终止事件同样延后转发", () => {
   assert.equal(errors[0].message, "boom");
 });
 
-test("TurnRecorder 聚合步骤落盘完整内容，同时仅截断转发给界面的事件", async () => {
+test("TurnRecorder 落盘 Step 快照的完整内容，同时仅截断转发给界面的事件", async () => {
   const longResult = "x".repeat(13000);
   const { recorder, events, persisted } = createRecorder();
 
   recorder.begin("t1", "test-model");
+  const call = { id: "c1", name: "read_file", arguments: { path: "a.ts" } };
+  const step = new Step(1, 0, 5);
+  step.appendReasoning("先分析");
+  step.appendText("再调用工具");
+  step.markToolStarted(call, 10);
+  step.complete({ text: "", toolCalls: [call] });
+  step.recordToolResult(call, { ok: true, content: longResult }, 20);
+  step.close(false, 30);
+
   recorder.handleEvent({ type: "assistant_start", step: 1 });
   recorder.handleEvent({ type: "reasoning_delta", delta: "先分析" });
   recorder.handleEvent({ type: "text_delta", delta: "再调用工具" });
+  recorder.handleEvent({ type: "tool_start", call });
   recorder.handleEvent({
-    type: "tool_start",
-    call: { id: "c1", name: "read_file", arguments: { path: "a.ts" } },
+    type: "tool_result",
+    callId: "c1",
+    name: "read_file",
+    ok: true,
+    content: longResult,
   });
-  recorder.handleEvent({ type: "tool_result", callId: "c1", name: "read_file", ok: true, content: longResult });
+  recorder.recordStep(step);
   recorder.handleEvent({ type: "done", finishReason: "completed" });
   await recorder.flush();
   recorder.releaseTerminal();
 
   assert.equal(persisted.length, 2);
-  const [step, turnEnd] = persisted;
-  assert.equal(step.type, "step");
-  assert.equal(step.turnId, "t1");
-  assert.equal(step.index, 1);
-  assert.equal(step.reasoning, "先分析");
-  assert.equal(step.content, "再调用工具");
-  assert.equal(step.toolCalls[0].result, longResult);
+  const [stepRecord, turnEnd] = persisted;
+  assert.equal(stepRecord.type, "step");
+  assert.equal(stepRecord.turnId, "t1");
+  assert.equal(stepRecord.index, 1);
+  assert.equal(stepRecord.reasoning, "先分析");
+  assert.equal(stepRecord.content, "再调用工具");
+  assert.equal(stepRecord.startedAt, 5);
+  assert.equal(stepRecord.endedAt, 30);
+  assert.equal(stepRecord.toolCalls[0].result, longResult);
+  assert.equal(stepRecord.toolCalls[0].status, "done");
+  assert.equal(stepRecord.toolCalls[0].startedAt, 10);
+  assert.equal(stepRecord.toolCalls[0].endedAt, 20);
   assert.equal(turnEnd.type, "turn_end");
   assert.equal(turnEnd.finishReason, "completed");
 
   const emittedToolResult = events.find((event) => event.type === "tool_result");
   assert.equal(emittedToolResult.content, `${longResult.slice(0, 12000)}\n…(结果已截断)`);
-  assert.equal(step.toolCalls[0].result, longResult, "截断不得影响已落盘的完整工具结果");
+  assert.equal(stepRecord.toolCalls[0].result, longResult, "截断不得影响已落盘的完整工具结果");
+});
+
+test("TurnRecorder 跳过空 Step，中断 Step 的未完成工具调用以已中止占位", async () => {
+  const { recorder, persisted } = createRecorder();
+  recorder.begin("t1", "test-model");
+
+  const empty = new Step(0, 0, 1);
+  empty.close(false, 2);
+  recorder.recordStep(empty);
+  assert.equal(persisted.length, 0, "空 step 不落盘");
+
+  const call = { id: "c1", name: "write_file", arguments: { path: "a.txt" } };
+  const interrupted = new Step(1, 0, 3);
+  interrupted.appendText("准备写入");
+  interrupted.markToolStarted(call, 4);
+  interrupted.close(true, 5);
+  recorder.recordStep(interrupted);
+  await recorder.flush();
+
+  assert.equal(persisted.length, 1);
+  const record = persisted[0];
+  assert.equal(record.interrupted, true);
+  assert.equal(record.toolCalls[0].status, "error");
+  assert.equal(record.toolCalls[0].result, JSON.stringify({ error: "已中止" }));
+  assert.equal(record.toolCalls[0].startedAt, 4);
+  assert.equal(record.toolCalls[0].endedAt, 5);
 });
 
 test("TurnRecorder 落盘失败时记录日志且只通知一次，flush 不抛错", async () => {
@@ -126,8 +175,10 @@ test("TurnRecorder 落盘失败时记录日志且只通知一次，flush 不抛�
   });
 
   recorder.begin("t1", "test-model");
-  recorder.handleEvent({ type: "assistant_start", step: 0 });
-  recorder.handleEvent({ type: "text_delta", delta: "内容" });
+  const step = new Step(0, 0);
+  step.appendText("内容");
+  step.close(false);
+  recorder.recordStep(step);
   recorder.handleEvent({ type: "done", finishReason: "completed" });
   await recorder.flush();
 

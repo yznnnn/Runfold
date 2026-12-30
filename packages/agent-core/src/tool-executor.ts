@@ -37,6 +37,8 @@ export interface ToolExecutionContext {
   messages: readonly ChatMessage[];
   /** 事件出口：工具管道只负责发 tool_start / tool_result，终止与回滚由调用方处理 */
   emit: (event: AgentEvent) => void;
+  /** 工具即将执行（tool_start 已发出）时回调，供调用方记录工具调用的开始时间 */
+  onToolStart?: (call: ToolCall) => void;
 }
 
 /** 一次工具调用的最终产物：结果已通过 tool_result 事件下发，调用方负责写回会话历史 */
@@ -122,6 +124,7 @@ export class ToolExecutor {
       call,
       ...(autoPermission ? { permission: autoPermission } : {}),
     });
+    ctx.onToolStart?.(call);
     let result: ToolExecutionResult;
     try {
       result = await tool.execute(call.arguments, {

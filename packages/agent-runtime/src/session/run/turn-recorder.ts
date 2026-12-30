@@ -1,36 +1,13 @@
 import type {
   AgentEvent,
-  ImageAttachment,
   SessionStepRecord,
-  SessionToolCallRecord,
   SessionTurnEndRecord,
-  TokenUsage,
+  Step,
   TurnMeta,
 } from "@runfold/agent-core";
 import type { SessionStore } from "@runfold/storage";
 
 const MAX_UI_TOOL_RESULT = 12000;
-
-interface BuildingToolCall {
-  id: string;
-  name: string;
-  arguments: Record<string, unknown>;
-  status?: "done" | "error";
-  result?: string;
-  images?: ImageAttachment[];
-  startedAt?: number;
-  endedAt?: number;
-}
-
-interface BuildingStep {
-  index: number;
-  startedAt: number;
-  reasoning: string;
-  content: string;
-  toolCalls: BuildingToolCall[];
-  usage?: TokenUsage;
-  generationMs?: number;
-}
 
 export interface TurnRecorderOptions {
   sessionId: string;
@@ -43,14 +20,15 @@ export interface TurnRecorderOptions {
 }
 
 /**
- * 单轮运行的事件记录器：把 AgentEvent 聚合为持久化的 step / turn_end 记录，
- * 并同步转发 UI 事件，保证会话日志与界面状态来自同一份事件流。
+ * 单轮运行的事件记录器：
+ * - step 的内容、时间戳与中断标记由内核 Step 定稿，记录器只负责把关闭的 step 快照落盘（recordStep）；
+ * - 把 AgentEvent 转发给界面（超长工具结果按界面长度上限截断）；
+ * - 负责 turn_end 落盘与终止事件延后释放，避免界面在落盘完成前解除忙碌。
  */
 export class TurnRecorder {
   private turnId = "";
   private modelLabel = "";
   private ended = false;
-  private currentStep: BuildingStep | undefined;
   /** 终止事件在运行层完成落盘并解除忙碌后再转发，避免前端先解除忙碌导致提交被拒 */
   private terminalEvent: AgentEvent | undefined;
   private readonly persistTasks: Promise<void>[] = [];
@@ -61,6 +39,15 @@ export class TurnRecorder {
   begin(turnId: string, modelLabel: string): void {
     this.turnId = turnId;
     this.modelLabel = modelLabel;
+  }
+
+  /** 持久化一个已关闭的 step 快照；没有任何内容的空 step 不落盘 */
+  recordStep(step: Step): void {
+    const record = step.toRecord(this.turnId);
+    if (!record) {
+      return;
+    }
+    this.persistStep(record);
   }
 
   reportPersistError(error: unknown): void {
@@ -90,7 +77,7 @@ export class TurnRecorder {
     this.postEvent(event);
   }
 
-  /** 运行流程自身抛错时补发错误事件并收尾当前步骤 */
+  /** 运行流程自身抛错时补发错误事件并收尾本轮 */
   fail(message: string): void {
     const finishedAt = Date.now();
     this.handleEvent({
@@ -118,87 +105,15 @@ export class TurnRecorder {
     }
 
     switch (event.type) {
-      case "assistant_start": {
-        this.closeStep(now, false);
-        this.currentStep = {
-          index: event.step,
-          startedAt: now,
-          reasoning: "",
-          content: "",
-          toolCalls: [],
-        };
-        break;
-      }
-      case "reasoning_delta": {
-        this.ensureStep(now).reasoning += event.delta;
-        break;
-      }
-      case "text_delta": {
-        this.ensureStep(now).content += event.delta;
-        break;
-      }
-      case "step_usage": {
-        const step = this.ensureStep(now);
-        step.usage = event.usage;
-        step.generationMs = Math.max(0, now - step.startedAt);
-        break;
-      }
-      case "tool_start": {
-        const step = this.ensureStep(now);
-        const existing = step.toolCalls.find((tool) => tool.id === event.call.id);
-        if (existing) {
-          existing.name = event.call.name;
-          existing.arguments = event.call.arguments;
-          existing.startedAt = now;
-        } else {
-          step.toolCalls.push({
-            id: event.call.id,
-            name: event.call.name,
-            arguments: event.call.arguments,
-            startedAt: now,
-          });
-        }
-        break;
-      }
-      case "tool_result": {
-        const step = this.ensureStep(now);
-        const status: "done" | "error" = event.ok ? "done" : "error";
-        const existing = step.toolCalls.find((tool) => tool.id === event.callId);
-        if (existing) {
-          existing.status = status;
-          existing.result = event.content;
-          if (event.images && event.images.length > 0) {
-            existing.images = event.images;
-          }
-          if (event.arguments) {
-            existing.arguments = event.arguments;
-          }
-          existing.endedAt = now;
-        } else {
-          step.toolCalls.push({
-            id: event.callId,
-            name: event.name,
-            arguments: event.arguments ?? {},
-            status,
-            result: event.content,
-            ...(event.images && event.images.length > 0 ? { images: event.images } : {}),
-            endedAt: now,
-          });
-        }
-        break;
-      }
       case "done": {
-        this.closeStep(now, false);
         this.persistTurnEnd(persistedMeta?.timestamp ?? now, event.finishReason, undefined, persistedMeta);
         break;
       }
       case "aborted": {
-        this.closeStep(now, true);
         this.persistTurnEnd(persistedMeta?.timestamp ?? now, "aborted", undefined, persistedMeta);
         break;
       }
       case "error": {
-        this.closeStep(now, true);
         this.persistTurnEnd(
           persistedMeta?.timestamp ?? now,
           "error",
@@ -207,6 +122,8 @@ export class TurnRecorder {
         );
         break;
       }
+      default:
+        break;
     }
 
     if (outputEvent.type === "done" || outputEvent.type === "aborted" || outputEvent.type === "error") {
@@ -227,46 +144,7 @@ export class TurnRecorder {
     this.options.emitAgentEvent(outputEvent);
   }
 
-  private ensureStep(now: number): BuildingStep {
-    if (!this.currentStep) {
-      this.currentStep = { index: 0, startedAt: now, reasoning: "", content: "", toolCalls: [] };
-    }
-    return this.currentStep;
-  }
-
-  private closeStep(endedAt: number, interrupted: boolean): void {
-    if (!this.currentStep) {
-      return;
-    }
-    const step = this.currentStep;
-    this.currentStep = undefined;
-    if (!step.reasoning && !step.content && step.toolCalls.length === 0) {
-      return;
-    }
-    const toolCalls: SessionToolCallRecord[] = step.toolCalls.map((tool) => ({
-      id: tool.id,
-      name: tool.name,
-      arguments: tool.arguments,
-      status: tool.status ?? "error",
-      result:
-        tool.result ?? JSON.stringify({ error: interrupted ? "已中止" : "工具未返回结果" }),
-      ...(tool.images && tool.images.length > 0 ? { images: tool.images } : {}),
-      ...(tool.startedAt !== undefined ? { startedAt: tool.startedAt } : {}),
-      endedAt: tool.endedAt ?? endedAt,
-    }));
-    const record: SessionStepRecord = {
-      type: "step",
-      turnId: this.turnId,
-      index: step.index,
-      startedAt: step.startedAt,
-      endedAt,
-      ...(step.reasoning ? { reasoning: step.reasoning } : {}),
-      ...(step.content ? { content: step.content } : {}),
-      ...(toolCalls.length > 0 ? { toolCalls } : {}),
-      ...(step.usage ? { usage: step.usage } : {}),
-      ...(step.generationMs !== undefined ? { generationMs: step.generationMs } : {}),
-      ...(interrupted ? { interrupted: true } : {}),
-    };
+  private persistStep(record: SessionStepRecord): void {
     const { sessionStore, sessionId } = this.options;
     this.enqueuePersist(() => sessionStore.appendStep(sessionId, record));
   }

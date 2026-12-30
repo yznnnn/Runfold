@@ -20,6 +20,11 @@ export interface TurnRunParams {
   model: ModelClient;
   signal?: AbortSignal;
   onEvent: (event: AgentEvent) => void;
+  /**
+   * step 关闭时回调：Turn 已把该 step 的消息、时间戳与中断标记定稿，供持久化或统计使用。
+   * 被中止或回滚的 step 同样会回调（其 interrupted 标记为 true）。
+   */
+  onStepClosed?: (step: Step) => void;
 }
 
 /**
@@ -38,6 +43,9 @@ export class Turn {
   private readonly repeatGuard = new RepeatGuard();
   /** 当前 step 在会话历史中的起始位置；小于 0 表示没有可回滚的 step */
   private checkpoint = -1;
+  /** 尚未关闭的 step：在下一个 step 开始或回合结束时关闭 */
+  private currentStep: Step | undefined;
+  private notifyStepClosed: ((step: Step) => void) | undefined;
 
   constructor(session: Session, id: string, input: UserInput) {
     this.session = session;
@@ -53,14 +61,18 @@ export class Turn {
 
   async run(params: TurnRunParams): Promise<void> {
     const { host, model, signal, onEvent } = params;
+    this.notifyStepClosed = params.onStepClosed;
     this.session.appendMessages(this.input.toMessage());
 
     try {
       for (let index = 0; ; index += 1) {
         this.throwIfAborted(signal);
 
+        // 上一步正常结束：在下一步 assistant_start 之前关闭并通知观察者
+        this.closeStep(false);
         onEvent({ type: "assistant_start", step: index });
         const step = new Step(index, this.session.historyLength);
+        this.currentStep = step;
         this.stepList.push(step);
         this.checkpoint = step.historyStart;
 
@@ -93,6 +105,7 @@ export class Turn {
         this.session.appendMessages(step.complete(response));
 
         if (step.toolCalls.length === 0) {
+          this.closeStep(false);
           onEvent({ type: "done", finishReason: "completed" });
           return;
         }
@@ -103,6 +116,7 @@ export class Turn {
             signal,
             messages: this.session.messages,
             emit: onEvent,
+            onToolStart: (started) => step.markToolStarted(started),
           });
           this.session.appendMessages(step.recordToolResult(call, result));
           this.repeatGuard.record(call, result.content);
@@ -114,19 +128,33 @@ export class Turn {
         }
 
         if (this.repeatGuard.tripped) {
+          this.closeStep(true);
           this.rollback();
           onEvent({ type: "error", message: this.repeatGuard.describeLoop() });
           return;
         }
       }
     } catch (error) {
+      const aborted = isAbortError(error) || Boolean(signal?.aborted);
+      this.closeStep(true);
       this.rollback();
-      if (isAbortError(error) || signal?.aborted) {
+      if (aborted) {
         onEvent({ type: "aborted" });
         return;
       }
       onEvent({ type: "error", message: errorMessage(error) });
     }
+  }
+
+  /** 关闭当前未关闭的 step，并通知观察者（空 step 也通知，由观察者决定是否落盘） */
+  private closeStep(interrupted: boolean): void {
+    const step = this.currentStep;
+    if (!step) {
+      return;
+    }
+    this.currentStep = undefined;
+    step.close(interrupted);
+    this.notifyStepClosed?.(step);
   }
 
   /** 中止检查统一以 AbortError 抛出，由 run 的 catch 收口为回滚 + aborted */

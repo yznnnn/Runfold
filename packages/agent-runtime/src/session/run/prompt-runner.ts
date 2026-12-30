@@ -7,6 +7,7 @@ import {
   type Capability,
   type ChatContextItem,
   type ImageAttachment,
+  type Step,
 } from "@runfold/agent-core";
 import { createModelClient } from "@runfold/llm";
 import type { ContextUsageInfo } from "@runfold/protocol";
@@ -158,6 +159,13 @@ export class PromptRunner {
         postContextUsage();
       }
     };
+    // step 内容与时间戳由内核 Step 定稿，记录器只负责落盘；与事件一样忽略过期运行
+    const onStepClosed = (step: Step): void => {
+      if (runId !== runtime.runSeq) {
+        return;
+      }
+      recorder.recordStep(step);
+    };
 
     try {
       await this.options.ensureInitialized();
@@ -237,6 +245,7 @@ export class PromptRunner {
           model,
           signal: abortController.signal,
           onEvent,
+          onStepClosed,
         },
         images,
       );

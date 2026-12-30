@@ -134,6 +134,7 @@ async function createHarness(t, { tools = [], script = [], hostOverrides = {}, s
         model,
         ...(signal ? { signal } : {}),
         onEvent: (event) => recorder.handleEvent(event),
+        onStepClosed: (step) => recorder.recordStep(step),
       },
       images,
     );
