@@ -2,12 +2,12 @@
 
 本文记录模型接入层的分层设计约定，适用于后续持续接入各家主流模型厂商。
 
-> 状态：已实现。端口契约见 `packages/agent-core/src/llm/types.ts`，实现位于 `packages/llm/`。
+> 状态：已实现。`@runfold/llm` 是独立模型基础设施 SDK，契约定义在 `packages/llm/src/contract.ts`（子入口 `@runfold/llm/contract`），不依赖 `agent-core`。
 
 ## 目标与原则
 
 1. **协议是代码，厂商是数据**：按 API 形态维护少量协议适配器；厂商差异用声明式预设描述，不为每个厂商写空壳类。
-2. **内核不感知厂商**：`Turn` 只依赖 `ModelClient` 端口，`agent-core` 不维护厂商枚举与默认值。
+2. **内核不感知厂商**：`Turn` 遵循 `@runfold/llm` 的 `ModelClient` 契约发起调用，`agent-core` 不维护厂商枚举与默认值。
 3. **协议层用好官方 SDK**：SSE 解析、重试、超时、错误类型由官方 SDK 承担，适配器只做请求/响应映射与归一化。
 4. **宽容归一化优先**：同一协议下的字段别名（如推理字段、缓存命中字段）优先在适配器内兼容，避免预设里堆大量开关。
 5. **不提前抽象**：只有出现结构性差异（新的 API 形态）才新增协议适配器。
@@ -15,9 +15,8 @@
 ## 分层结构
 
 ```text
-packages/agent-core/src/llm/types.ts   # ModelClient 端口契约（循环核心只依赖它）
-
 packages/llm/src/
+├── contract.ts          # 自包含模型契约（@runfold/llm/contract；不依赖 agent-core、Node 或厂商 SDK）
 ├── adapters/            # 协议适配器：按 API 形态实现，数量少
 │   ├── openai.ts        # OpenAI Chat Completions 及兼容厂商
 │   ├── responses.ts     # OpenAI Responses API（SIWC 订阅额度走此协议）
@@ -44,7 +43,7 @@ packages/llm/src/
 └── index.ts             # createModelClient 工厂：预设 + 鉴权凭据 → 协议适配器
 ```
 
-`AgentConfig.provider` 保存的是**预设 id**（字符串）。`createModelClient` 通过 `resolveProviderPreset` 查到预设，再按 `preset.protocol` 创建对应适配器；未知 id 回退到 `mock`（与配置读取时的兜底一致）。
+`createModelClient(config: ModelClientConfig, ...)` 只要求 `provider`、`baseUrl`、`model` 与可选 `params`；`AgentConfig.provider` 保存的是**预设 id**（字符串），`AgentConfig` 是 `ModelClientConfig` 的结构超集，调用方可直接传入。`createModelClient` 通过 `resolveProviderPreset` 查到预设，再按 `preset.protocol` 创建对应适配器；未知 id 回退到 `mock`（与配置读取时的兜底一致）。
 
 ## 核心概念
 
@@ -188,6 +187,6 @@ interface ModelMetadata {
 ## 边界与反模式
 
 - 不为每个厂商创建派生类或独立适配器；厂商差异用预设与兼容参数表达。
-- 不在端口/内核中写厂商分支；协议与厂商知识都留在 `packages/llm`。
+- `@runfold/llm` 不依赖 `agent-core`；不在内核中写厂商分支，协议与厂商知识都留在 `packages/llm`。
 - 不把结构性协议差异硬塞成参数字段；出现新 API 形态时新增协议适配器。
 - 不提前引入插件注册表或声明式 DSL；当前"预设表 + 少量协议适配器"已足够覆盖主流厂商。

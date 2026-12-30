@@ -64,20 +64,20 @@
 │ ContextManager         │ │ Anthropic Adapter  │
 │ ToolRegistry           │ │ Responses Adapter  │
 │ SystemPrompt           │ │ Mock Adapter       │
-│ ModelClient 端口       │ │ Provider Catalog   │
+│ ModelClient 契约引用   │ │ Provider Catalog   │
 │ AgentHost 端口         │ │ OAuth / 账号接入    │
 └────────────────────────┘ └────────────────────┘
 ```
 
-从设计手法上看，这是一种模块化单体（Modular Monolith）加端口与适配器（Ports and Adapters）的组合：Agent Core 通过接口与外部交互，Extension 作为组合根装配依赖，会话状态由事件驱动。这些设计对 AI Agent 工程是合适的，而且没有为了“架构感”引入重型框架。
+从设计手法上看，这是一种模块化单体（Modular Monolith）加端口与适配器（Ports and Adapters）的组合：Agent Core 通过接口与外部交互（模型调用遵循独立 SDK `@runfold/llm` 的契约），Extension 作为组合根装配依赖，会话状态由事件驱动。这些设计对 AI Agent 工程是合适的，而且没有为了“架构感”引入重型框架。
 
 ### 2. 五个包的实际依赖
 
 下图中 `A → B` 表示 A 在源码或类型层面依赖 B，只列工作区内的直接依赖，不表示运行时消息方向。
 
 ```text
-agent-core  → 无其他工作区包
-llm         → agent-core
+agent-core  → llm（仅 import type 引用 @runfold/llm/contract 纯契约）
+llm         → 无其他工作区包（独立模型 SDK）
 protocol    → agent-core
 extension   → agent-core、llm、protocol
 webview     → agent-core、protocol
@@ -85,8 +85,8 @@ webview     → agent-core、protocol
 
 | 包 | 当前职责 | 评审意见 |
 |---|---|---|
-| `agent-core` | `Session` / `Turn` 主循环、消息、上下文预算、模型与工具端口、事件 | 保持独立和轻量；逐步移出具体产品配置、宿主操作和磁盘格式 |
-| `llm` | 模型协议适配、厂商预设、鉴权、模型目录与额度接口 | 保留。相同协议优先增加预设，协议结构变化才新增适配器 |
+| `agent-core` | `Session` / `Turn` 主循环、消息、上下文预算、工具与宿主端口、事件 | 保持独立和轻量；模型契约来自 `llm`，逐步移出具体产品配置、宿主操作和磁盘格式 |
+| `llm` | 独立模型 SDK：模型契约、协议适配、厂商预设、鉴权、模型目录与额度接口 | 保留。不依赖 `agent-core`；相同协议优先增加预设，协议结构变化才新增适配器 |
 | `protocol` | 扩展与 Webview 共享的消息、公开配置、能力快照、浏览器面板契约 | 保留。只描述跨边界交换的数据，不承担会话调度或权限决策 |
 | `extension` | VS Code 集成、依赖装配、应用编排、工具与存储实现 | 保留。主要改进点是分开应用规则与 IDE 资源管理 |
 | `webview` | React 对话、历史、设置、浏览器投影与视图状态 | 保留。允许复用内核公开的消息类型和纯函数，不直接引用扩展实现 |
@@ -115,7 +115,7 @@ Webview 提交输入
 
 ```text
 AgentHost     # 访问外部工作区、审批与交互（由宿主实现）
-ModelClient   # 调用模型（由 llm 适配器实现）
+ModelClient   # 调用模型（契约来自 llm/contract，由 llm 适配器实现）
 ToolRegistry  # 列举与解析工具（由组合根装配）
 ```
 
@@ -363,7 +363,7 @@ packages/
 | 关心的问题 | Agent Core | Agent Runtime | Extension / 具体适配器 |
 |---|---|---|---|
 | 一次请求如何推进？ | 模型调用、工具结果配对、步数上限 | 接收输入、启动和收尾一轮运行 | 将 IDE 操作转为应用命令 |
-| 使用哪个模型？ | 定义 `ModelClient` 和请求语义 | 选择本轮模型和有效预算 | `llm` 负责厂商协议；宿主提供凭据和网络配置 |
+| 使用哪个模型？ | 按 `llm` 的 `ModelClient` 契约发起调用 | 选择本轮模型和有效预算 | `llm` 负责契约定义与厂商协议；宿主提供凭据和网络配置 |
 | 能调用哪些工具？ | 从注册表查找并调用 | 根据配置、会话和策略解析可用能力 | 实现工作区、MCP、浏览器等操作 |
 | 谁允许工具执行？ | 在执行前遵守审批结果 | 判断允许、拒绝或询问，关联本次请求 | 展示审批、传回选择，在资源访问处落实限制 |
 | 如何停止？ | 响应取消信号，不再推进循环 | 管理取消范围、待决交互和最终状态 | 中止网络、进程、面板等实际资源操作 |
@@ -385,8 +385,9 @@ packages/
 当前包依赖方向如下。运行层可以调用外部实现，并不意味着内层必须导入宿主的实现包。
 
 ```text
+llm             → 无其他工作区包（独立模型 SDK，提供纯契约子入口 ./contract）
+agent-core      → llm（仅 import type 引用 @runfold/llm/contract）
 protocol        → agent-core（仅必要的公开数据类型）
-llm             → agent-core（ModelClient 契约）
 storage         → agent-core、llm、protocol（纯 Node 存储、远端同步与共享 API DTO）
 agent-runtime   → agent-core、llm、protocol、storage
 webview         → protocol、agent-core
@@ -394,6 +395,7 @@ vscode-extension → agent-runtime、agent-core、llm、protocol、storage（组
 ```
 
 - `agent-core` 不导入 `vscode`、React、具体厂商 SDK、文件存储实现或 UI 协议。它可以要求一次审批，但不需要知道审批卡片长什么样。
+- `agent-core` 仅从 `@runfold/llm/contract` 纯契约子入口 `import type` 模型类型，不引用 `@runfold/llm` 根入口，避免把 Node 模块与厂商 SDK 类型拉入核心编译；`@runfold/llm` 不反向依赖 `agent-core`。
 - `agent-runtime` 不导入 `vscode`、`vscode-extension`、`webview` 或 `WebviewPanel`。它通过 `SessionPanelPort`、`SessionViewSink`、`AgentHost` 工厂、能力端口与回调使用宿主能力，直接输出 `protocol` 的跨边界消息。
 - `protocol` 描述跨进程、跨网络、跨宿主的边界消息与 API DTO，不做通用类型仓库，也不包含运行时类、方法回调、`Buffer` 或 Node HTTP 类型。同进程模块之间直接调用接口。
 - `vscode-extension` 是宿主适配层与组合根：创建并连接具体实现，实现面板/编辑器/密钥/系统浏览器等 VS Code 能力并控制生命周期。跨包以 `package.json` 的 `exports` 为公共边界；`@runfold/agent-runtime` 只开放根入口 `"."`，禁止 `"./*"` 通配导出和包外深路径引用（由架构测试检查）。
