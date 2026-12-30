@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { AgentSession } from "@runfold/agent-core";
+import { Session } from "@runfold/agent-core";
 import { SessionStore } from "@runfold/storage";
 import { PromptRunner } from "../src/session/run/prompt-runner.ts";
 import { CapabilityToolkit } from "../src/tools/registry.ts";
@@ -48,7 +48,7 @@ async function createHarness(t, options = {}) {
   const tool = createTool(options.hostWrites ?? []);
   const capability = { id: "test", tools: [tool] };
   const toolkit = new CapabilityToolkit();
-  const session = new AgentSession({ toolRegistry: toolkit, systemPrompt: "initial" });
+  const session = new Session({ toolRegistry: toolkit, systemPrompt: "initial" });
   const runtime = {
     sessionId,
     session,

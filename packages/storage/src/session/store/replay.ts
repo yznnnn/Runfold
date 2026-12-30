@@ -64,7 +64,7 @@ export function buildModelHistory(events: SessionReplayEvent[]): ChatMessage[] {
         });
       }
     }
-    // 与 AgentSession 实时链路保持一致：工具图片放在所有 tool 消息之后的一条 user 消息里
+    // 与 Turn 实时链路保持一致：工具图片放在所有 tool 消息之后的一条 user 消息里
     if (toolImageEntries.length > 0) {
       history.push({
         role: "user",

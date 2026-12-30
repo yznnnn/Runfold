@@ -8,5 +8,4 @@ export * from "./tool-registry.ts";
 export * from "./tool-executor.ts";
 export * from "./capability.ts";
 export * from "./session/index.ts";
-export * from "./agent.ts";
 export * from "./llm/index.ts";

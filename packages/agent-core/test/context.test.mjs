@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AgentSession } from "../src/agent.ts";
+import { Session, UserInput } from "../src/session/index.ts";
 import {
   ContextManager,
   DEFAULT_CONTEXT_WINDOW,
@@ -322,8 +322,8 @@ test("使用真实 usage 校准估算比例，小样本忽略", () => {
   assert.equal(fresh.buildRequest(messages).stats.calibration, 1);
 });
 
-test("AgentSession.getContextStats 按当前窗口投影占用，切换模型不修改历史", () => {
-  const session = new AgentSession({
+test("Session.getContextStats 按当前窗口投影占用，切换模型不修改历史", () => {
+  const session = new Session({
     toolRegistry: { list: () => [], get: () => undefined },
     systemPrompt: "SYS",
     contextWindow: 1_000_000,
@@ -354,7 +354,7 @@ test("AgentSession.getContextStats 按当前窗口投影占用，切换模型不
   assert.equal(session.getContextStats().droppedTurns, 0);
 });
 
-test("AgentSession 集成：请求按预算裁剪并记录日志，会话历史保持完整", async () => {
+test("Session 集成：请求按预算裁剪并记录日志，会话历史保持完整", async () => {
   const logs = [];
   const host = {
     workspaceRoot: "/workspace",
@@ -390,7 +390,7 @@ test("AgentSession 集成：请求按预算裁剪并记录日志，会话历史�
       return { text: "好的", toolCalls: [] };
     },
   };
-  const session = new AgentSession({
+  const session = new Session({
     toolRegistry: { list: () => [], get: () => undefined },
     systemPrompt: "SYS",
     contextWindow: 2200,
@@ -402,7 +402,7 @@ test("AgentSession 集成：请求按预算裁剪并记录日志，会话历史�
     history.push({ role: "assistant", content: "a".repeat(1200) });
   }
   session.hydrate(history);
-  await session.send("新问题", { host, model, onEvent: () => {} });
+  await session.beginTurn(new UserInput("新问题")).run({ host, model, onEvent: () => {} });
 
   assert.ok(captured.length < session.messages.length);
   assert.equal(captured[0].content, "SYS");

@@ -25,7 +25,7 @@ const OUTPUT_FORMAT = `输出格式：
 - 代码块标注语言。
 - 展示的示例代码内部如果包含 Markdown 代码围栏（例如 Typst/RMarkdown/文档示例里又写了 \`\`\`），外层围栏必须改用四个反引号（\`\`\`\`）包裹，禁止在 \`\`\` 块内直接嵌套同长度围栏，否则代码块会被提前截断、后续内容渲染错乱。
 - 不要输出原始 HTML 标签；不要嵌入远程图片，需要时给出链接。
-- 链接只使用 http/https；引用工作区文件用行内代码写完整工作区相对路径（如 \`packages/agent-core/src/agent.ts\`，根目录文件写 \`./package.json\`），不要只写裸文件名，也不要写成 Markdown 链接。`;
+- 链接只使用 http/https；引用工作区文件用行内代码写完整工作区相对路径（如 \`packages/agent-core/src/session/turn.ts\`，根目录文件写 \`./package.json\`），不要只写裸文件名，也不要写成 Markdown 链接。`;
 
 export function buildDefaultSystemPrompt(options: SystemPromptOptions = {}): string {
   const date = options.date ?? new Date();

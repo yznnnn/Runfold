@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AgentSession } from "../src/agent.ts";
+import { Session, UserInput } from "../src/session/index.ts";
 
 function createRegistry(tools) {
   return {
@@ -10,7 +10,7 @@ function createRegistry(tools) {
 }
 
 function createSession({ tools = [], toolRegistry, ...rest }) {
-  return new AgentSession({ toolRegistry: toolRegistry ?? createRegistry(tools), ...rest });
+  return new Session({ toolRegistry: toolRegistry ?? createRegistry(tools), ...rest });
 }
 
 /** 按脚本依次返回响应的假模型，记录每次请求的 messages 与 tools 快照 */
@@ -109,7 +109,9 @@ test("纯文本回复：事件顺序与消息写入", async () => {
   const { host } = createHost();
   const session = createSession({ tools: [], systemPrompt: "SYS" });
   const events = [];
-  await session.send("你好", { host, model, onEvent: (event) => events.push(event) });
+  await session
+    .beginTurn(new UserInput("你好"))
+    .run({ host, model, onEvent: (event) => events.push(event) });
 
   assert.deepEqual(
     events.map((event) => event.type),
@@ -150,7 +152,9 @@ test("工具调用：审批通过后执行工具并在下一步结束", async ()
   requireAsk(host);
   const session = createSession({ tools: [writeTool], systemPrompt: "SYS" });
   const events = [];
-  await session.send("写个文件", { host, model, onEvent: (event) => events.push(event) });
+  await session
+    .beginTurn(new UserInput("写个文件"))
+    .run({ host, model, onEvent: (event) => events.push(event) });
 
   assert.deepEqual(
     events.map((event) => event.type),
@@ -207,7 +211,9 @@ test("审批拒绝：记录失败结果并继续循环", async () => {
   };
   const session = createSession({ tools: [writeTool], systemPrompt: "SYS" });
   const events = [];
-  await session.send("写个文件", { host, model, onEvent: (event) => events.push(event) });
+  await session
+    .beginTurn(new UserInput("写个文件"))
+    .run({ host, model, onEvent: (event) => events.push(event) });
 
   assert.deepEqual(
     events.map((event) => event.type),
@@ -241,7 +247,9 @@ test("未知工具与工具抛错：以失败结果回传并继续循环", async
   const { host, approvals } = createHost();
   const session = createSession({ tools: [explode], systemPrompt: "SYS" });
   const events = [];
-  await session.send("试试", { host, model, onEvent: (event) => events.push(event) });
+  await session
+    .beginTurn(new UserInput("试试"))
+    .run({ host, model, onEvent: (event) => events.push(event) });
 
   assert.equal(approvals.length, 0);
   const toolResults = events.filter((event) => event.type === "tool_result");
@@ -261,7 +269,7 @@ test("abort：预取消不调用模型；流式中取消以 aborted 结束", asy
   const { host } = createHost();
   const session = createSession({ tools: [], systemPrompt: "SYS" });
   const preEvents = [];
-  await session.send("你好", {
+  await session.beginTurn(new UserInput("你好")).run({
     host,
     model,
     signal: preAborted.signal,
@@ -280,7 +288,7 @@ test("abort：预取消不调用模型；流式中取消以 aborted 结束", asy
   ]);
   const events = [];
   const midwaySession = createSession({ tools: [], systemPrompt: "SYS" });
-  await midwaySession.send("你好", {
+  await midwaySession.beginTurn(new UserInput("你好")).run({
     host,
     model: midway,
     signal: controller.signal,
@@ -321,7 +329,7 @@ test("审批中取消：回滚当前步骤，内存上下文不残留未配对�
   };
   const session = createSession({ tools: [readTool, writeTool], systemPrompt: "SYS" });
   const events = [];
-  await session.send("开始", {
+  await session.beginTurn(new UserInput("开始")).run({
     host,
     model,
     signal: controller.signal,
@@ -353,7 +361,7 @@ test("工具执行后中止：整步回滚与记录器标记的中断步骤保�
   const { host } = createHost();
   const session = createSession({ tools: [ping], systemPrompt: "SYS" });
   const events = [];
-  await session.send("跑", {
+  await session.beginTurn(new UserInput("跑")).run({
     host,
     model,
     signal: controller.signal,
@@ -377,7 +385,7 @@ test("步骤不设上限：持续执行直到模型返回无工具调用的最�
   const { host } = createHost();
   const session = createSession({ tools: [ping], systemPrompt: "SYS" });
   const events = [];
-  await session.send("一直调用直到完成", {
+  await session.beginTurn(new UserInput("一直调用直到完成")).run({
     host,
     model,
     onEvent: (event) => events.push(event),
@@ -396,7 +404,9 @@ test("重复调用保护：连续相同工具调用且结果相同则停止本�
   const { host } = createHost();
   const session = createSession({ tools: [ping], systemPrompt: "SYS" });
   const events = [];
-  await session.send("循环调用", { host, model, onEvent: (event) => events.push(event) });
+  await session
+    .beginTurn(new UserInput("循环调用"))
+    .run({ host, model, onEvent: (event) => events.push(event) });
 
   assert.equal(model.index, 3);
   const last = events.at(-1);
@@ -420,11 +430,11 @@ test("图片上下文治理：只保留最近 N 张原图，关闭视觉时全�
   });
   const onEvent = () => {};
 
-  await session.send("第一张", { host, model, onEvent }, [imageA]);
+  await session.beginTurn(new UserInput("第一张", [imageA])).run({ host, model, onEvent });
   assert.equal(model.requests[0].messages[1].images.length, 1);
   assert.equal(model.requests[0].messages[1].content, "第一张");
 
-  await session.send("第二张", { host, model, onEvent }, [imageB]);
+  await session.beginTurn(new UserInput("第二张", [imageB])).run({ host, model, onEvent });
   const secondRequest = model.requests[1].messages;
   assert.equal(secondRequest[1].images, undefined);
   assert.equal(
@@ -435,7 +445,7 @@ test("图片上下文治理：只保留最近 N 张原图，关闭视觉时全�
   assert.deepEqual(secondRequest[3].images[0], imageB);
 
   session.setSupportsVision(false);
-  await session.send("第三张", { host, model, onEvent });
+  await session.beginTurn(new UserInput("第三张")).run({ host, model, onEvent });
   const thirdRequest = model.requests[2].messages;
   assert.equal(thirdRequest[1].images, undefined);
   assert.equal(thirdRequest[3].images, undefined);
@@ -462,7 +472,7 @@ test("工具返回图片时追加带图片说明的 user 消息", async () => {
   ]);
   const { host } = createHost();
   const session = createSession({ tools: [shot], systemPrompt: "SYS" });
-  await session.send("截个图", { host, model, onEvent: () => {} });
+  await session.beginTurn(new UserInput("截个图")).run({ host, model, onEvent: () => {} });
 
   const imageMessage = model.requests[1].messages.at(-1);
   assert.equal(imageMessage.role, "user");
@@ -488,7 +498,7 @@ test("审批摘要：工具自带描述优先，未提供描述时回退通用�
   const { host, approvals } = createHost();
   requireAsk(host);
   const session = createSession({ tools: [runTool, custom], systemPrompt: "SYS" });
-  await session.send("跑一下", { host, model, onEvent: () => {} });
+  await session.beginTurn(new UserInput("跑一下")).run({ host, model, onEvent: () => {} });
 
   assert.equal(approvals.length, 2);
   assert.equal(approvals[0].summary, "执行命令：echo ok");
@@ -537,7 +547,9 @@ test("hydrate / setSystemPrompt / ToolRegistry 动态变化与会话状态同步
   ]);
   const { host } = createHost();
   const events = [];
-  await session.send("再来", { host, model, onEvent: (event) => events.push(event) });
+  await session
+    .beginTurn(new UserInput("再来"))
+    .run({ host, model, onEvent: (event) => events.push(event) });
 
   assert.deepEqual(
     model.requests[0].tools.map((tool) => tool.name),
@@ -568,7 +580,9 @@ test("自动允许：跳过审批并在 tool_start 标记判定来源与理由",
   };
   const session = createSession({ tools: [writeTool], systemPrompt: "SYS" });
   const events = [];
-  await session.send("改下文件", { host, model, onEvent: (event) => events.push(event) });
+  await session
+    .beginTurn(new UserInput("改下文件"))
+    .run({ host, model, onEvent: (event) => events.push(event) });
 
   assert.equal(authorizations.length, 1);
   assert.equal(authorizations[0].toolName, "write_file");
@@ -602,7 +616,9 @@ test("权限策略拒绝：不执行工具并把拒绝原因回传给模型", as
   });
   const session = createSession({ tools: [dangerTool], systemPrompt: "SYS" });
   const events = [];
-  await session.send("试试", { host, model, onEvent: (event) => events.push(event) });
+  await session
+    .beginTurn(new UserInput("试试"))
+    .run({ host, model, onEvent: (event) => events.push(event) });
 
   assert.equal(executed.length, 0);
   assert.equal(approvals.length, 0);
@@ -634,7 +650,9 @@ test("权限判定异常时按拒绝处理，不执行工具", async () => {
   };
   const session = createSession({ tools: [writeTool], systemPrompt: "SYS" });
   const events = [];
-  await session.send("写文件", { host, model, onEvent: (event) => events.push(event) });
+  await session
+    .beginTurn(new UserInput("写文件"))
+    .run({ host, model, onEvent: (event) => events.push(event) });
 
   assert.equal(executed.length, 0);
   const toolResult = events.find((event) => event.type === "tool_result");

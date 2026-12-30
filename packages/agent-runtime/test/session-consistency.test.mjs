@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { AgentSession, buildUserPromptWithContext } from "@runfold/agent-core";
+import { Session, UserInput, buildUserPromptWithContext } from "@runfold/agent-core";
 import { SessionStore } from "@runfold/storage";
 import { TurnRecorder } from "../src/session/run/turn-recorder.ts";
 
@@ -84,7 +84,7 @@ function scriptedModel(responses) {
 }
 
 /**
- * 与 PromptRunner 相同的落盘链路：appendUser → AgentSession.send（事件交给 TurnRecorder）
+ * 与 PromptRunner 相同的落盘链路：appendUser → Session.beginTurn().run()（事件交给 TurnRecorder）
  * → flush。只去掉配置、技能与标题生成，聚焦「实时上下文 vs 重放上下文」。
  */
 async function createHarness(t, { tools = [], script = [], hostOverrides = {}, systemPrompt = "SYS" } = {}) {
@@ -99,7 +99,7 @@ async function createHarness(t, { tools = [], script = [], hostOverrides = {}, s
     list: () => tools,
     get: (name) => tools.find((tool) => tool.spec.name === name),
   };
-  const session = new AgentSession({ id: sessionId, toolRegistry, systemPrompt });
+  const session = new Session({ id: sessionId, toolRegistry, systemPrompt });
   const model = scriptedModel(script);
   const host = createHost(hostOverrides);
   const events = [];
@@ -127,17 +127,15 @@ async function createHarness(t, { tools = [], script = [], hostOverrides = {}, s
       images,
       contexts,
     });
-    await session.send(
-      buildUserPromptWithContext(text, contexts),
-      {
+    await session
+      .beginTurn(new UserInput(buildUserPromptWithContext(text, contexts), images))
+      .run({
         host,
         model,
         ...(signal ? { signal } : {}),
         onEvent: (event) => recorder.handleEvent(event),
         onStepClosed: (step) => recorder.recordStep(step),
-      },
-      images,
-    );
+      });
     await recorder.flush();
     recorder.releaseTerminal();
   }
