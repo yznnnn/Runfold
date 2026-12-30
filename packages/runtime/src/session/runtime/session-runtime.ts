@@ -1,5 +1,6 @@
 import {
   Session,
+  buildModelHistory,
   type AgentConfig,
   type Capability,
   type ChatContextItem,
@@ -94,7 +95,7 @@ export function createSessionRuntime(
   });
   let turnCounter = 0;
   if (loaded) {
-    session.hydrate(loaded.history);
+    session.hydrate(buildModelHistory(loaded.events));
     turnCounter = maxTurnNumber(loaded.events);
   } else {
     session.reset();

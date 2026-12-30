@@ -1,19 +1,16 @@
 import * as crypto from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import {
-  SESSION_SCHEMA_VERSION,
-  normalizeContexts,
-  type ChatContextItem,
-  type ChatMessage,
-  type ImageAttachment,
-  type PersistedUserImage,
-  type SessionHeaderRecord,
-  type SessionReplayEvent,
-  type SessionStepRecord,
-  type SessionSummary,
-  type SessionTurnEndRecord,
-  type SessionUserRecord,
+import type {
+  ChatContextItem,
+  ImageAttachment,
+  PersistedUserImage,
+  SessionHeaderRecord,
+  SessionReplayEvent,
+  SessionStepRecord,
+  SessionSummary,
+  SessionTurnEndRecord,
+  SessionUserRecord,
 } from "@runfold/core";
 import type { SessionDetails } from "@runfold/protocol";
 import {
@@ -23,20 +20,19 @@ import {
 import { isSafeFileId, workspaceKey } from "../../core/storage.ts";
 import { AttachmentStore, type PreparedAsset } from "./attachments.ts";
 import {
-  buildModelHistory,
   deriveTitle,
   normalizePositiveInt,
   parseLogFile,
   toReplayEvents,
   toToolCallLogRecord,
 } from "./log-format.ts";
+import { SESSION_SCHEMA_VERSION } from "./log-parser.ts";
 import { SessionIndexStore } from "./session-index.ts";
 
 export interface LoadedSession {
   id: string;
   header: SessionHeaderRecord;
   events: SessionReplayEvent[];
-  history: ChatMessage[];
 }
 
 export interface AppendUserInput {
@@ -181,7 +177,7 @@ export class SessionStore {
       this.assertSessionId(sessionId);
       const prepared = await this.persistImages(sessionId, input.images ?? []);
       const persistedImages = prepared.images;
-      const contexts = normalizeContexts(input.contexts);
+      const contexts = input.contexts ? [...input.contexts] : [];
       const header: SessionHeaderRecord = {
         type: "session",
         schemaVersion: SESSION_SCHEMA_VERSION,
@@ -286,7 +282,6 @@ export class SessionStore {
       id: sessionId,
       header: parsed.header,
       events,
-      history: buildModelHistory(events),
     };
   }
 

@@ -1,9 +1,8 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import {
-  SESSION_SCHEMA_VERSION,
-  type SessionIndex,
-  type SessionSummary,
+import type {
+  SessionIndex,
+  SessionSummary,
 } from "@runfold/core";
 import { atomicWriteJson, isSafeFileId, readJsonWithRetry } from "../../core/storage.ts";
 import {
@@ -14,6 +13,7 @@ import {
   parseLogFile,
   summarizeLog,
 } from "./log-format.ts";
+import { SESSION_SCHEMA_VERSION } from "./log-parser.ts";
 
 /** 客户端模式索引远端协调：条件 PUT 与冲突后重新拉取服务器索引 */
 export interface SessionIndexRemote {

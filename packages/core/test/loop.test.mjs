@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Session, UserInput } from "../src/session/index.ts";
+import { Session, UserInput, buildModelHistory } from "../src/session/index.ts";
 
 function createRegistry(tools) {
   return {
@@ -671,4 +671,46 @@ test("权限判定异常时按拒绝处理，不执行工具", async () => {
   const toolResult = events.find((event) => event.type === "tool_result");
   assert.equal(toolResult.ok, false);
   assert.match(toolResult.content, /权限判定失败/);
+});
+
+test("buildModelHistory 还原用户、助手、工具与工具图片消息并跳过中断步骤", () => {
+  const history = buildModelHistory([
+    { type: "user", turnId: "t1", ts: 1, content: "问题" },
+    {
+      type: "step",
+      turnId: "t1",
+      index: 0,
+      startedAt: 2,
+      endedAt: 3,
+      content: "回答",
+      toolCalls: [
+        {
+          id: "c1",
+          name: "read_file",
+          arguments: { path: "a.png" },
+          status: "done",
+          result: "ok",
+          images: [{ dataUrl: "data:image/png;base64,AAA", name: "a.png" }],
+        },
+      ],
+    },
+    {
+      type: "step",
+      turnId: "t2",
+      index: 0,
+      startedAt: 4,
+      endedAt: 5,
+      interrupted: true,
+      content: "中断",
+    },
+  ]);
+  assert.equal(history.length, 4);
+  assert.equal(history[0].role, "user");
+  assert.equal(history[1].role, "assistant");
+  assert.equal(history[1].toolCalls[0].id, "c1");
+  assert.equal(history[2].role, "tool");
+  assert.equal(history[2].toolCallId, "c1");
+  assert.equal(history[3].role, "user");
+  assert.equal(history[3].synthetic, "tool_image");
+  assert.equal(history[3].images[0].dataUrl, "data:image/png;base64,AAA");
 });

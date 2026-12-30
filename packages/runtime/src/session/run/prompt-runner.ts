@@ -1,6 +1,7 @@
 import {
   buildUserPromptWithContext,
   formatContextLabel,
+  normalizeContexts,
   UserInput,
   type AgentConfig,
   type AgentEvent,
@@ -148,6 +149,7 @@ export class PromptRunner {
     startedAt: number,
     abortController: AbortController,
   ): Promise<void> {
+    contexts = normalizeContexts(contexts);
     const { configStore, sessionStore } = this.options;
     const log = (line: string) => this.options.log(line);
     const sessionId = runtime.sessionId;

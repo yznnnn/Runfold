@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { Session, UserInput, buildUserPromptWithContext } from "@runfold/core";
+import { Session, UserInput, buildModelHistory, buildUserPromptWithContext } from "@runfold/core";
 import { SessionStore } from "@runfold/storage";
 import { TurnRecorder } from "../src/session/run/turn-recorder.ts";
 
@@ -147,7 +147,7 @@ async function createHarness(t, { tools = [], script = [], hostOverrides = {}, s
     await sessionStore.flush();
     const loaded = await sessionStore.loadSession(sessionId);
     assert.ok(loaded, "会话应能从日志重新加载");
-    return loaded;
+    return { ...loaded, history: buildModelHistory(loaded.events) };
   }
 
   /**

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { Session } from "@runfold/core";
+import { Session, buildModelHistory } from "@runfold/core";
 import { SessionStore } from "@runfold/storage";
 import { PromptRunner } from "../src/session/run/prompt-runner.ts";
 import { CapabilityToolkit } from "../src/tools/registry.ts";
@@ -216,12 +216,13 @@ test("PromptRunner 在纯 Node 下跑通模型、审批、工具、落盘与恢�
     loaded.events.map((event) => event.type),
     ["user", "step", "step", "turn_end"],
   );
+  const history = buildModelHistory(loaded.events);
   assert.deepEqual(
-    loaded.history.map((message) => message.role),
+    history.map((message) => message.role),
     ["user", "assistant", "tool", "assistant"],
   );
-  assert.equal(loaded.history[2].content, "已写入 note.txt");
-  assert.equal(loaded.history.at(-1).content, "写入完成：已写入 note.txt");
+  assert.equal(history[2].content, "已写入 note.txt");
+  assert.equal(history.at(-1).content, "写入完成：已写入 note.txt");
 });
 
 test("PromptRunner 在审批阶段中止时不执行工具，且中断步骤不进入恢复历史", async (t) => {
@@ -244,7 +245,7 @@ test("PromptRunner 在审批阶段中止时不执行工具，且中断步骤不�
   assert.ok(loaded);
   const persistedStep = loaded.events.find((event) => event.type === "step");
   assert.equal(persistedStep.interrupted, true);
-  assert.equal(loaded.history.some((message) => message.role === "assistant"), false);
+  assert.equal(buildModelHistory(loaded.events).some((message) => message.role === "assistant"), false);
 });
 
 test("PromptRunner 忙时拒绝并发提交且不启动新模型请求", async (t) => {

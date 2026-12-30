@@ -1,64 +1,11 @@
-import {
-  buildStepMessages,
-  buildUserPromptWithContext,
-  type ChatMessage,
-  type ImageAttachment,
-  type SessionEventRecord,
-  type SessionReplayEvent,
-  type SessionStepRecord,
-  type SessionToolCallRecord,
+import type {
+  ImageAttachment,
+  SessionEventRecord,
+  SessionReplayEvent,
+  SessionStepRecord,
+  SessionToolCallRecord,
 } from "@runfold/core";
 import { isRecord, normalizePersistedImages } from "./log-parser.ts";
-
-/** 由回放事件重建模型上下文（不含 system 消息） */
-export function buildModelHistory(events: SessionReplayEvent[]): ChatMessage[] {
-  const history: ChatMessage[] = [];
-  for (const event of events) {
-    if (event.type === "user") {
-      history.push({
-        role: "user",
-        content: buildUserPromptWithContext(event.content, event.contexts),
-        ...(event.images && event.images.length > 0 ? { images: event.images } : {}),
-      });
-      continue;
-    }
-    if (event.type !== "step") {
-      continue;
-    }
-    // 中断的 Step 可能与 toolCalls 不配对，不进入模型上下文
-    if (event.interrupted) {
-      continue;
-    }
-    const toolCalls = (event.toolCalls ?? []).map((tool) => ({
-      id: tool.id,
-      name: tool.name,
-      arguments: tool.arguments,
-    }));
-    // 与 Turn 实时链路共用同一处消息转换：assistant → tool* → 工具图片合成 user 消息
-    history.push(
-      ...buildStepMessages({
-        content: event.content ?? "",
-        ...(event.reasoning ? { reasoning: event.reasoning } : {}),
-        toolCalls,
-        outcomes: (event.toolCalls ?? []).map((tool) => {
-          const images = (tool.images ?? []).filter(
-            (image): image is ImageAttachment =>
-              Boolean(image) && typeof (image as ImageAttachment).dataUrl === "string",
-          );
-          return {
-            call: { id: tool.id, name: tool.name, arguments: tool.arguments },
-            result: {
-              ok: tool.status !== "error",
-              content: tool.result,
-              ...(images.length > 0 ? { images } : {}),
-            },
-          };
-        }),
-      }),
-    );
-  }
-  return history;
-}
 
 /** 把日志事件还原为回放事件：读取附件资产并替换为 data URL */
 export async function toReplayEvents(

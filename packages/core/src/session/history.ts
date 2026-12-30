@@ -1,6 +1,8 @@
 import type { ImageAttachment, ToolCall } from "@runfold/llm/contract";
 import type { ChatMessage } from "../shared/messages.ts";
 import type { ToolExecutionResult } from "../tool/types.ts";
+import { buildUserPromptWithContext, normalizeContexts } from "./input.ts";
+import type { SessionReplayEvent } from "./log.ts";
 
 export interface ToolImageEntry {
   toolName: string;
@@ -95,4 +97,53 @@ export function buildStepMessages(input: StepMessagesInput): ChatMessage[] {
     messages.push(imageMessage);
   }
   return messages;
+}
+
+/** 由回放事件重建模型上下文（不含 system 消息）；与实时循环共用 buildStepMessages */
+export function buildModelHistory(events: SessionReplayEvent[]): ChatMessage[] {
+  const history: ChatMessage[] = [];
+  for (const event of events) {
+    if (event.type === "user") {
+      history.push({
+        role: "user",
+        content: buildUserPromptWithContext(event.content, normalizeContexts(event.contexts)),
+        ...(event.images && event.images.length > 0 ? { images: event.images } : {}),
+      });
+      continue;
+    }
+    if (event.type !== "step") {
+      continue;
+    }
+    // 中断的 Step 可能与 toolCalls 不配对，不进入模型上下文
+    if (event.interrupted) {
+      continue;
+    }
+    const toolCalls = (event.toolCalls ?? []).map((tool) => ({
+      id: tool.id,
+      name: tool.name,
+      arguments: tool.arguments,
+    }));
+    history.push(
+      ...buildStepMessages({
+        content: event.content ?? "",
+        ...(event.reasoning ? { reasoning: event.reasoning } : {}),
+        toolCalls,
+        outcomes: (event.toolCalls ?? []).map((tool) => {
+          const images = (tool.images ?? []).filter(
+            (image): image is ImageAttachment =>
+              Boolean(image) && typeof (image as ImageAttachment).dataUrl === "string",
+          );
+          return {
+            call: { id: tool.id, name: tool.name, arguments: tool.arguments },
+            result: {
+              ok: tool.status !== "error",
+              content: tool.result,
+              ...(images.length > 0 ? { images } : {}),
+            },
+          };
+        }),
+      }),
+    );
+  }
+  return history;
 }

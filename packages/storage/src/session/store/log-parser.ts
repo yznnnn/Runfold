@@ -1,16 +1,18 @@
-import {
-  SESSION_SCHEMA_VERSION,
-  normalizeContexts,
-  type PersistedUserImage,
-  type SessionEventRecord,
-  type SessionHeaderRecord,
-  type SessionSummary,
-  type SessionToolCallLogRecord,
-  type SessionToolCallRecord,
-  type TokenUsage,
-  type TurnFinishReason,
+import type {
+  ChatContextItem,
+  PersistedUserImage,
+  SessionEventRecord,
+  SessionHeaderRecord,
+  SessionSummary,
+  SessionToolCallLogRecord,
+  SessionToolCallRecord,
+  TokenUsage,
+  TurnFinishReason,
 } from "@runfold/core";
 import { isSafeFileId } from "../../core/storage.ts";
+
+/** 会话 JSONL 日志格式版本 */
+export const SESSION_SCHEMA_VERSION = 2;
 
 const TITLE_MAX_LENGTH = 40;
 
@@ -192,7 +194,8 @@ function normalizeEventRecord(raw: Record<string, unknown>): SessionEventRecord 
   }
   switch (raw.type) {
     case "user": {
-      const contexts = normalizeContexts(raw.contexts);
+      // 写入侧已归一化上下文引用；存储层只透传 JSON 数组，领域过滤在恢复模型上下文时处理
+      const contexts = Array.isArray(raw.contexts) ? (raw.contexts as ChatContextItem[]) : [];
       return {
         type: "user",
         turnId,

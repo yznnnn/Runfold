@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildModelHistory,
   deriveTitle,
   normalizeGeneratedTitle,
   normalizeSummary,
@@ -220,48 +219,6 @@ test("toToolCallLogRecord 结构化 JSON 结果并附带图片引用", () => {
     result: "",
   });
   assert.deepEqual(empty.result, {});
-});
-
-test("buildModelHistory 还原用户、助手、工具与工具图片消息", () => {
-  const history = buildModelHistory([
-    { type: "user", turnId: "t1", ts: 1, content: "问题" },
-    {
-      type: "step",
-      turnId: "t1",
-      index: 0,
-      startedAt: 2,
-      endedAt: 3,
-      content: "回答",
-      toolCalls: [
-        {
-          id: "c1",
-          name: "read_file",
-          arguments: { path: "a.png" },
-          status: "done",
-          result: "ok",
-          images: [{ dataUrl: "data:image/png;base64,AAA", name: "a.png" }],
-        },
-      ],
-    },
-    {
-      type: "step",
-      turnId: "t2",
-      index: 0,
-      startedAt: 4,
-      endedAt: 5,
-      interrupted: true,
-      content: "中断",
-    },
-  ]);
-  assert.equal(history.length, 4);
-  assert.equal(history[0].role, "user");
-  assert.equal(history[1].role, "assistant");
-  assert.equal(history[1].toolCalls[0].id, "c1");
-  assert.equal(history[2].role, "tool");
-  assert.equal(history[2].toolCallId, "c1");
-  assert.equal(history[3].role, "user");
-  assert.equal(history[3].synthetic, "tool_image");
-  assert.equal(history[3].images[0].dataUrl, "data:image/png;base64,AAA");
 });
 
 test("toReplayEvents 通过 readAsset 还原图片并保留缺失资产的处理", async () => {
