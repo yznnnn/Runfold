@@ -21,8 +21,8 @@ import {
   type RemoteSessionTransport,
   type ServerSpeechBridge,
   type ServerSpeechStatus,
-  type SettingsStore,
 } from "@runfold/storage";
+import type { SettingsStore } from "../settings/settings-store.ts";
 
 export interface InstanceServiceOptions {
   context: { secrets: SecretStorageLike };

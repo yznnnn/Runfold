@@ -5,8 +5,8 @@ import {
   McpConfigStore,
   type McpConfigFile,
   type McpServerConfig,
-  type SettingsStore,
-} from "@runfold/storage";
+} from "../settings/mcp-config.ts";
+import type { SettingsStore } from "../settings/settings-store.ts";
 import { StdioMcpClient, type McpToolDescriptor } from "./stdio-client";
 import { createMcpToolDefinition } from "./tool-adapter";
 

@@ -4,10 +4,9 @@ import { normalizeSiwcStoreData, type SiwcCredentialStorage } from "@runfold/llm
 import {
   loadOrCreateInstanceConfig,
   SessionStore,
-  SettingsStore,
   type LoadedInstanceConfig,
-  type SettingsStoreContext,
 } from "@runfold/storage";
+import { SettingsStore, type SettingsStoreContext } from "../settings/settings-store.ts";
 import { ConfigStore } from "../config-store";
 import { BrowserSettingsStore } from "../browser/settings";
 import { ComputerSettingsStore } from "../computer/settings";

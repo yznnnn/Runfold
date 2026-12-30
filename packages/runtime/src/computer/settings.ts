@@ -1,4 +1,4 @@
-import type { SettingsStore } from "@runfold/storage";
+import type { SettingsStore } from "../settings/settings-store.ts";
 
 /** 电脑控制能力开关：统一保存在 settings.json 的 computer 域 */
 export class ComputerSettingsStore {

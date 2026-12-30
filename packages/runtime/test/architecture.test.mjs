@@ -135,6 +135,41 @@ test("llm 独立拥有模型契约，@runfold/core 仅从 @runfold/llm/contract 
   }
 });
 
+test("storage 只管存储机制：不依赖 llm，不调用 core 业务函数，领域配置类归属 runtime", () => {
+  const packagesDir = path.dirname(packageRoot);
+  const storageDir = path.join(packagesDir, "storage");
+  const srcDir = path.join(storageDir, "src");
+  const pkg = JSON.parse(fs.readFileSync(path.join(storageDir, "package.json"), "utf8"));
+  const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+  assert.equal(deps["@runfold/llm"], undefined, "storage package.json 不应依赖 @runfold/llm");
+
+  // 除无状态字节工具 sniffImageMime 外，storage 对 core 只能 import type
+  const allowedCoreValues = new Set(["sniffImageMime"]);
+  for (const file of walk(srcDir)) {
+    const text = fs.readFileSync(file, "utf8");
+    for (const match of text.matchAll(/(?:import|export)\s+([^;]*?)\s+from\s*["'](@runfold\/[^"']+)["']/g)) {
+      const clause = match[1].trim();
+      const specifier = match[2];
+      assert.ok(!specifier.startsWith("@runfold/llm"), `${file} 不应引用 ${specifier}`);
+      if (specifier === "@runfold/core") {
+        if (clause.startsWith("type ")) continue;
+        const braces = clause.match(/^\{([\s\S]*)\}$/);
+        assert.ok(braces, `${file} 对 core 不应使用默认或命名空间导入`);
+        for (const rawItem of braces[1].split(",")) {
+          const item = rawItem.trim();
+          if (!item || item.startsWith("type ")) continue;
+          const name = item.split(/\s+as\s+/)[0].trim();
+          assert.ok(allowedCoreValues.has(name), `${file} 不应从 core 导入业务值 ${name}`);
+        }
+      }
+    }
+  }
+
+  const indexSource = fs.readFileSync(path.join(srcDir, "index.ts"), "utf8");
+  assert.equal(indexSource.includes("./settings/"), false, "storage 不应导出领域 settings 模块");
+  assert.equal(fs.existsSync(path.join(srcDir, "settings")), false, "storage/src 下不应保留 settings 领域目录");
+});
+
 test("宿主平级托管 webview 与 runtime：webview 与 runtime 互不引用，webview 根入口保持纯 Node 可加载", () => {
   const packagesDir = path.dirname(packageRoot);
   const webviewDir = path.join(packagesDir, "webview");

@@ -1,4 +1,4 @@
-import type { SettingsStore } from "@runfold/storage";
+import type { SettingsStore } from "../settings/settings-store.ts";
 import type { SkillRecord } from "./discovery";
 
 interface SkillsState {

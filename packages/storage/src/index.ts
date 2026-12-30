@@ -1,16 +1,13 @@
 /**
- * 持久化存储包公共出口（纯 Node，不依赖 vscode）：
- * core 基础工具 → settings 配置 → instance 实例配置 → session 会话存储
+ * 持久化存储机制公共出口（纯 Node，不依赖 vscode）：
+ * 内容无关的原子文件/JSON 文档读写 → instance 实例文件 → session JSONL 日志与附件
  * → resources 资源清单 → server 中心服务端 → remote 客户端同步。
  */
 
 // core
 export * from "./core/storage.ts";
+export * from "./core/document-store.ts";
 export type * from "./core/types.ts";
-
-// settings
-export * from "./settings/settings-store.ts";
-export * from "./settings/mcp-config.ts";
 
 // instance
 export * from "./instance/instance-config.ts";

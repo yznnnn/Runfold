@@ -3,10 +3,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { SettingsStore } from "@runfold/storage";
+import { SettingsStore, normalizeComputerSettings } from "../src/settings/settings-store.ts";
 import { SessionManager } from "../src/session/runtime/session-manager.ts";
 import { ComputerSettingsStore } from "../src/computer/settings.ts";
-import { normalizeComputerSettings } from "@runfold/storage";
 import { createComputerTools } from "../src/tools/computer/tools.ts";
 
 async function createSessionManagerHarness(t) {

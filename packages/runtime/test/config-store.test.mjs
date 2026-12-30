@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { BrowserSettingsStore } from "../src/browser/settings.ts";
 import { ConfigStore } from "../src/config-store.ts";
-import { McpConfigStore, SettingsStore } from "@runfold/storage";
+import { SettingsStore } from "../src/settings/settings-store.ts";
+import { McpConfigStore } from "../src/settings/mcp-config.ts";
 import { SkillStateStore } from "../src/skills/state.ts";
 
 function createContext(dir) {

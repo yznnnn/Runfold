@@ -1,4 +1,3 @@
-import * as crypto from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import {
@@ -13,9 +12,13 @@ import {
   type SiwcStoreData,
 } from "@runfold/llm";
 import type { SpeechLanguage } from "@runfold/protocol";
+import {
+  JsonDocumentStore,
+  SPEECH_MODEL_ID,
+  atomicWriteJson,
+  readJsonWithRetry,
+} from "@runfold/storage";
 import { normalizeMcpConfig, type McpServerConfig } from "./mcp-config.ts";
-import { SPEECH_MODEL_ID } from "../resources/speech-model-files.ts";
-import { atomicWriteJson, readJsonWithRetry } from "../core/storage.ts";
 
 const SETTINGS_SCHEMA_VERSION = 4;
 const SETTINGS_FILE_MODE = 0o600;
@@ -304,7 +307,7 @@ function normalizeLegacyCredentials(
   };
 }
 
-function normalizeSecretsDomain(raw: unknown, activeSourceId: string): SecretsSettings {
+function normalizeSecretsDomain(raw: unknown, _activeSourceId: string): SecretsSettings {
   const record = isRecord(raw) ? raw : {};
   const base = normalizeCredentialsV2(record);
   const siwc = normalizeSiwcStoreData(record.siwc);
@@ -356,146 +359,69 @@ async function pathExists(target: string): Promise<boolean> {
 }
 
 /**
- * 扩展唯一的用户数据写入方：统一管理 <dataDir>/settings.json 的
- * models / speech / browser / computer / mcp / skills / secrets 域，内存缓存 + 串行写队列 + 原子落盘。
- * 首次启动时把旧版分散文件与 globalState / SecretStorage 数据一次性迁移进本文件。
+ * 领域配置门面：解释 settings.json 的 models / speech / browser / computer / mcp / skills / secrets 域，
+ * 负责厂商预设默认值、SIWC 凭据归一化与旧数据迁移；原子写、串行队列与缓存委托 JsonDocumentStore。
  */
 export class SettingsStore {
   readonly dataDir: string;
   readonly filePath: string;
-  private readonly readOnly: boolean;
-  private state?: RunfoldSettings;
-  private loading?: Promise<RunfoldSettings>;
-  private chain: Promise<void> = Promise.resolve();
+  private readonly log: (line: string) => void;
+  private readonly context: SettingsStoreContext;
+  private readonly documents: JsonDocumentStore<RunfoldSettings>;
   private legacyCopilotChatDisabled = false;
-  private readonly listeners = new Set<() => void>();
 
   constructor(
-    private readonly context: SettingsStoreContext,
-    private readonly log: (line: string) => void,
+    context: SettingsStoreContext,
+    log: (line: string) => void,
     dataDir?: string,
     options?: { readOnly?: boolean },
   ) {
+    this.context = context;
+    this.log = log;
     this.dataDir = dataDir ?? context.globalStorageUri.fsPath;
     this.filePath = path.join(this.dataDir, "settings.json");
-    this.readOnly = options?.readOnly === true;
+    const readOnly = options?.readOnly === true;
+    this.documents = new JsonDocumentStore<RunfoldSettings>({
+      filePath: this.filePath,
+      log,
+      readOnly,
+      readOnlyMessage: CLIENT_READONLY_SETTINGS_MESSAGE,
+      mode: SETTINGS_FILE_MODE,
+      codec: {
+        parse: (raw) => normalizeRunfoldSettings(raw, log),
+        defaults: () => createDefaultRunfoldSettings(log),
+      },
+      ...(readOnly ? {} : { loadInitial: () => this.loadOrMigrate() }),
+    });
   }
 
-  /** 客户端模式返回 true：配置只读缓存，update 拒绝写入 */
   isReadOnly(): boolean {
-    return this.readOnly;
+    return this.documents.isReadOnly();
   }
 
   onDidChange(listener: () => void): () => void {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
+    return this.documents.onDidChange(listener);
   }
 
-  private notifyChange(): void {
-    for (const listener of this.listeners) {
-      try {
-        const result: unknown = listener();
-        if (result && typeof (result as Promise<unknown>).catch === "function") {
-          void (result as Promise<unknown>).catch((error) => {
-            this.log(`[storage] 配置变更监听器异常：${formatError(error)}`);
-          });
-        }
-      } catch (error) {
-        this.log(`[storage] 配置变更监听器异常：${formatError(error)}`);
-      }
-    }
+  read(): Promise<RunfoldSettings> {
+    return this.documents.read();
   }
 
-  async read(): Promise<RunfoldSettings> {
-    return structuredClone(await this.ensureLoaded());
-  }
-
-  /** 串行地读取最新状态 → 修改副本 → 原子落盘 → 更新缓存；客户端模式直接拒绝 */
-  async update<T>(mutate: (draft: RunfoldSettings) => T | Promise<T>): Promise<T> {
-    if (this.readOnly) {
-      throw new Error(CLIENT_READONLY_SETTINGS_MESSAGE);
-    }
-    const task = this.chain.then(async () => {
-      const base = await this.ensureLoaded();
-      const draft = structuredClone(base);
+  update<T>(mutate: (draft: RunfoldSettings) => T | Promise<T>): Promise<T> {
+    return this.documents.update(async (draft) => {
       const result = await mutate(draft);
       draft.schemaVersion = SETTINGS_SCHEMA_VERSION;
-      await this.persist(draft);
-      this.state = draft;
-      this.notifyChange();
       return result;
     });
-    this.chain = task.then(
-      () => undefined,
-      () => undefined,
-    );
-    return task;
   }
 
-  /**
-   * 客户端模式：用服务器返回的 settings.json 原始字节替换本地缓存与内存状态，
-   * 原子写入缓存（0600）并发出变更通知，不触发旧数据迁移。
-   */
   async applyRemoteSnapshot(payload: Buffer | string): Promise<RunfoldSettings> {
-    const text = typeof payload === "string" ? payload : payload.toString("utf8");
-    let raw: unknown;
-    try {
-      raw = JSON.parse(text);
-    } catch {
-      throw new Error("服务器返回的 settings.json 无法解析");
-    }
-    if (!isRecord(raw)) {
-      throw new Error("服务器返回的 settings.json 结构非法");
-    }
-    if (typeof raw.schemaVersion === "number" && raw.schemaVersion > SETTINGS_SCHEMA_VERSION) {
-      this.log(
-        `[storage] 服务器 settings.json schemaVersion ${raw.schemaVersion} 高于当前支持版本 ${SETTINGS_SCHEMA_VERSION}，尽力只读解析`,
-      );
-    }
-    const doc = normalizeRunfoldSettings(raw, this.log);
-    await atomicWriteJson(this.filePath, raw, SETTINGS_FILE_MODE);
-    this.state = doc;
-    this.loading = undefined;
-    this.notifyChange();
-    return structuredClone(doc);
+    return this.documents.applyRemoteSnapshot(payload);
   }
 
-  /** 旧版本禁用了 Copilot Chat 时返回 true，供扩展启动时恢复系统设置 */
   async consumeLegacyCopilotChatPreference(): Promise<boolean> {
-    await this.ensureLoaded();
+    await this.documents.read();
     return this.legacyCopilotChatDisabled;
-  }
-
-  private ensureLoaded(): Promise<RunfoldSettings> {
-    if (this.state) {
-      return Promise.resolve(this.state);
-    }
-    if (!this.loading) {
-      const loader = this.readOnly ? this.loadCacheOnly() : this.loadOrMigrate();
-      this.loading = loader
-        .then((state) => {
-          this.state = state;
-          return state;
-        })
-        .finally(() => {
-          this.loading = undefined;
-        });
-    }
-    return this.loading;
-  }
-
-  /** 客户端模式只读缓存加载：不迁移、不写盘、不清理旧文件 */
-  private async loadCacheOnly(): Promise<RunfoldSettings> {
-    const result = await readJsonWithRetry<Record<string, unknown>>(this.filePath, this.log);
-    if (result.status === "ok" && isRecord(result.value)) {
-      return normalizeRunfoldSettings(result.value, this.log);
-    }
-    if (result.status === "error") {
-      this.log("[storage] 本地缓存 settings.json 无法解析，使用默认只读配置");
-    }
-    return createDefaultRunfoldSettings(this.log);
   }
 
   private async loadOrMigrate(): Promise<RunfoldSettings> {

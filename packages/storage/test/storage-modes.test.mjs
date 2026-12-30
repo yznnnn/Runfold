@@ -7,11 +7,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   createRemoteSessionTransport,
+  JsonDocumentStore,
   RunfoldApiClient,
   RunfoldHttpServer,
   SENSE_VOICE_MODEL_FILES,
   SessionStore,
-  SettingsStore,
   SyncService,
   workspaceKey,
 } from "@runfold/storage";
@@ -53,6 +53,19 @@ function defaultSettings(overrides = {}) {
     secrets: { sourceApiKeys: { "src-1": "sk-test-key" } },
     ...overrides,
   };
+}
+
+function createClientSettingsDocStore(fileDir, log) {
+  return new JsonDocumentStore({
+    filePath: path.join(fileDir, "settings.json"),
+    readOnly: true,
+    readOnlyMessage: "客户端模式配置由中心服务器统一管理，请在服务器上修改或切换到本地模式",
+    log,
+    codec: {
+      parse: (raw) => raw,
+      defaults: () => defaultSettings(),
+    },
+  });
 }
 
 async function withTempDir(prefix, run) {
@@ -335,7 +348,7 @@ test("客户端模式：只读配置缓存、技能同步与离线拒绝写配�
     try {
       const logs = [];
       const context = createContext(clientDir);
-      const settingsStore = new SettingsStore(context, (line) => logs.push(line), clientDir, { readOnly: true });
+      const settingsStore = createClientSettingsDocStore(clientDir, logs);
       const client = new RunfoldApiClient({ baseUrl, token: TOKEN });
       const sync = new SyncService({
         client,
@@ -417,9 +430,7 @@ test("客户端模式：会话远端写入、索引 412 重放、追加 409 对�
     };
     try {
       const logs = [];
-      const settingsStore = new SettingsStore(createContext(clientDir), (line) => logs.push(line), clientDir, {
-        readOnly: true,
-      });
+      const settingsStore = createClientSettingsDocStore(clientDir, logs);
       const client = new RunfoldApiClient({ baseUrl, token: TOKEN });
       const sync = new SyncService({
         client,
@@ -578,9 +589,7 @@ test("客户端模式：资源清单与语音模型下载优先走中心服务�
     const { baseUrl, stop } = await startServer(serverDir);
     try {
       const logs = [];
-      const settingsStore = new SettingsStore(createContext(clientDir), (line) => logs.push(line), clientDir, {
-        readOnly: true,
-      });
+      const settingsStore = createClientSettingsDocStore(clientDir, logs);
       const client = new RunfoldApiClient({ baseUrl, token: TOKEN });
       const sync = new SyncService({
         client,

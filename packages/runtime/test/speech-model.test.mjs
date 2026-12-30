@@ -9,9 +9,9 @@ import {
   defaultSpeechModelDir,
   downloadSpeechModelFiles,
   isSpeechModelInstalled,
-  SettingsStore,
   speechModelPaths,
 } from "@runfold/storage";
+import { SettingsStore } from "../src/settings/settings-store.ts";
 import { SpeechService } from "../src/speech/speech-service.ts";
 
 async function withTempDir(run) {

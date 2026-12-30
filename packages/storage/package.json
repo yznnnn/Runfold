@@ -10,7 +10,6 @@
   },
   "dependencies": {
     "@runfold/core": "workspace:*",
-    "@runfold/llm": "workspace:*",
     "@runfold/protocol": "workspace:*"
   }
 }

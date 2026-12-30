@@ -204,6 +204,24 @@ importers:
         specifier: workspace:*
         version: link:../llm
 
+  packages/llm:
+    dependencies:
+      '@anthropic-ai/sdk':
+        specifier: 1.25.0
+        version: 1.25.0
+      openai:
+        specifier: 7.82.1
+        version: 7.82.1(undici@8.14.1)
+      undici:
+        specifier: ^8.14.1
+        version: 8.14.1
+
+  packages/protocol:
+    devDependencies:
+      '@runfold/core':
+        specifier: workspace:*
+        version: link:../core
+
   packages/runtime:
     dependencies:
       '@runfold/core':
@@ -225,32 +243,11 @@ importers:
         specifier: 2.0.4
         version: 2.0.4
 
-  packages/llm:
-    dependencies:
-      '@anthropic-ai/sdk':
-        specifier: 1.25.0
-        version: 1.25.0
-      openai:
-        specifier: 7.82.1
-        version: 7.82.1(undici@8.14.1)
-      undici:
-        specifier: ^8.14.1
-        version: 8.14.1
-
-  packages/protocol:
-    devDependencies:
-      '@runfold/core':
-        specifier: workspace:*
-        version: link:../core
-
   packages/storage:
     dependencies:
       '@runfold/core':
         specifier: workspace:*
         version: link:../core
-      '@runfold/llm':
-        specifier: workspace:*
-        version: link:../llm
       '@runfold/protocol':
         specifier: workspace:*
         version: link:../protocol
@@ -264,12 +261,12 @@ importers:
         specifier: 2.0.4
         version: 2.0.4
     devDependencies:
-      '@runfold/runtime':
-        specifier: workspace:*
-        version: link:../runtime
       '@runfold/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@runfold/runtime':
+        specifier: workspace:*
+        version: link:../runtime
       '@runfold/webview':
         specifier: workspace:*
         version: link:../webview

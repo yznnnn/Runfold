@@ -66,6 +66,7 @@ packages/              # pnpm workspace，各包依赖与公共导出见各自 p
     src/skills/        # 技能发现、解析、状态与工具封装
     src/permissions/   # 权限挡位策略与 AI 评审
     src/services/      # 模型来源/目录/额度、SIWC、能力与实例配置服务
+    src/settings/      # 配置领域解释（厂商预设/凭据归一化/旧数据迁移）与 MCP 配置
     src/speech/        # 本地语音识别服务、worker 与模型资源管理
   llm/                 # @runfold/llm：模型接入适配器、厂商预设与工厂
     src/adapters/      # openai / responses / anthropic / mock 协议适配器
@@ -73,7 +74,7 @@ packages/              # pnpm workspace，各包依赖与公共导出见各自 p
     src/catalog/       # 厂商预设与模型能力元数据
     src/provider-api/  # 上游模型目录与额度接口
   protocol/            # @runfold/protocol：跨边界消息与 API 契约（跨进程、跨网络、跨宿主）
-  storage/             # @runfold/storage：纯 Node 配置、会话日志/附件、实例模式、HTTP 服务与远端同步
+  storage/             # @runfold/storage：纯 Node 文件/JSON 文档读写机制、会话日志/附件、实例模式、HTTP 服务与远端同步
     src/session/store/ # 会话 JSONL、回放、附件与索引持久化
     src/server/        # 中心服务端 HTTP 路由与 /admin 管理页
     src/remote/        # 客户端 API 与资源/会话同步
