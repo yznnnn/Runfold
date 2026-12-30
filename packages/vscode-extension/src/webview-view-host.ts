@@ -149,19 +149,8 @@ export class WebviewViewHost {
   }
 
   renderHtml(webview: vscode.Webview, kind: WebviewKind, sessionId?: string): string {
-    return renderWebviewHtml({
-      webview,
-      extensionUri: this.options.extensionUri,
-      view: kind,
-      title: "Runfold",
-      styles: ["katex.min.css", "webview.css"],
-      scripts: [{ file: "webview.js" }],
-      csp: {
-        "font-src": [webview.cspSource],
-        "script-src": ["'wasm-unsafe-eval'", webview.cspSource],
-        "frame-src": [webview.cspSource],
-      },
-      ...(sessionId ? { data: { "session-id": sessionId } } : {}),
+    return renderWebviewHtml(webview, this.options.extensionUri, kind, {
+      data: sessionId ? { "session-id": sessionId } : {},
     });
   }
 

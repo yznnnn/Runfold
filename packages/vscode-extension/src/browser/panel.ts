@@ -43,13 +43,7 @@ function renderBrowserHtml(
   sessionId: string,
 ): string {
   const safeSessionId = sessionId.replace(/[^A-Za-z0-9_-]/g, "");
-  return renderWebviewHtml({
-    webview,
-    extensionUri,
-    view: "browser",
-    title: "浏览器",
-    styles: ["browser.css"],
-    scripts: [{ file: "browser.js" }],
+  return renderWebviewHtml(webview, extensionUri, "browser", {
     data: { "session-id": safeSessionId },
   });
 }

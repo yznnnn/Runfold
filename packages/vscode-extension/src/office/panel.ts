@@ -9,6 +9,7 @@ import type {
   OfficeProposalSummary,
   OfficeSelectionAnchor,
 } from "@runfold/protocol";
+import { OFFICE_IMPORTMAP_FILE } from "@runfold/webview";
 import { RunfoldPanel, type PanelDisposeReason } from "../panels/base.ts";
 import { renderWebviewHtml } from "../panels/html.ts";
 
@@ -402,7 +403,7 @@ export class OfficePanelManager {
     if (this.importMapCache) {
       return this.importMapCache;
     }
-    const file = path.join(this.options.extensionUri.fsPath, "dist", "office", "importmap.json");
+    const file = path.join(this.options.extensionUri.fsPath, "dist", OFFICE_IMPORTMAP_FILE);
     try {
       const raw = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, string>;
       this.importMapCache = raw;
@@ -418,20 +419,7 @@ export class OfficePanelManager {
 
   private buildHtml(webview: vscode.Webview, filePath: string): string {
     const safePath = filePath.replace(/[^A-Za-z0-9_.-]/g, "_");
-    return renderWebviewHtml({
-      webview,
-      extensionUri: this.options.extensionUri,
-      view: "office",
-      title: "Office",
-      styles: ["office/vendor/docx-react-styles.css", "office/main.css"],
-      scripts: [{ file: "office/main.js", type: "module" }],
-      csp: {
-        "img-src": ["blob:"],
-        "font-src": [webview.cspSource, "data:", "blob:"],
-        "script-src": ["'wasm-unsafe-eval'", webview.cspSource, "blob:"],
-        "worker-src": [webview.cspSource, "blob:"],
-        "connect-src": [webview.cspSource, "data:", "blob:"],
-      },
+    return renderWebviewHtml(webview, this.options.extensionUri, "office", {
       data: { path: safePath },
       importMap: this.loadImportMap(),
     });

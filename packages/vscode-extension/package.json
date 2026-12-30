@@ -23,6 +23,7 @@
   "devDependencies": {
     "@runfold/runtime": "workspace:*",
     "@runfold/protocol": "workspace:*",
+    "@runfold/webview": "workspace:*",
     "@types/vscode": "^1.150.0"
   },
   "engines": {

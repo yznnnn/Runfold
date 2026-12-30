@@ -134,3 +134,36 @@ test("llm 独立拥有模型契约，@runfold/core 仅从 @runfold/llm/contract 
     }
   }
 });
+
+test("宿主平级托管 webview 与 runtime：webview 与 runtime 互不引用，webview 根入口保持纯 Node 可加载", () => {
+  const packagesDir = path.dirname(packageRoot);
+  const webviewDir = path.join(packagesDir, "webview");
+
+  // runtime 与 webview 互不感知对方包名或源码路径
+  for (const file of walk(path.join(packageRoot, "src"))) {
+    const text = fs.readFileSync(file, "utf8");
+    assert.equal(text.includes("@runfold/webview"), false, `runtime 不应引用 @runfold/webview：${file}`);
+  }
+  for (const file of walk(path.join(webviewDir, "src"))) {
+    const text = fs.readFileSync(file, "utf8");
+    assert.doesNotMatch(
+      text,
+      /(?:from\s*|import\s*\(\s*)["'](?:vscode|@runfold\/runtime[^"']*|@runfold\/agent-runtime[^"']*)["']/,
+      file,
+    );
+    for (const match of text.matchAll(/(?:from\s+|import\s*\(\s*)["'](\.[^"']+)["']/g)) {
+      const target = path.resolve(path.dirname(file), match[1]);
+      const rel = path.relative(path.join(webviewDir, "src"), target);
+      assert.ok(!rel.startsWith("..") && !path.isAbsolute(rel), `webview 越界引用其他包：${file}`);
+    }
+  }
+
+  // webview 供宿主装载的根入口与清单模块不得直接触碰 DOM 全局
+  for (const rel of ["src/index.ts", "src/host/manifest.ts"]) {
+    const text = fs.readFileSync(path.join(webviewDir, rel), "utf8");
+    assert.doesNotMatch(text, /\bwindow\.|\bdocument\.|\bacquireVsCodeApi\b/, rel);
+  }
+
+  const pkg = JSON.parse(fs.readFileSync(path.join(webviewDir, "package.json"), "utf8"));
+  assert.deepEqual(pkg.exports, { ".": "./src/index.ts" });
+});

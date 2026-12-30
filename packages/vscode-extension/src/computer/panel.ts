@@ -22,14 +22,7 @@ interface ComputerPanelViewOptions {
 }
 
 function renderComputerHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {
-  return renderWebviewHtml({
-    webview,
-    extensionUri,
-    view: "computer",
-    title: "电脑桌面",
-    styles: ["computer.css"],
-    scripts: [{ file: "computer.js" }],
-  });
+  return renderWebviewHtml(webview, extensionUri, "computer");
 }
 
 class ComputerPanel extends RunfoldPanel<ComputerPanelCommand> {

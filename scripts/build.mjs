@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildSandboxFrameHtml } from "../packages/webview/src/visual/renderers/sandbox-frame.ts";
+import { WEBVIEW_BUNDLES } from "../packages/webview/src/host/manifest.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const distDir = path.join(root, "packages", "vscode-extension", "dist");
@@ -444,7 +445,7 @@ const webviewOptions = {
   format: "iife",
   target: "es2022",
   jsx: "automatic",
-  outfile: path.join(distDir, "webview.js"),
+  outfile: path.join(distDir, WEBVIEW_BUNDLES.main),
   sourcemap: false,
   minify: false,
   logLevel: "info",
@@ -458,7 +459,7 @@ const browserViewOptions = {
   format: "iife",
   target: "es2022",
   jsx: "automatic",
-  outfile: path.join(distDir, "browser.js"),
+  outfile: path.join(distDir, WEBVIEW_BUNDLES.browser),
   sourcemap: false,
   minify: false,
   logLevel: "info",
@@ -472,7 +473,7 @@ const computerViewOptions = {
   format: "iife",
   target: "es2022",
   jsx: "automatic",
-  outfile: path.join(distDir, "computer.js"),
+  outfile: path.join(distDir, WEBVIEW_BUNDLES.computer),
   sourcemap: false,
   minify: false,
   logLevel: "info",
@@ -495,7 +496,7 @@ const officeViewOptions = {
     "react/jsx-dev-runtime",
     "@betteroffice/*",
   ],
-  outfile: path.join(distDir, "office", "main.js"),
+  outfile: path.join(distDir, WEBVIEW_BUNDLES.office),
   sourcemap: false,
   minify: false,
   logLevel: "info",

@@ -270,6 +270,9 @@ importers:
       '@runfold/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@runfold/webview':
+        specifier: workspace:*
+        version: link:../webview
       '@types/vscode':
         specifier: ^1.150.0
         version: 1.150.0
