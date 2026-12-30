@@ -55,3 +55,35 @@ test("包外代码只从 @runfold/agent-runtime 根入口导入，不引用内�
     }
   }
 });
+
+test("llm 独立拥有模型契约，agent-core 仅从 @runfold/llm/contract 引用类型", () => {
+  const packagesDir = path.dirname(packageRoot);
+  const llmDir = path.join(packagesDir, "llm");
+  const coreDir = path.join(packagesDir, "agent-core");
+
+  const llmPkg = JSON.parse(fs.readFileSync(path.join(llmDir, "package.json"), "utf8"));
+  const llmDeps = {
+    ...llmPkg.dependencies,
+    ...llmPkg.devDependencies,
+    ...llmPkg.peerDependencies,
+  };
+  assert.equal(llmDeps["@runfold/agent-core"], undefined, "llm 不应依赖 agent-core");
+
+  const contractSource = fs.readFileSync(path.join(llmDir, "src", "contract.ts"), "utf8");
+  assert.doesNotMatch(contractSource, /\bfrom\s*["']|\bimport\s*\(/, "contract.ts 不应引用外部模块");
+
+  for (const llmFile of walk(path.join(llmDir, "src"))) {
+    const text = fs.readFileSync(llmFile, "utf8");
+    assert.equal(text.includes("@runfold/agent-core"), false, `llm 不应引用 agent-core：${llmFile}`);
+  }
+
+  for (const coreFile of walk(path.join(coreDir, "src"))) {
+    const text = fs.readFileSync(coreFile, "utf8");
+    for (const match of text.matchAll(/(?:import|export)\s+([^;]*?)\s+from\s*["'](@runfold\/llm[^"']*)["']/g)) {
+      const clause = match[1].trim();
+      const specifier = match[2];
+      assert.equal(specifier, "@runfold/llm/contract", `core 只能引用 llm 纯契约子入口：${coreFile}`);
+      assert.ok(clause.startsWith("type "), `core 对 llm 契约只能做类型引用：${coreFile}`);
+    }
+  }
+});
