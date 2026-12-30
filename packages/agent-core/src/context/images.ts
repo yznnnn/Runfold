@@ -1,4 +1,5 @@
-import type { ChatMessage, ImageAttachment } from "../types.ts";
+import type { ChatMessage } from "../shared/messages.ts";
+import type { ImageAttachment } from "../shared/model.ts";
 
 /** 回传给模型的历史图片上限：只保留最近 N 张原图，更早的替换为文本占位 */
 export const DEFAULT_MAX_CONTEXT_IMAGES = 4;

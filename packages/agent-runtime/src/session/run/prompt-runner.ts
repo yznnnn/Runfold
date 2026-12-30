@@ -262,8 +262,11 @@ export class PromptRunner {
       await runtime.session
         .beginTurn(new UserInput(buildUserPromptWithContext(modelInput, contexts), images))
         .run({
-          host,
           model,
+          permissionGate: host,
+          interaction: host,
+          toolEnv: host,
+          log: (line) => host.log?.(line),
           signal: abortController.signal,
           onEvent,
           onStepClosed,

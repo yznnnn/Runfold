@@ -93,7 +93,9 @@ export class CapabilityService {
   buildSystemPromptFromCapabilities(capabilities: readonly Capability[]): string {
     return buildDefaultSystemPrompt({
       environment: this.options.environmentText,
-      capabilities,
+      toolLines: capabilities.flatMap((capability) => capability.prompt?.toolLines ?? []),
+      rules: capabilities.flatMap((capability) => capability.prompt?.rules ?? []),
+      sections: capabilities.flatMap((capability) => capability.prompt?.sections ?? []),
     });
   }
 

@@ -1,4 +1,114 @@
-import type { ChatContextItem, OfficeContextItem } from "./types.ts";
+import type { ChatMessage } from "../shared/messages.ts";
+import type { ImageAttachment } from "../shared/model.ts";
+
+export interface FileContextItem {
+  kind: "file";
+  /** 工作区相对路径，使用 / 分隔 */
+  path: string;
+}
+
+export interface SelectionContextItem {
+  kind: "selection";
+  /** 工作区相对路径，使用 / 分隔 */
+  path: string;
+  /** 选区起始行（从 1 开始，包含） */
+  startLine: number;
+  /** 选区结束行（从 1 开始，包含） */
+  endLine: number;
+}
+
+/** XLSX 表格选区上下文（工作表 + A1 区域） */
+export interface XlsxRangeContextItem {
+  kind: "xlsx-range";
+  /** 工作区相对路径，使用 / 分隔 */
+  path: string;
+  /** 工作表名称 */
+  sheet: string;
+  /** A1 区域，如 E8:G10 或单格 B2 */
+  range: string;
+  /** 可选的内容预览 */
+  preview?: string;
+}
+
+/** DOCX 文档选区上下文（段落锚点 + 选中文本摘录） */
+export interface DocxSelectionContextItem {
+  kind: "docx-selection";
+  /** 工作区相对路径，使用 / 分隔 */
+  path: string;
+  /** 段落稳定 ID（引擎 paraId） */
+  paraId: string;
+  /** 段落所属 story（body / 表格单元格等，可选） */
+  story?: string;
+  /** 跨段选区的结束段落 ID（与 paraId 相同时可省略） */
+  endParaId?: string;
+  /** 段落序号（从 1 开始，可选） */
+  paragraph?: number;
+  /** 选区结束段落序号（从 1 开始，跨段选区时提供） */
+  paragraphEnd?: number;
+  /** 选区起始字符偏移（0 开始，含；位于 paraId 段落内） */
+  charStart?: number;
+  /** 选区结束字符偏移（0 开始，不含；跨段选区时位于 endParaId 段落内） */
+  charEnd?: number;
+  /** 选中的文本摘录 */
+  quote?: string;
+}
+
+/** PPTX 幻灯片选区上下文（页码 + 选中元素） */
+export interface PptxSelectionContextItem {
+  kind: "pptx-selection";
+  /** 工作区相对路径，使用 / 分隔 */
+  path: string;
+  /** 幻灯片页码（从 1 开始） */
+  slide: number;
+  /** 选中的元素类型 */
+  target?: "slide" | "shape" | "text";
+  /** 幻灯片会话内 ID（用于定位回跳） */
+  slideId?: string;
+  /** 形状 ID（可选） */
+  shapeId?: string;
+  /** 文本 story ID（可选） */
+  storyId?: string;
+  /** 文本选区偏移（UTF-16，可选） */
+  anchor?: number;
+  focus?: number;
+  /** 形状名称（引擎 snapshot 中的可读名称，可选） */
+  shapeName?: string;
+  /** 选中的文本摘录 */
+  quote?: string;
+}
+
+export type OfficeContextItem =
+  | XlsxRangeContextItem
+  | DocxSelectionContextItem
+  | PptxSelectionContextItem;
+
+export type ChatContextItem =
+  | FileContextItem
+  | SelectionContextItem
+  | OfficeContextItem;
+
+/**
+ * 一次用户提交：进入模型上下文的正文与图片附件。
+ * 附加上下文（文件 / 选区 / Office 引用）已在运行层拼进正文，这里不再区分来源。
+ */
+export class UserInput {
+  readonly content: string;
+  readonly images: readonly ImageAttachment[];
+
+  constructor(content: string, images: readonly ImageAttachment[] = []) {
+    this.content = content;
+    this.images = images;
+  }
+
+  /** 写入会话历史的 user 消息 */
+  toMessage(): ChatMessage {
+    return {
+      role: "user",
+      content: this.content,
+      ...(this.images.length > 0 ? { images: [...this.images] } : {}),
+    };
+  }
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

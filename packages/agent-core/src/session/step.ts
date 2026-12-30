@@ -1,13 +1,16 @@
-import { buildToolImageMessageContent } from "../image.ts";
-import type { ModelResponse } from "@runfold/llm/contract";
-import type { SessionStepRecord, SessionToolCallRecord } from "../session-log.ts";
-import type {
-  ChatMessage,
-  ImageAttachment,
-  TokenUsage,
-  ToolCall,
-  ToolExecutionResult,
-} from "../types.ts";
+import type { ModelClient, ModelResponse, TokenUsage, ToolCall } from "@runfold/llm/contract";
+import type { ContextStats } from "../context/manager.ts";
+import type { AgentEvent } from "../shared/events.ts";
+import { errorMessage, isAbortError, throwIfAborted } from "../shared/errors.ts";
+import type { InteractionPort, WorkspaceToolEnv } from "../shared/host.ts";
+import type { PermissionGate } from "../shared/permission.ts";
+import type { ChatMessage } from "../shared/messages.ts";
+import type { ImageAttachment } from "../shared/model.ts";
+import { collectKnownHttpUrls } from "../shared/urls.ts";
+import { ToolExecutor } from "../tool/pipeline.ts";
+import type { ToolSnapshot } from "../tool/registry.ts";
+import type { ToolExecutionResult } from "../tool/types.ts";
+import { buildStepMessages, type StepToolOutcome } from "./history.ts";
 
 /** 单次工具调用在 step 内的状态：开始时间、结束时间与最终结果 */
 interface ToolCallState {
@@ -17,16 +20,72 @@ interface ToolCallState {
   result?: ToolExecutionResult;
 }
 
+export interface StepRequestSnapshot {
+  /** 本步冻结的请求消息（含系统提示词与上下文裁剪结果） */
+  messages: ChatMessage[];
+  stats: ContextStats;
+}
+
+export type StepOutcome = "completed" | "tool_calls" | "aborted" | "failed";
+
+/** 执行一步所需的冻结快照与窄端口 */
+export interface StepRunParams {
+  model: ModelClient;
+  request: StepRequestSnapshot;
+  /** 本步冻结的工具快照：模型广告的 specs 与执行解析共用同一份 */
+  tools: ToolSnapshot;
+  permissionGate: PermissionGate;
+  interaction: InteractionPort;
+  toolEnv: WorkspaceToolEnv;
+  /** 本步开始时会话历史快照（不含系统提示词与当前 step 产出） */
+  history: readonly ChatMessage[];
+  signal?: AbortSignal;
+  onEvent: (event: AgentEvent) => void;
+  onUsage?: (usage: TokenUsage, rawEstimatedTokens: number) => void;
+  onToolResult?: (call: ToolCall, result: ToolExecutionResult) => void;
+}
+
+export interface StepRunResult {
+  outcome: StepOutcome;
+  /** 本步产出、可原子提交到会话历史的消息；中止或失败时为空 */
+  messages: ChatMessage[];
+  error?: string;
+}
+
+export interface StepToolCallSnapshot {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+  status: "done" | "error";
+  result: string;
+  images?: ImageAttachment[];
+  startedAt?: number;
+  endedAt: number;
+}
+
+/** Step 的内存快照：持久化格式由运行层决定，内核不感知落盘 schema */
+export interface StepSnapshot {
+  index: number;
+  startedAt: number;
+  endedAt: number;
+  reasoning: string;
+  content: string;
+  toolCalls: StepToolCallSnapshot[];
+  usage?: TokenUsage;
+  generationMs?: number;
+  interrupted: boolean;
+}
+
 /**
- * 一次模型请求周期（step）：累积流式产出的思考与正文，记录本步的工具调用及其结果，
- * 并把它们转成写回会话历史的消息与持久化记录。
+ * 最小执行单元（step）：一次「投影上下文 → 采样模型 → 执行本步工具」。
  *
- * Step 不读写会话历史、也不发事件：消息写入与事件顺序统一由 Turn 决定，
- * 这样中止回滚时只需要丢弃整个 Step 即可。
+ * Step 自己完成模型请求、流式累积、工具执行与消息构建，产出可原子提交的消息序列；
+ * 消息写入、循环推进、回滚与终止由 Turn 决定，因此中止或失败时整步丢弃即可，
+ * 不需要靠下标回滚半截写入的历史。
  */
 export class Step {
   readonly index: number;
-  /** 本 step 开始时会话历史的长度；回滚时据此判断该 step 是否被撤销 */
+  /** 本 step 开始时会话历史的长度（仅作观测与兼容保留） */
   readonly historyStart: number;
   /** step 开始时间（毫秒时间戳），用于持久化耗时统计 */
   readonly startedAt: number;
@@ -46,6 +105,72 @@ export class Step {
     this.index = index;
     this.historyStart = historyStart;
     this.startedAt = startedAt;
+  }
+
+  /**
+   * 执行本步：采样模型 → 累积流式输出 → 执行工具 → 生成待提交消息。
+   * 中止与异常都在这里收口为 outcome，Turn 只负责提交或丢弃整步。
+   */
+  async run(params: StepRunParams): Promise<StepRunResult> {
+    const { model, request, tools, history, signal, onEvent } = params;
+    try {
+      throwIfAborted(signal);
+      const response = await model.complete(request.messages, tools.specs, {
+        signal,
+        onReasoningDelta: (delta) => {
+          this.appendReasoning(delta);
+          onEvent({ type: "reasoning_delta", delta });
+        },
+        onTextDelta: (delta) => {
+          this.appendText(delta);
+          onEvent({ type: "text_delta", delta });
+        },
+      });
+
+      if (response.usage) {
+        params.onUsage?.(response.usage, request.stats.rawEstimatedTokens);
+        this.setUsage(response.usage);
+        onEvent({ type: "step_usage", usage: response.usage });
+      }
+
+      throwIfAborted(signal);
+
+      const assistant = this.complete(response);
+      if (this.calls.length === 0) {
+        return { outcome: "completed", messages: [assistant] };
+      }
+
+      const working: ChatMessage[] = [...history, assistant];
+      const executor = new ToolExecutor(tools);
+      for (const call of this.calls) {
+        const { result } = await executor.execute(call, {
+          env: params.toolEnv,
+          interaction: params.interaction,
+          permissionGate: params.permissionGate,
+          signal,
+          knownUrls: collectKnownHttpUrls(working),
+          emit: onEvent,
+          onToolStart: (started) => this.markToolStarted(started),
+        });
+        working.push(this.recordToolResult(call, result));
+        params.onToolResult?.(call, result);
+      }
+
+      return {
+        outcome: "tool_calls",
+        messages: buildStepMessages({
+          content: this.finalContent ?? this.content,
+          reasoning: this.finalReasoning ?? this.reasoning,
+          toolCalls: this.calls,
+          outcomes: this.outcomes(),
+        }),
+      };
+    } catch (error) {
+      if (isAbortError(error) || signal?.aborted) {
+        return { outcome: "aborted", messages: [] };
+      }
+      return { outcome: "failed", messages: [], error: errorMessage(error) };
+    }
   }
 
   /** 累积流式思考增量（reasoning_delta 事件由 Turn 转发） */
@@ -118,42 +243,6 @@ export class Step {
     };
   }
 
-  /**
-   * 工具返回图片时的合成 user 消息：OpenAI 兼容协议中 tool 消息只能带文本，
-   * 图片统一放到所有 tool 消息之后的一条 user 消息里；没有图片时返回 undefined。
-   */
-  toolImageMessage(): ChatMessage | undefined {
-    const groups: Array<{ toolName: string; path?: string; images: ImageAttachment[] }> = [];
-    for (const entry of this.tools) {
-      const images = entry.result?.images;
-      if (!images || images.length === 0) {
-        continue;
-      }
-      groups.push({
-        toolName: entry.call.name,
-        ...(typeof entry.call.arguments.path === "string"
-          ? { path: entry.call.arguments.path }
-          : {}),
-        images,
-      });
-    }
-    if (groups.length === 0) {
-      return undefined;
-    }
-    return {
-      role: "user",
-      synthetic: "tool_image",
-      content: buildToolImageMessageContent(
-        groups.map((group) => ({
-          toolName: group.toolName,
-          ...(group.path ? { path: group.path } : {}),
-          imageCount: group.images.length,
-        })),
-      ),
-      images: groups.flatMap((group) => group.images),
-    };
-  }
-
   /** 结束本 step：记录结束时间与是否中断（被中止或出错的 step 在重放时会被跳过） */
   close(interrupted: boolean, at: number = Date.now()): void {
     this.closedAt = at;
@@ -161,33 +250,31 @@ export class Step {
   }
 
   /**
-   * 生成持久化的 step 记录；没有任何思考、正文与工具调用的空 step 返回 undefined（不落盘）。
+   * 生成内存快照供运行层持久化；没有任何思考、正文与工具调用的空 step 返回 undefined。
    * 正文与思考优先取 complete() 定稿内容，保证落盘内容与写入模型上下文的一致。
    */
-  toRecord(turnId: string): SessionStepRecord | undefined {
+  snapshot(): StepSnapshot | undefined {
     const reasoning = this.finalReasoning ?? this.reasoning;
     const content = this.finalContent ?? this.content;
-    const toolCalls = this.toolCallRecords();
+    const toolCalls = this.toolCallSnapshots();
     if (!reasoning && !content && toolCalls.length === 0) {
       return undefined;
     }
     return {
-      type: "step",
-      turnId,
       index: this.index,
       startedAt: this.startedAt,
       endedAt: this.closedAt ?? Date.now(),
-      ...(reasoning ? { reasoning } : {}),
-      ...(content ? { content } : {}),
-      ...(toolCalls.length > 0 ? { toolCalls } : {}),
+      reasoning,
+      content,
+      toolCalls,
       ...(this.usage ? { usage: this.usage } : {}),
       ...(this.generationMs !== undefined ? { generationMs: this.generationMs } : {}),
-      ...(this.interrupted ? { interrupted: true } : {}),
+      interrupted: this.interrupted,
     };
   }
 
-  /** 工具调用记录：未返回结果的调用按中断与否给出占位结果 */
-  private toolCallRecords(): SessionToolCallRecord[] {
+  /** 本步工具调用与结果的快照：未返回结果的调用按中断与否给出占位结果 */
+  private toolCallSnapshots(): StepToolCallSnapshot[] {
     const endedAt = this.closedAt ?? Date.now();
     return this.tools.map((entry) => {
       const result = entry.result;
@@ -204,5 +291,14 @@ export class Step {
         endedAt: entry.endedAt ?? endedAt,
       };
     });
+  }
+
+  /** 已完成的工具结果列表（供构建待提交消息） */
+  private outcomes(): StepToolOutcome[] {
+    return this.tools
+      .filter((entry): entry is ToolCallState & { result: ToolExecutionResult } =>
+        Boolean(entry.result),
+      )
+      .map((entry) => ({ call: entry.call, result: entry.result }));
   }
 }

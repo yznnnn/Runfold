@@ -30,7 +30,7 @@ function createTool(hostWrites) {
     },
     permission: { risk: "write", kind: "write" },
     async execute(args, ctx) {
-      const result = await ctx.host.writeFile("note.txt", String(args.text ?? ""));
+      const result = await ctx.env.writeFile("note.txt", String(args.text ?? ""));
       hostWrites.push(result);
       return { ok: true, content: `已写入 ${result.path}` };
     },

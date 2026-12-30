@@ -4,11 +4,12 @@ import {
   type ContextBuildResult,
   type ContextStats,
 } from "../context/index.ts";
-import { DEFAULT_SYSTEM_PROMPT } from "../system-prompt.ts";
-import type { ToolRegistry } from "../tool-registry.ts";
-import type { ChatMessage, ToolSpec } from "../types.ts";
+import { DEFAULT_SYSTEM_PROMPT } from "../context/instructions.ts";
+import type { ChatMessage } from "../shared/messages.ts";
+import type { ToolSpec } from "../shared/model.ts";
+import { createToolSnapshot, type ToolRegistry, type ToolSnapshot } from "../tool/registry.ts";
+import type { UserInput } from "./input.ts";
 import { Turn } from "./turn.ts";
-import type { UserInput } from "./user-input.ts";
 
 let sessionSequence = 0;
 
@@ -29,19 +30,20 @@ export interface SessionOptions {
 
 /**
  * 会话：持有系统提示词、可用工具、权威消息历史与上下文预算配置。
+ * 系统提示词作为独立字段保存，在请求投影时拼到最前面；历史只保存非 system 消息。
  * 会话本身不驱动模型循环——一次用户提交由 `beginTurn()` 创建的 Turn 执行。
  */
 export class Session {
   readonly id: string;
   readonly toolRegistry: ToolRegistry;
   readonly turns: Turn[] = [];
-  private systemPrompt: string;
+  private systemPromptText: string;
   private readonly history: ChatMessage[] = [];
   private readonly contextManager: ContextManager;
 
   constructor(options: SessionOptions) {
     this.id = options.id ?? `session-${++sessionSequence}`;
-    this.systemPrompt = options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
+    this.systemPromptText = options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
     this.toolRegistry = options.toolRegistry;
     this.contextManager = new ContextManager({
       ...(options.contextWindow !== undefined ? { contextWindow: options.contextWindow } : {}),
@@ -54,9 +56,14 @@ export class Session {
     this.reset();
   }
 
-  /** 会话权威历史：模型上下文的唯一来源，也是回放之外唯一的内存真相 */
-  get messages(): ChatMessage[] {
+  /** 会话权威历史（不含系统提示词）：模型上下文的唯一来源，也是回放之外唯一的内存真相 */
+  get messages(): readonly ChatMessage[] {
     return this.history;
+  }
+
+  /** 当前系统提示词：独立于历史保存，每次请求投影时注入最前面 */
+  get systemPrompt(): string {
+    return this.systemPromptText;
   }
 
   get historyLength(): number {
@@ -66,14 +73,12 @@ export class Session {
   /** 清空回合与历史，只保留当前系统提示词 */
   reset(): void {
     this.history.length = 0;
-    this.history.push({ role: "system", content: this.systemPrompt });
     this.turns.length = 0;
   }
 
-  /** 用持久化的历史消息恢复会话上下文；系统提示词始终使用当前生成版本并放在首位 */
+  /** 用持久化的历史消息恢复会话上下文；系统提示词始终使用当前生成版本并在投影时注入 */
   hydrate(history: ChatMessage[]): void {
     this.history.length = 0;
-    this.history.push({ role: "system", content: this.systemPrompt });
     for (const message of history) {
       if (message.role === "system") {
         continue;
@@ -93,13 +98,7 @@ export class Session {
 
   /** 外部能力或运行环境变化时同步系统提示词 */
   setSystemPrompt(prompt: string): void {
-    this.systemPrompt = prompt;
-    const first = this.history[0];
-    if (first?.role === "system") {
-      first.content = prompt;
-    } else {
-      this.history.unshift({ role: "system", content: prompt });
-    }
+    this.systemPromptText = prompt;
   }
 
   /** 按当前配置的模型能力决定请求中是否携带图片 */
@@ -122,9 +121,14 @@ export class Session {
     return this.toolRegistry.list().map((tool) => tool.spec);
   }
 
-  /** 把完整历史投影为模型请求；只做投影，不修改会话历史 */
+  /** 冻结当前可用工具快照，供单个 step 同时用于请求广告与实际执行 */
+  toolSnapshot(): ToolSnapshot {
+    return createToolSnapshot(this.toolRegistry);
+  }
+
+  /** 把系统提示词 + 完整历史投影为模型请求；只做投影，不修改会话历史 */
   buildRequest(specs: readonly ToolSpec[] = this.toolSpecs()): ContextBuildResult {
-    return this.contextManager.buildRequest(this.history, specs);
+    return this.contextManager.buildRequest(this.promptMessages(), specs);
   }
 
   /** 估算当前完整历史在当前模型配置下的上下文占用 */
@@ -137,14 +141,9 @@ export class Session {
     this.contextManager.recordUsage(promptTokens, rawEstimatedTokens);
   }
 
-  /** 唯一的消息写入口，由 Turn / Step 调用 */
+  /** 唯一的消息写入口，由 Turn 提交已完成 step 的消息时调用 */
   appendMessages(...messages: ChatMessage[]): void {
     this.history.push(...messages);
-  }
-
-  /** 丢弃末尾消息到指定长度，用于回滚未完成的 step */
-  truncateMessages(length: number): void {
-    this.history.length = length;
   }
 
   /** 开启一个新回合；输入由返回的 Turn 写入历史并驱动执行 */
@@ -152,5 +151,10 @@ export class Session {
     const turn = new Turn(this, `turn-${this.turns.length + 1}`, input);
     this.turns.push(turn);
     return turn;
+  }
+
+  /** 请求投影使用的完整消息序列：系统提示词独立保存，投影时置于最前 */
+  private promptMessages(): ChatMessage[] {
+    return [{ role: "system", content: this.systemPromptText }, ...this.history];
   }
 }

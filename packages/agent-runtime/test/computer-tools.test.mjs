@@ -58,7 +58,7 @@ async function createHarness(t, options = {}, callToolImpl) {
   return { manager, clients, tmp };
 }
 
-const ctxFor = (id = "c1") => ({ host: {}, callId: id, messages: [] });
+const ctxFor = (id = "c1") => ({ env: {}, interaction: {}, permissionGate: {}, callId: id });
 
 test("只暴露 13 个白名单 computer_* 工具，观察类 read、动作类 ask，无高危工具", async (t) => {
   assert.equal(computerToolSpecs.length, 13);

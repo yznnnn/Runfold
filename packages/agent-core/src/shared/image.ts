@@ -266,18 +266,3 @@ export function parseImageDataUrl(dataUrl: string): { mime: string; base64: stri
   }
   return { mime, base64 };
 }
-
-export interface ToolImageEntry {
-  toolName: string;
-  path?: string;
-  imageCount: number;
-}
-
-/** read_file 等工具返回图片时，追加给模型的说明文本（图片本体放在同一条消息的 images 中） */
-export function buildToolImageMessageContent(entries: ToolImageEntry[]): string {
-  const lines = entries.map(
-    (entry) =>
-      `- ${entry.toolName}${entry.path ? `（${entry.path}）` : ""}：${entry.imageCount} 张`,
-  );
-  return `以下是工具返回的图片内容：\n${lines.join("\n")}`;
-}

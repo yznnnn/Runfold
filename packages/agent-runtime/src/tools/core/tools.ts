@@ -103,10 +103,10 @@ function formatSearchResult(result: SearchFilesResult, hasPattern: boolean): str
 export const coreTools: ToolDefinition[] = [
   {
     spec: readFileSpec,
-    async execute(args, { host }) {
+    async execute(args, { env }) {
       const path = asString(args.path, "path");
-      if (IMAGE_FILE_PATTERN.test(path) && host.readImage) {
-        const image = await host.readImage(path);
+      if (IMAGE_FILE_PATTERN.test(path) && env.readImage) {
+        const image = await env.readImage(path);
         return {
           ok: true,
           content: json({
@@ -121,7 +121,7 @@ export const coreTools: ToolDefinition[] = [
           images: [image.attachment],
         };
       }
-      const result = await host.readFile(path, {
+      const result = await env.readFile(path, {
         startLine: asOptionalNumber(args.startLine),
         endLine: asOptionalNumber(args.endLine),
       });
@@ -138,24 +138,24 @@ export const coreTools: ToolDefinition[] = [
         preview: content.length > 1200 ? `${content.slice(0, 1200)}\n…(内容已截断)` : content,
       };
     },
-    async execute(args, { host }) {
+    async execute(args, { env }) {
       const path = asString(args.path, "path");
       if (typeof args.content !== "string") {
         throw new Error("参数 content 必须是字符串");
       }
-      const result = await host.writeFile(path, args.content);
+      const result = await env.writeFile(path, args.content);
       return { ok: true, content: json(result) };
     },
   },
   {
     spec: editFileSpec,
-    async execute(args, { host }) {
+    async execute(args, { env }) {
       const path = asString(args.path, "path");
       const oldText = asString(args.oldText, "oldText");
       if (typeof args.newText !== "string") {
         throw new Error("参数 newText 必须是字符串");
       }
-      const result = await host.editFile(path, oldText, args.newText);
+      const result = await env.editFile(path, oldText, args.newText);
       return { ok: true, content: json(result) };
     },
   },
@@ -165,9 +165,9 @@ export const coreTools: ToolDefinition[] = [
       const command = typeof args.command === "string" ? args.command : JSON.stringify(args);
       return { summary: `执行命令：${command}` };
     },
-    async execute(args, { host, signal }) {
+    async execute(args, { env, signal }) {
       const command = asString(args.command, "command");
-      const result = await host.runCommand(command, {
+      const result = await env.runCommand(command, {
         timeoutMs: asOptionalNumber(args.timeoutMs),
         ...(signal ? { signal } : {}),
       });
@@ -179,7 +179,7 @@ export const coreTools: ToolDefinition[] = [
   },
   {
     spec: searchFilesSpec,
-    async execute(args, { host }) {
+    async execute(args, { env }) {
       const pattern = typeof args.pattern === "string" ? args.pattern : "";
       const glob = typeof args.glob === "string" ? args.glob.trim() : "";
       if (!pattern && !glob) {
@@ -199,7 +199,7 @@ export const coreTools: ToolDefinition[] = [
           ? undefined
           : Math.min(MAX_SEARCH_RESULTS, Math.max(1, Math.floor(rawMax)));
       const rootPath = typeof args.path === "string" && args.path.trim() ? args.path.trim() : undefined;
-      const result = await host.searchFiles({
+      const result = await env.searchFiles({
         ...(pattern ? { pattern } : {}),
         ...(glob ? { glob } : {}),
         ...(rootPath ? { path: rootPath } : {}),
@@ -211,9 +211,9 @@ export const coreTools: ToolDefinition[] = [
   },
   {
     spec: askUserSpec,
-    async execute(args, { host, callId }) {
+    async execute(args, { interaction, callId }) {
       const questions = parseUserQuestions(args.questions);
-      const response = await host.askUser({ id: callId ?? "ask_user", questions });
+      const response = await interaction.askUser({ id: callId ?? "ask_user", questions });
       if (response.status === "cancelled") {
         return {
           ok: false,

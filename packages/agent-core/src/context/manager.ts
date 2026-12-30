@@ -1,4 +1,5 @@
-import type { ChatMessage, ToolSpec } from "../types.ts";
+import type { ChatMessage } from "../shared/messages.ts";
+import type { ToolSpec } from "../shared/model.ts";
 import { applyImageGovernance, DEFAULT_MAX_CONTEXT_IMAGES } from "./images.ts";
 import { estimateMessageTokens, estimateMessagesTokens, estimateToolSpecsTokens } from "./tokens.ts";
 import {

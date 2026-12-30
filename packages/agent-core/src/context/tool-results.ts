@@ -1,4 +1,4 @@
-import type { ChatMessage } from "../types.ts";
+import type { ChatMessage } from "../shared/messages.ts";
 import { charTokenWeight, estimateTextTokens } from "./tokens.ts";
 
 const OMITTED_TOOL_RESULT_PREFIX = "[较早的工具输出已省略";

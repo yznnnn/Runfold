@@ -1,3 +1,4 @@
+export * from "./instructions.ts";
 export * from "./tokens.ts";
 export * from "./images.ts";
 export * from "./tool-results.ts";

@@ -38,7 +38,7 @@ test("run_command 将用户取消信号传递给宿主执行层", async () => {
   const controller = new AbortController();
   const result = await run.execute(
     { command: "echo ok" },
-    { host, messages: [], callId: "c1", signal: controller.signal },
+    { env: host, interaction: host, permissionGate: host, callId: "c1", signal: controller.signal },
   );
   assert.equal(result.ok, true);
   assert.equal(calls[0].command, "echo ok");

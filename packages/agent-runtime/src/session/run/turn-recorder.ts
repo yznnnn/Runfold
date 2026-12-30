@@ -43,10 +43,23 @@ export class TurnRecorder {
 
   /** 持久化一个已关闭的 step 快照；没有任何内容的空 step 不落盘 */
   recordStep(step: Step): void {
-    const record = step.toRecord(this.turnId);
-    if (!record) {
+    const snapshot = step.snapshot();
+    if (!snapshot) {
       return;
     }
+    const record: SessionStepRecord = {
+      type: "step",
+      turnId: this.turnId,
+      index: snapshot.index,
+      startedAt: snapshot.startedAt,
+      endedAt: snapshot.endedAt,
+      ...(snapshot.reasoning ? { reasoning: snapshot.reasoning } : {}),
+      ...(snapshot.content ? { content: snapshot.content } : {}),
+      ...(snapshot.toolCalls.length > 0 ? { toolCalls: snapshot.toolCalls } : {}),
+      ...(snapshot.usage ? { usage: snapshot.usage } : {}),
+      ...(snapshot.generationMs !== undefined ? { generationMs: snapshot.generationMs } : {}),
+      ...(snapshot.interrupted ? { interrupted: true } : {}),
+    };
     this.persistStep(record);
   }
 

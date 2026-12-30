@@ -130,8 +130,11 @@ async function createHarness(t, { tools = [], script = [], hostOverrides = {}, s
     await session
       .beginTurn(new UserInput(buildUserPromptWithContext(text, contexts), images))
       .run({
-        host,
         model,
+        permissionGate: host,
+        interaction: host,
+        toolEnv: host,
+        log: (line) => host.log?.(line),
         ...(signal ? { signal } : {}),
         onEvent: (event) => recorder.handleEvent(event),
         onStepClosed: (step) => recorder.recordStep(step),

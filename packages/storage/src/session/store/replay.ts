@@ -1,5 +1,5 @@
 import {
-  buildToolImageMessageContent,
+  buildStepMessages,
   buildUserPromptWithContext,
   type ChatMessage,
   type ImageAttachment,
@@ -34,51 +34,28 @@ export function buildModelHistory(events: SessionReplayEvent[]): ChatMessage[] {
       name: tool.name,
       arguments: tool.arguments,
     }));
-    history.push({
-      role: "assistant",
-      content: event.content ?? "",
-      ...(event.reasoning ? { reasoning: event.reasoning } : {}),
-      ...(toolCalls.length > 0 ? { toolCalls } : {}),
-    });
-    const toolImageEntries: Array<{
-      toolName: string;
-      path?: string;
-      images: ImageAttachment[];
-    }> = [];
-    for (const tool of event.toolCalls ?? []) {
-      history.push({
-        role: "tool",
-        toolCallId: tool.id,
-        toolName: tool.name,
-        content: tool.result,
-      });
-      const images = (tool.images ?? []).filter(
-        (image): image is ImageAttachment =>
-          Boolean(image) && typeof (image as ImageAttachment).dataUrl === "string",
-      );
-      if (images.length > 0) {
-        toolImageEntries.push({
-          toolName: tool.name,
-          ...(typeof tool.arguments.path === "string" ? { path: tool.arguments.path } : {}),
-          images,
-        });
-      }
-    }
-    // 与 Turn 实时链路保持一致：工具图片放在所有 tool 消息之后的一条 user 消息里
-    if (toolImageEntries.length > 0) {
-      history.push({
-        role: "user",
-        synthetic: "tool_image",
-        content: buildToolImageMessageContent(
-          toolImageEntries.map((entry) => ({
-            toolName: entry.toolName,
-            ...(entry.path ? { path: entry.path } : {}),
-            imageCount: entry.images.length,
-          })),
-        ),
-        images: toolImageEntries.flatMap((entry) => entry.images),
-      });
-    }
+    // 与 Turn 实时链路共用同一处消息转换：assistant → tool* → 工具图片合成 user 消息
+    history.push(
+      ...buildStepMessages({
+        content: event.content ?? "",
+        ...(event.reasoning ? { reasoning: event.reasoning } : {}),
+        toolCalls,
+        outcomes: (event.toolCalls ?? []).map((tool) => {
+          const images = (tool.images ?? []).filter(
+            (image): image is ImageAttachment =>
+              Boolean(image) && typeof (image as ImageAttachment).dataUrl === "string",
+          );
+          return {
+            call: { id: tool.id, name: tool.name, arguments: tool.arguments },
+            result: {
+              ok: tool.status !== "error",
+              content: tool.result,
+              ...(images.length > 0 ? { images } : {}),
+            },
+          };
+        }),
+      }),
+    );
   }
   return history;
 }

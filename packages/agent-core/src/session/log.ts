@@ -1,4 +1,6 @@
-import type { ChatContextItem, ImageAttachment, TokenUsage, TurnMeta } from "./types.ts";
+import type { TurnMeta } from "../shared/events.ts";
+import type { ImageAttachment, TokenUsage } from "../shared/model.ts";
+import type { ChatContextItem } from "./input.ts";
 
 export const SESSION_SCHEMA_VERSION = 2;
 

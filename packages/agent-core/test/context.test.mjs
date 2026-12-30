@@ -402,14 +402,21 @@ test("Session 集成：请求按预算裁剪并记录日志，会话历史保持
     history.push({ role: "assistant", content: "a".repeat(1200) });
   }
   session.hydrate(history);
-  await session.beginTurn(new UserInput("新问题")).run({ host, model, onEvent: () => {} });
+  await session.beginTurn(new UserInput("新问题")).run({
+    permissionGate: host,
+    interaction: host,
+    toolEnv: host,
+    log: (line) => logs.push(line),
+    model,
+    onEvent: () => {},
+  });
 
   assert.ok(captured.length < session.messages.length);
   assert.equal(captured[0].content, "SYS");
   assert.ok(captured.some((message) => message.content.includes("上下文已省略")));
   assert.ok(captured.some((message) => message.content === "新问题"));
-  // 会话完整历史保持不变，供 UI、持久化与下次请求重新投影
-  assert.equal(session.messages.length, 1 + 12 + 2);
+  // 会话完整历史保持不变，供 UI、持久化与下次请求重新投影（系统提示词独立保存，不占历史）
+  assert.equal(session.messages.length, 12 + 2);
   assert.equal(session.messages.filter((message) => message.role === "user").length, 7);
   assert.equal(session.messages.at(-1).content, "好的");
   assert.ok(logs.some((line) => line.startsWith("[context]")));

@@ -1,5 +1,3 @@
-import type { Capability } from "./capability.ts";
-
 function formatDate(date: Date): string {
   const pad = (value: number): string => String(value).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
@@ -9,8 +7,12 @@ export interface SystemPromptOptions {
   date?: Date;
   /** 运行环境说明（操作系统、shell 等），由宿主动态提供并注入提示词 */
   environment?: string;
-  /** 已启用的能力：工具说明与规则片段由能力描述符提供，按顺序拼装 */
-  capabilities?: readonly Capability[];
+  /** 工具清单条目：由调用方把能力提示词片段拍平后传入，内核不依赖能力/工具模块 */
+  toolLines?: readonly string[];
+  /** 插入在“工作原则”之后、“输出格式”之前的规则段落 */
+  rules?: readonly string[];
+  /** 追加在“输出格式”之后的补充段落，如可用技能列表 */
+  sections?: readonly string[];
 }
 
 const WORK_PRINCIPLES = `1. 每次工具调用后根据结果继续推进，直到任务完成或确认无法继续。
@@ -30,10 +32,9 @@ const OUTPUT_FORMAT = `输出格式：
 export function buildDefaultSystemPrompt(options: SystemPromptOptions = {}): string {
   const date = options.date ?? new Date();
   const environment = options.environment?.trim();
-  const capabilities = options.capabilities ?? [];
-  const toolLines = capabilities.flatMap((capability) => capability.prompt?.toolLines ?? []);
-  const rules = capabilities.flatMap((capability) => capability.prompt?.rules ?? []);
-  const sections = capabilities.flatMap((capability) => capability.prompt?.sections ?? []);
+  const toolLines = options.toolLines ?? [];
+  const rules = options.rules ?? [];
+  const sections = options.sections ?? [];
   const header =
     toolLines.length > 0
       ? `你是嵌入 code-server 的原生编程 Agent。你在用户的工作区中工作，通过以下工具完成任务：\n\n${toolLines.join("\n")}`

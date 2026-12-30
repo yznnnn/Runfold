@@ -1,5 +1,6 @@
-import { estimateImageTokens } from "../image.ts";
-import type { ChatMessage, ImageAttachment, ToolSpec } from "../types.ts";
+import { estimateImageTokens } from "../shared/image.ts";
+import type { ChatMessage } from "../shared/messages.ts";
+import type { ImageAttachment, ToolSpec } from "../shared/model.ts";
 
 const CJK_PATTERN = /[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/u;
 

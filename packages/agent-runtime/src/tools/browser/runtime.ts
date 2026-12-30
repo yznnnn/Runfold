@@ -48,7 +48,7 @@ export class BrowserToolRuntime {
     if (this.manager.isTrusted(this.sessionId)) {
       return true;
     }
-    const approved = await ctx.host.approve({
+    const approved = await ctx.permissionGate.approve({
       id: ctx.callId ?? `browser-${this.sessionId}-${Date.now()}`,
       toolName,
       arguments: args,

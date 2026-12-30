@@ -96,7 +96,7 @@ test("write_file 工具通过宿主写入文件", async () => {
   const { host, calls } = createHost();
   const result = await write.execute(
     { path: "a.txt", content: "hello" },
-    { host, messages: [], callId: "c1" },
+    { env: host, interaction: host, permissionGate: host, callId: "c1" },
   );
   assert.equal(result.ok, true);
   assert.deepEqual(calls.writeFile, [{ path: "a.txt", content: "hello" }]);
@@ -169,11 +169,11 @@ test("web 工具使用注入的搜索服务并校验 URL 白名单", async () =>
   const webSearch = tools.find((tool) => tool.spec.name === "web_search");
   const webFetch = tools.find((tool) => tool.spec.name === "web_fetch");
   const { host } = createHost();
-  const messages = [{ role: "user", content: "看看 https://example.com/known 这个页面" }];
+  const knownUrls = ["https://example.com/known"];
 
   const searchResult = await webSearch.execute(
     { query: "示例", count: 3 },
-    { host, messages, callId: "c1" },
+    { env: host, interaction: host, permissionGate: host, knownUrls, callId: "c1" },
   );
   assert.equal(searchResult.ok, true);
   assert.equal(providerCalls.search.length, 1);
@@ -182,7 +182,7 @@ test("web 工具使用注入的搜索服务并校验 URL 白名单", async () =>
 
   const fetchResult = await webFetch.execute(
     { url: "https://example.com/known#section" },
-    { host, messages, callId: "c2" },
+    { env: host, interaction: host, permissionGate: host, knownUrls, callId: "c2" },
   );
   assert.equal(fetchResult.ok, true);
   assert.deepEqual(providerCalls.fetch, ["https://example.com/known"]);
@@ -192,7 +192,7 @@ test("web 工具使用注入的搜索服务并校验 URL 白名单", async () =>
     () =>
       webFetch.execute(
         { url: "https://evil.example/unknown" },
-        { host, messages, callId: "c3" },
+        { env: host, interaction: host, permissionGate: host, knownUrls, callId: "c3" },
       ),
     /只能抓取用户消息或搜索结果中出现过的 URL/,
   );
@@ -207,7 +207,11 @@ test("未配置搜索服务时 web 工具给出明确错误", async () => {
   const webSearch = tools.find((tool) => tool.spec.name === "web_search");
   const { host } = createHost();
   await assert.rejects(
-    () => webSearch.execute({ query: "hi" }, { host, messages: [], callId: "c" }),
+    () =>
+      webSearch.execute(
+        { query: "hi" },
+        { env: host, interaction: host, permissionGate: host, knownUrls: [], callId: "c" },
+      ),
     /未配置搜索 API Key/,
   );
 });

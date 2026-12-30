@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildDefaultSystemPrompt, DEFAULT_SYSTEM_PROMPT } from "../src/system-prompt.ts";
+import { buildDefaultSystemPrompt, DEFAULT_SYSTEM_PROMPT } from "../src/context/instructions.ts";
 
 const fixedDate = new Date(2026, 11, 25);
 
@@ -32,36 +32,18 @@ test("默认系统提示词只保留与具体工具无关的骨架", () => {
 });
 
 test("能力片段按工具清单、规则、补充段落、环境顺序注入", () => {
-  const capabilities = [
-    {
-      id: "core",
-      tools: [],
-      prompt: {
-        toolLines: ["- read_file：读取文件", "- ask_user：向用户提问"],
-        rules: ["核心工具使用原则：\n- 先读后改"],
-      },
-    },
-    {
-      id: "web",
-      tools: [],
-      prompt: {
-        toolLines: ["- web_search：搜索"],
-        rules: ["联网搜索原则：\n- 引用来源"],
-      },
-    },
-    {
-      id: "skills",
-      tools: [],
-      prompt: {
-        toolLines: ["- load_skill：加载技能"],
-        sections: ["可用技能：\n- demo：示例"],
-      },
-    },
-  ];
+  // 能力拍平由运行层完成，内核只接收纯文本片段
   const prompt = buildDefaultSystemPrompt({
     date: fixedDate,
     environment: "  操作系统：Windows  ",
-    capabilities,
+    toolLines: [
+      "- read_file：读取文件",
+      "- ask_user：向用户提问",
+      "- web_search：搜索",
+      "- load_skill：加载技能",
+    ],
+    rules: ["核心工具使用原则：\n- 先读后改", "联网搜索原则：\n- 引用来源"],
+    sections: ["可用技能：\n- demo：示例"],
   });
   const indexOf = (text) => prompt.indexOf(text);
 

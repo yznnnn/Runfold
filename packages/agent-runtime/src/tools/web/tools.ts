@@ -1,30 +1,7 @@
-import type { ChatMessage, ToolDefinition } from "@runfold/agent-core";
+import { normalizeHttpUrl, type ToolDefinition } from "@runfold/agent-core";
 import { asOptionalNumber, asString, json } from "../shared/args.ts";
-import { normalizeHttpUrl, type SearchProvider } from "./search.ts";
+import type { SearchProvider } from "./search.ts";
 import { webFetchSpec, webSearchSpec } from "./specs.ts";
-
-const URL_PATTERN = /https?:\/\/[^\s"'<>()[\]{}，。；、！？]+/gi;
-
-/** 收集用户消息与工具结果中出现过的 URL，用于限制 web_fetch 只能抓取对话上下文中的地址 */
-function collectKnownUrls(messages: readonly ChatMessage[]): string[] {
-  const urls = new Set<string>();
-  for (const message of messages) {
-    if (message.role !== "user" && message.role !== "tool") {
-      continue;
-    }
-    const matches = message.content.match(URL_PATTERN);
-    if (!matches) {
-      continue;
-    }
-    for (const match of matches) {
-      const normalized = normalizeHttpUrl(match.replace(/[.,;:!?]+$/g, ""));
-      if (normalized) {
-        urls.add(normalized);
-      }
-    }
-  }
-  return [...urls];
-}
 
 const SEARCH_DISABLED_MESSAGE =
   "联网搜索未启用或未配置搜索 API Key。请在设置中开启联网搜索，并填写 DeepSeek API Key。";
@@ -82,12 +59,12 @@ export function createWebTools(options: WebToolsOptions): ToolDefinition[] {
         const url = typeof args.url === "string" ? args.url : "(未知 URL)";
         return { summary: `读取网页：${url}` };
       },
-      async execute(args, { signal, messages }) {
+      async execute(args, { signal, knownUrls = [] }) {
         const url = normalizeHttpUrl(asString(args.url, "url"));
         if (!url) {
           throw new Error("url 必须是合法的 http/https 地址");
         }
-        if (!collectKnownUrls(messages).includes(url)) {
+        if (!knownUrls.includes(url)) {
           throw new Error("出于安全考虑，只能抓取用户消息或搜索结果中出现过的 URL");
         }
         const provider = requireProvider(options);

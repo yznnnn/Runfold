@@ -34,24 +34,6 @@ export interface SearchProvider {
   fetch(url: string, options?: { signal?: AbortSignal }): Promise<WebFetchResult>;
 }
 
-/** 规范化 http/https URL：去掉 hash 与末尾斜杠，非法地址返回 undefined */
-export function normalizeHttpUrl(raw: string): string | undefined {
-  try {
-    const parsed = new URL(raw.trim());
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return undefined;
-    }
-    if (!parsed.hostname) {
-      return undefined;
-    }
-    parsed.hash = "";
-    const href = parsed.href;
-    return href.endsWith("/") ? href.slice(0, -1) : href;
-  } catch {
-    return undefined;
-  }
-}
-
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
