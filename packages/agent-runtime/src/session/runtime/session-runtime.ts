@@ -1,5 +1,5 @@
 import {
-  AgentSession,
+  Session,
   type AgentConfig,
   type Capability,
   type ChatContextItem,
@@ -17,7 +17,7 @@ export const SESSION_VIEW_TYPE = "runfold.session";
 
 export interface SessionRuntime {
   sessionId: string;
-  session: AgentSession;
+  session: Session;
   toolkit: CapabilityToolkit;
   turnCounter: number;
   busy: boolean;
@@ -84,7 +84,7 @@ export function createSessionRuntime(
   const capabilities = deps.buildCapabilities(config, searchApiKey, sessionId);
   const toolkit = new CapabilityToolkit(capabilities);
   const maxOutputTokens = resolveMaxOutputTokens(config);
-  const session = new AgentSession({
+  const session = new Session({
     id: sessionId,
     toolRegistry: toolkit,
     systemPrompt: deps.buildSystemPromptFromCapabilities(capabilities),

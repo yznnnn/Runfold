@@ -1,6 +1,7 @@
 import {
   buildUserPromptWithContext,
   formatContextLabel,
+  UserInput,
   type AgentConfig,
   type AgentEvent,
   type AgentHost,
@@ -71,7 +72,7 @@ export interface PromptRunnerOptions {
   createModelClient?: typeof createModelClient;
 }
 
-/** 单轮对话执行器：驱动 AgentSession，并将事件记录与标题生成分别委托出去 */
+/** 单轮对话执行器：在 Session 上开启 Turn 驱动模型循环，并将事件记录与标题生成分别委托出去 */
 export class PromptRunner {
   private readonly titleGenerator: TitleGenerator;
 
@@ -258,17 +259,15 @@ export class PromptRunner {
       );
       const modelInput = await expandSkillCommand(input, this.options.skillManager, log);
       runtime.latestUserRequest = input;
-      await runtime.session.send(
-        buildUserPromptWithContext(modelInput, contexts),
-        {
+      await runtime.session
+        .beginTurn(new UserInput(buildUserPromptWithContext(modelInput, contexts), images))
+        .run({
           host,
           model,
           signal: abortController.signal,
           onEvent,
           onStepClosed,
-        },
-        images,
-      );
+        });
     } catch (error) {
       if (runId === runtime.runSeq) {
         const message = error instanceof Error ? error.message : String(error);
