@@ -1,20 +1,32 @@
+import type {
+  ImageAttachment,
+  ModelMessage,
+  ModelParams,
+  TokenUsage,
+  ToolCall,
+  ToolSpec,
+} from "@runfold/llm/contract";
+
+export type {
+  ImageAttachment,
+  JsonSchema,
+  ModelClient,
+  ModelClientConfig,
+  ModelMessage,
+  ModelParamKey,
+  ModelParams,
+  ModelParamValue,
+  ModelRequestOptions,
+  ModelResponse,
+  TokenUsage,
+  ToolCall,
+  ToolSpec,
+} from "@runfold/llm/contract";
+
 /** 模型来源预设 id，由 @runfold/llm 的厂商预设表解析；内核不维护厂商枚举 */
 export type AgentProvider = string;
 
 export type SearchProviderId = "off" | "deepseek";
-
-/** 模型可调参数键（具体支持项由模型元数据决定） */
-export type ModelParamKey =
-  | "reasoningEffort"
-  | "temperature"
-  | "topP"
-  | "maxOutputTokens"
-  | "verbosity"
-  | "serviceTier"
-  | "thinkingBudgetTokens";
-
-export type ModelParamValue = string | number;
-export type ModelParams = Partial<Record<ModelParamKey, ModelParamValue>>;
 
 export interface AgentConfig {
   provider: AgentProvider;
@@ -27,21 +39,6 @@ export interface AgentConfig {
   contextWindow: number;
   /** 该模型的生成参数覆盖值；缺省项不发送给上游 */
   params?: ModelParams;
-}
-
-export interface ToolCall {
-  id: string;
-  name: string;
-  arguments: Record<string, unknown>;
-}
-
-export interface ImageAttachment {
-  /** data:image/...;base64,... 形式的内联图片（归一化后的最终发送内容） */
-  dataUrl: string;
-  name?: string;
-  /** 归一化后的像素尺寸，用于展示与 token 估算 */
-  width?: number;
-  height?: number;
 }
 
 export interface FileContextItem {
@@ -130,34 +127,12 @@ export type ChatContextItem =
   | SelectionContextItem
   | OfficeContextItem;
 
-export interface ChatMessage {
-  role: "system" | "user" | "assistant" | "tool";
-  content: string;
-  images?: ImageAttachment[];
-  /** assistant 的思考内容（DeepSeek reasoning_content），带工具调用时需原样回传 */
-  reasoning?: string;
-  toolCalls?: ToolCall[];
-  toolCallId?: string;
-  toolName?: string;
+export interface ChatMessage extends ModelMessage {
   /**
    * 内部合成消息标记：工具返回图片时追加的 user 消息，不属于用户新回合。
    * 上下文按回合裁剪时据此避免把合成消息误判为回合起点。
    */
   synthetic?: "tool_image";
-}
-
-export interface JsonSchema {
-  type: "object";
-  properties: Record<string, unknown>;
-  required?: string[];
-  additionalProperties?: boolean;
-  [key: string]: unknown;
-}
-
-export interface ToolSpec {
-  name: string;
-  description: string;
-  parameters: JsonSchema;
 }
 
 /** 会话级权限挡位：保守（逐次确认）、AI 判断（由评审模型决定是否询问）、自由（全部放行） */
@@ -321,14 +296,6 @@ export interface TurnMeta {
   elapsedMs: number;
   /** 本轮结束时的毫秒级 Unix 时间戳 */
   timestamp?: number;
-}
-
-export interface TokenUsage {
-  promptTokens: number;
-  completionTokens: number;
-  reasoningTokens?: number;
-  cachedTokens?: number;
-  totalTokens?: number;
 }
 
 /**

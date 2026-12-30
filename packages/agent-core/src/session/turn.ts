@@ -1,5 +1,5 @@
 import { formatContextLog, shouldLogContext } from "../context/log.ts";
-import type { ModelClient } from "../llm/types.ts";
+import type { ModelClient } from "@runfold/llm/contract";
 import { abortError, RepeatGuard, ToolExecutor } from "../tool-executor.ts";
 import type { AgentEvent, AgentHost } from "../types.ts";
 import type { Session } from "./session.ts";

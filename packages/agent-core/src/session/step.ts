@@ -1,5 +1,5 @@
 import { buildToolImageMessageContent } from "../image.ts";
-import type { ModelResponse } from "../llm/types.ts";
+import type { ModelResponse } from "@runfold/llm/contract";
 import type { SessionStepRecord, SessionToolCallRecord } from "../session-log.ts";
 import type {
   ChatMessage,
