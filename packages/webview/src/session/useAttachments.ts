@@ -7,6 +7,8 @@ export interface SessionAttachments {
   addFiles(files: File[]): Promise<void>;
   removeAt(index: number): void;
   clear(): void;
+  /** 恢复一组附件（如提交被拒绝时还原草稿图片） */
+  restore(items: ImageAttachment[]): void;
 }
 
 /** 输入区图片附件：数量/大小校验、浏览器端归一化与移除 */
@@ -71,5 +73,9 @@ export function useAttachments(onRejected: (message: string) => void): SessionAt
     setItems([]);
   };
 
-  return { items, addFiles, removeAt, clear };
+  const restore = (next: ImageAttachment[]) => {
+    setItems(next.slice(0, MAX_ATTACHMENTS));
+  };
+
+  return { items, addFiles, removeAt, clear, restore };
 }

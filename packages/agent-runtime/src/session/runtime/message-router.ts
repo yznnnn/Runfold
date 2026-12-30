@@ -30,6 +30,7 @@ export interface SessionMessageRouterOptions {
     text: string,
     images?: ImageAttachment[],
     contexts?: ChatContextItem[],
+    requestId?: string,
   ): Promise<void>;
   openContext(runtime: SessionRuntime, context: ChatContextItem): Promise<void>;
   openUrl(runtime: SessionRuntime, url: string): Promise<void>;
@@ -124,6 +125,7 @@ export class SessionMessageRouter {
           message.text,
           normalizeImages(message.images),
           normalizeContexts(message.contexts),
+          nonEmptyString(message.requestId),
         );
         break;
       }

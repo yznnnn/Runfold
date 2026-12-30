@@ -2,7 +2,12 @@
  * 纯 Node Harness Runtime 公共入口：会话生命周期、单轮执行、工具能力、MCP、技能、权限、浏览器引擎与模型/能力服务。
  * 不包含 vscode、WebviewPanel 或具体面板实现；宿主通过端口与回调注入界面和外部系统。
  */
-export { PromptRunner, type PromptRunnerOptions, type PromptHostContext } from "./session/run/prompt-runner.ts";
+export {
+  PromptRunner,
+  type PromptRunnerOptions,
+  type PromptHostContext,
+  type PromptRejection,
+} from "./session/run/prompt-runner.ts";
 export { TurnRecorder, type TurnRecorderOptions } from "./session/run/turn-recorder.ts";
 export { TitleGenerator, type TitleGeneratorOptions } from "./session/run/title-generator.ts";
 export { expandSkillCommand, type SkillCommandSource } from "./session/run/skill-command.ts";

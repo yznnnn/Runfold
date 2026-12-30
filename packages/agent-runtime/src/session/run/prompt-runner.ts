@@ -29,6 +29,15 @@ export interface PromptHostContext {
   apiKey?: string;
 }
 
+/** 提交被拒绝时回给界面的回执：带回原始输入，供界面撤销乐观消息并恢复草稿 */
+export interface PromptRejection {
+  requestId: string;
+  reason: string;
+  text: string;
+  images?: ImageAttachment[];
+  contexts?: ChatContextItem[];
+}
+
 export interface PromptRunnerOptions {
   ensureInitialized(): Promise<void>;
   configStore: Pick<ConfigStore, "load">;
@@ -40,6 +49,8 @@ export interface PromptRunnerOptions {
   log(message: string): void;
   emitAgentEvent(runtime: SessionRuntime, event: AgentEvent): void;
   notify(runtime: SessionRuntime, level: "info" | "error", message: string): void;
+  /** 提交被拒绝时的回执出口（如上一轮仍在收尾）；未提供时退化为普通通知 */
+  rejectPrompt?(runtime: SessionRuntime, rejection: PromptRejection): void;
   emitContextUsage(runtime: SessionRuntime, usage: ContextUsageInfo): void;
   onSessionsChanged(): void;
   onRunReleased(runtime: SessionRuntime): void;
@@ -80,13 +91,22 @@ export class PromptRunner {
     text: string,
     images: ImageAttachment[] = [],
     contexts: ChatContextItem[] = [],
+    requestId?: string,
   ): Promise<void> {
     if (runtime.busy) {
-      this.options.notify(
-        runtime,
-        "info",
-        "上一条消息仍在处理收尾，请稍候再发送。",
-      );
+      const reason = "上一条消息仍在处理收尾，请稍候再发送。";
+      if (requestId && this.options.rejectPrompt) {
+        // 明确拒绝并带回原始输入，界面据此撤销乐观消息、恢复草稿
+        this.options.rejectPrompt(runtime, {
+          requestId,
+          reason,
+          text,
+          ...(images.length > 0 ? { images } : {}),
+          ...(contexts.length > 0 ? { contexts } : {}),
+        });
+      } else {
+        this.options.notify(runtime, "info", reason);
+      }
       return;
     }
     const input = String(text ?? "").trim();

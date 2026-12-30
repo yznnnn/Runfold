@@ -64,6 +64,7 @@ async function createHarness(t, options = {}) {
 
   const events = [];
   const notices = [];
+  const rejections = [];
   const contextUsages = [];
   const logs = [];
   const approvals = [];
@@ -149,6 +150,7 @@ async function createHarness(t, options = {}) {
     log: (line) => logs.push(line),
     emitAgentEvent: (_runtime, event) => events.push({ event, busy: runtime.busy }),
     notify: (_runtime, level, message) => notices.push({ level, message }),
+    rejectPrompt: (_runtime, rejection) => rejections.push(rejection),
     emitContextUsage: (_runtime, usage) => contextUsages.push(usage),
     onSessionsChanged: () => {
       stats.sessionChanges += 1;
@@ -174,6 +176,7 @@ async function createHarness(t, options = {}) {
     sessionStore,
     events,
     notices,
+    rejections,
     contextUsages,
     logs,
     approvals,
@@ -256,6 +259,29 @@ test("PromptRunner 忙时拒绝并发提交且不启动新模型请求", async (
   assert.deepEqual(h.notices, [
     { level: "info", message: "上一条消息仍在处理收尾，请稍候再发送。" },
   ]);
+});
+
+test("PromptRunner 忙时对带 requestId 的提交回发拒绝回执并带回原始输入", async (t) => {
+  const h = await createHarness(t);
+  h.runtime.busy = true;
+
+  const images = [{ dataUrl: "data:image/png;base64,AAA", name: "a.png", width: 1, height: 1 }];
+  const contexts = [{ kind: "file", path: "demo.js" }];
+  await h.runner.run(h.runtime, "第二条消息", images, contexts, "p-7");
+
+  assert.equal(h.runtime.busy, true);
+  assert.equal(h.runtime.runSeq, 0);
+  assert.equal(h.getModelCalls(), 0);
+  assert.deepEqual(h.rejections, [
+    {
+      requestId: "p-7",
+      reason: "上一条消息仍在处理收尾，请稍候再发送。",
+      text: "第二条消息",
+      images,
+      contexts,
+    },
+  ]);
+  assert.equal(h.notices.length, 0, "有回执时不再重复下发普通通知");
 });
 
 test("PromptRunner 手动技能命令在纯运行层展开后传给模型", async (t) => {

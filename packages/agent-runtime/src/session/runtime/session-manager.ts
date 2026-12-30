@@ -48,6 +48,7 @@ export interface SessionManagerOptions {
     text: string,
     images?: ImageAttachment[],
     contexts?: ChatContextItem[],
+    requestId?: string,
   ): Promise<void>;
   openContext(runtime: SessionRuntime, context: ChatContextItem): Promise<void>;
   openUrl(runtime: SessionRuntime, url: string): Promise<void>;
@@ -96,8 +97,8 @@ export class SessionManager {
       ensureInitialized: () => options.ensureInitialized(),
       buildSystemPrompt: (config, searchApiKey) =>
         options.buildSystemPrompt(config, searchApiKey),
-      runPrompt: (runtime, text, images, contexts) =>
-        options.runPrompt(runtime, text, images, contexts),
+      runPrompt: (runtime, text, images, contexts, requestId) =>
+        options.runPrompt(runtime, text, images, contexts, requestId),
       openContext: (runtime, context) => options.openContext(runtime, context),
       openUrl: (runtime, url) => options.openUrl(runtime, url),
       exportHtml: (runtime, bodyHtml) => options.exportHtml(runtime, bodyHtml),

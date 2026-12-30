@@ -257,6 +257,7 @@ export function reducer(state: UiState, action: Action): UiState {
             role: "user",
             content: action.text,
             timestamp: action.timestamp,
+            ...(action.requestId ? { requestId: action.requestId } : {}),
             ...(action.images && action.images.length > 0 ? { images: action.images } : {}),
             ...(action.contexts && action.contexts.length > 0
               ? { contexts: action.contexts }
@@ -267,6 +268,18 @@ export function reducer(state: UiState, action: Action): UiState {
         pendingApprovals: [],
         busy: true,
       };
+    }
+    case "prompt_rejected": {
+      // 宿主拒绝了本次提交：撤销对应的乐观用户消息。
+      // 仅当列表末尾既没有流式中的助手消息、也没有其它待回应的用户消息时才解除忙碌，
+      // 避免并发提交被拒时提前解锁仍在运行的输入区。
+      const messages = state.messages.filter(
+        (message) => message.role !== "user" || message.requestId !== action.requestId,
+      );
+      const last = messages[messages.length - 1];
+      const stillRunning =
+        (last?.role === "assistant" && last.streaming) || last?.role === "user";
+      return { ...state, messages, busy: stillRunning ? state.busy : false };
     }
     case "local_reset":
       return { ...INITIAL_STATE, seq: state.seq + 1 };

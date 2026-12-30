@@ -7,6 +7,7 @@ import type {
   MediaCaptureMode,
   ModelSourceInfo,
   PermissionMode,
+  PromptRejectedMessage,
   PublicConfig,
   SessionDetails,
   SpeechStatusInfo,
@@ -23,6 +24,8 @@ export interface SessionChannelOptions {
   /** 扩展要求向输入区追加上下文引用 */
   onContextAdded(item: ChatContextItem): void;
   onNotice(notice: NoticeState): void;
+  /** 宿主拒绝了本次提交（如上一轮仍在收尾）：带回原始输入供恢复草稿 */
+  onPromptRejected(rejection: PromptRejectedMessage): void;
 }
 
 export interface SessionChannel {
@@ -155,6 +158,11 @@ export function useSessionChannel(options: SessionChannelOptions): SessionChanne
         }
         case "notice": {
           optionsRef.current.onNotice({ level: message.level, message: message.message });
+          break;
+        }
+        case "prompt_rejected": {
+          optionsRef.current.dispatch({ type: "prompt_rejected", requestId: message.requestId });
+          optionsRef.current.onPromptRejected(message);
           break;
         }
         case "normalize_image_request": {

@@ -115,6 +115,49 @@ test("buildUiStateFromEvents 处理中止与错误 turn", () => {
   assert.equal(empty.messages.length, 0);
 });
 
+test("reducer 收到 prompt_rejected 时撤销乐观消息并在无活跃输出时解除忙碌", () => {
+  const submitted = dispatch(INITIAL_STATE, {
+    type: "local_submit",
+    requestId: "p-1",
+    text: "被拒绝的消息",
+    timestamp: 10,
+  });
+  assert.equal(submitted.busy, true);
+  assert.equal(submitted.messages[0].requestId, "p-1");
+
+  const rejected = dispatch(submitted, { type: "prompt_rejected", requestId: "p-1" });
+  assert.equal(rejected.messages.length, 0, "被拒绝提交的乐观用户消息应被移除");
+  assert.equal(rejected.busy, false, "没有活跃输出时应解除忙碌，输入区可重新提交");
+
+  // 连续两次提交时只有被拒绝的那条被移除；仍有待回应的提交时保持忙碌
+  const twoSubmitted = dispatch(submitted, {
+    type: "local_submit",
+    requestId: "p-2",
+    text: "第二条",
+    timestamp: 11,
+  });
+  const stillBusy = dispatch(twoSubmitted, { type: "prompt_rejected", requestId: "p-2" });
+  assert.deepEqual(
+    stillBusy.messages.map((message) => message.content),
+    ["被拒绝的消息"],
+  );
+  assert.equal(stillBusy.busy, true, "还有已接受的提交在运行时不得提前解锁输入区");
+
+  // 已有活跃助手输出时拒绝并发提交：消息被移除但保持忙碌，不提前解锁输入区
+  const streaming = dispatch(
+    INITIAL_STATE,
+    { type: "local_submit", requestId: "p-3", text: "第一轮", timestamp: 12 },
+    event({ type: "assistant_start", step: 0 }),
+    { type: "local_submit", requestId: "p-4", text: "并发提交", timestamp: 13 },
+    { type: "prompt_rejected", requestId: "p-4" },
+  );
+  assert.deepEqual(
+    streaming.messages.map((message) => message.role),
+    ["user", "assistant"],
+  );
+  assert.equal(streaming.busy, true);
+});
+
 test("reducer 处理本地提交、重置与会话装载", () => {
   const submitted = dispatch(INITIAL_STATE, {
     type: "local_submit",

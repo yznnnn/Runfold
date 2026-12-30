@@ -50,8 +50,8 @@ function createRouter() {
     },
     ensureInitialized: async () => {},
     buildSystemPrompt: () => "",
-    runPrompt: async (_runtime, text, images, contexts) => {
-      calls.runs.push({ text, images, contexts });
+    runPrompt: async (_runtime, text, images, contexts, requestId) => {
+      calls.runs.push({ text, images, contexts, requestId });
     },
     openContext: async () => {},
     openUrl: async (_runtime, url) => {
@@ -145,6 +145,7 @@ test("消息路由严格校验审批与提问响应，无效输入不会生效",
   assert.deepEqual(calls.transcriptions, [{ requestId: "v3", pcmBase64: "AAA=", sampleRate: 16000 }]);
   await router.handle(runtime, {
     type: "send_prompt",
+    requestId: " p-9 ",
     text: "你好",
     images: "bad",
     contexts: [null],
@@ -152,6 +153,7 @@ test("消息路由严格校验审批与提问响应，无效输入不会生效",
   assert.equal(calls.urls.length, 0);
   assert.equal(calls.runs.length, 1);
   assert.equal(calls.runs[0].text, "你好");
+  assert.equal(calls.runs[0].requestId, "p-9", "提交标识去除首尾空白后透传给运行层");
   assert.deepEqual(calls.runs[0].images, []);
   assert.deepEqual(calls.runs[0].contexts, []);
   assert.ok(calls.logs.length >= 6);

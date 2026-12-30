@@ -379,8 +379,8 @@ export class ExtensionCoordinator {
         this.capabilityService.buildSystemPrompt(config, searchApiKey),
       buildSystemPromptFromCapabilities: (capabilities) =>
         this.capabilityService.buildSystemPromptFromCapabilities(capabilities),
-      runPrompt: (runtime, text, images, contexts) =>
-        this.promptRunner.run(runtime, text, images, contexts),
+      runPrompt: (runtime, text, images, contexts, requestId) =>
+        this.promptRunner.run(runtime, text, images, contexts, requestId),
       openContext: (runtime, contextItem) =>
         this.workspaceActions.openContext(runtime, contextItem),
       openUrl: (runtime, url) => this.workspaceActions.openUrlInSimpleBrowser(runtime, url),
@@ -419,6 +419,8 @@ export class ExtensionCoordinator {
         this.webviewViewHost.postToRuntime(runtime, { type: "agent_event", event }),
       notify: (runtime, level, message) =>
         this.webviewViewHost.postToRuntime(runtime, { type: "notice", level, message }),
+      rejectPrompt: (runtime, rejection) =>
+        this.webviewViewHost.postToRuntime(runtime, { type: "prompt_rejected", ...rejection }),
       emitContextUsage: (runtime, usage) =>
         this.webviewViewHost.postToRuntime(runtime, { type: "context_usage", usage }),
       onSessionsChanged: () => this.sessionManager.broadcastSessionList(),

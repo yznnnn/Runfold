@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { buildContentFromSegments, type UserQuestionResponse } from "@runfold/agent-core";
+import {
+  buildContentFromSegments,
+  splitContentWithContexts,
+  type UserQuestionResponse,
+} from "@runfold/agent-core";
 import type { PermissionMode } from "@runfold/protocol";
 import { ApprovalCard } from "../components/ApprovalCard";
 import { AskUserContext } from "../components/AskUserToolCard";
@@ -94,6 +98,8 @@ export function SessionApp() {
   const attachments = useAttachments((message) => setNotice({ level: "error", message }));
   const composer = useComposer();
   const voiceCancelRef = useRef<() => void>(() => undefined);
+  // 提交标识：宿主拒绝提交（prompt_rejected）时据此撤销乐观消息
+  const submitSeqRef = useRef(0);
   const channel = useSessionChannel({
     dispatch,
     onSessionLoaded: () => {
@@ -108,6 +114,15 @@ export function SessionApp() {
     },
     onContextAdded: (item) => composer.appendContext(item),
     onNotice: (next) => setNotice(next),
+    onPromptRejected: (rejection) => {
+      // 恢复被拒绝提交的草稿（文本 + 内联上下文 chip + 图片），并提示原因
+      composer.render(splitContentWithContexts(rejection.text, rejection.contexts ?? []));
+      if (rejection.images && rejection.images.length > 0) {
+        attachments.restore(rejection.images);
+      }
+      setNotice({ level: "info", message: rejection.reason });
+      composer.composerRef.current?.focus();
+    },
   });
   const voice = useVoiceInput({
     speech: channel.speech,
@@ -238,15 +253,18 @@ export function SessionApp() {
     }
     const images = attachments.items.length > 0 ? attachments.items : undefined;
     const pendingContexts = contextItems.length > 0 ? contextItems : undefined;
+    submitSeqRef.current += 1;
+    const requestId = `p-${submitSeqRef.current}`;
     followOutputRef.current = true;
     dispatch({
       type: "local_submit",
+      requestId,
       text,
       images,
       contexts: pendingContexts,
       timestamp: Date.now(),
     });
-    vscode.postMessage({ type: "send_prompt", text, images, contexts: pendingContexts });
+    vscode.postMessage({ type: "send_prompt", requestId, text, images, contexts: pendingContexts });
     composer.render([]);
     attachments.clear();
   };

@@ -314,6 +314,8 @@ export type WebviewToExtensionMessage =
   | { type: "init" }
   | {
       type: "send_prompt";
+      /** 提交标识：宿主据此回发接受或拒绝回执（prompt_rejected） */
+      requestId?: string;
       text: string;
       images?: ImageAttachment[];
       contexts?: ChatContextItem[];
@@ -374,6 +376,16 @@ export type WebviewToExtensionMessage =
   | { type: "reload_window" }
   | { type: "refresh_client_sync" };
 
+/** 提交被拒绝的回执（如上一轮仍在收尾）：带回原始输入，供界面撤销乐观消息并恢复草稿 */
+export interface PromptRejectedMessage {
+  type: "prompt_rejected";
+  requestId: string;
+  reason: string;
+  text: string;
+  images?: ImageAttachment[];
+  contexts?: ChatContextItem[];
+}
+
 /** 扩展宿主 → 界面消息 */
 export type ExtensionToWebviewMessage =
   | {
@@ -430,6 +442,7 @@ export type ExtensionToWebviewMessage =
   | { type: "session_loaded"; sessionId: string | null; events: SessionReplayEvent[] }
   | { type: "session_details"; details: SessionDetails }
   | { type: "notice"; level: "info" | "error"; message: string }
+  | PromptRejectedMessage
   | { type: "context_added"; context: ChatContextItem }
   | { type: "capabilities_snapshot"; snapshot: CapabilitiesSnapshot }
   | { type: "skill_content"; result: SkillContentResult }

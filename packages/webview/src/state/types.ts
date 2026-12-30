@@ -26,6 +26,8 @@ export interface UiUserMessage {
   id: string;
   role: "user";
   content: string;
+  /** 提交标识：与宿主的 prompt_rejected 回执对应，用于撤销被拒绝的乐观消息 */
+  requestId?: string;
   images?: ImageAttachment[];
   contexts?: ChatContextItem[];
   timestamp?: number;
@@ -75,11 +77,13 @@ export interface UiState {
 export type Action =
   | {
       type: "local_submit";
+      requestId?: string;
       text: string;
       images?: ImageAttachment[];
       contexts?: ChatContextItem[];
       timestamp: number;
     }
+  | { type: "prompt_rejected"; requestId: string }
   | { type: "local_reset" }
   | { type: "load_session"; events: SessionReplayEvent[] }
   | { type: "sync_busy"; busy: boolean }
