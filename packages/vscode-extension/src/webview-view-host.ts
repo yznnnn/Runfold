@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import type { AgentConfig } from "@runfold/agent-runtime";
+import type { AgentConfig } from "@runfold/runtime";
 import type {
   ExtensionToWebviewMessage,
   ModelSourceInfo,
@@ -22,7 +22,7 @@ import {
   type McpManager,
   type SessionPanelHandle,
   type SkillManager,
-} from "@runfold/agent-runtime";
+} from "@runfold/runtime";
 
 export const HISTORY_VIEW_TYPE = "runfold.history";
 

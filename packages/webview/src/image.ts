@@ -6,7 +6,7 @@ import {
   sniffImageMime,
   type ImageAttachment,
   type ImageMime,
-} from "@runfold/agent-core";
+} from "@runfold/core";
 
 export const MAX_ATTACHMENTS = 4;
 export const MAX_SOURCE_IMAGE_BYTES = 10 * 1024 * 1024;

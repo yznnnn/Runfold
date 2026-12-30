@@ -1,4 +1,4 @@
-import { contextKey, type ChatContextItem, type ComposerContentSegment } from "@runfold/agent-core";
+import { contextKey, type ChatContextItem, type ComposerContentSegment } from "@runfold/core";
 import { createFileRefElement } from "../FileRefChip";
 
 /** 在 contenteditable 输入区里构造与消息中一致的内联文件引用 chip */

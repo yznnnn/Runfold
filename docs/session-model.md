@@ -64,7 +64,7 @@ assistant_start(step)           # 开启一个 step（同一 turn 内可多次�
 
 ### 上下文管理与输入治理
 
-- **请求投影与预算**：上下文管理独立为 `packages/agent-core/src/context/`，内核循环每步调用 `ContextManager.buildRequest(messages, tools)`，从完整会话历史纯函数投影出请求快照；历史本身只增不改，UI 与持久化始终保留完整内容。预算 `inputBudgetTokens = contextWindow - 输出预留 - 安全余量`：输出预留默认 8192 且不超过窗口的 25%，安全余量默认取窗口的 5%（至少 512）；估算同时计入文本（中文 1 token/字、其余含空白 4 字符/token）、图片（按尺寸分块估算）、工具调用参数与工具定义 schema，并用模型返回的真实 `usage.promptTokens` 校准估算比例（限制在 0.5–2 倍，小样本忽略）。
+- **请求投影与预算**：上下文管理独立为 `packages/core/src/context/`，内核循环每步调用 `ContextManager.buildRequest(messages, tools)`，从完整会话历史纯函数投影出请求快照；历史本身只增不改，UI 与持久化始终保留完整内容。预算 `inputBudgetTokens = contextWindow - 输出预留 - 安全余量`：输出预留默认 8192 且不超过窗口的 25%，安全余量默认取窗口的 5%（至少 512）；估算同时计入文本（中文 1 token/字、其余含空白 4 字符/token）、图片（按尺寸分块估算）、工具调用参数与工具定义 schema，并用模型返回的真实 `usage.promptTokens` 校准估算比例（限制在 0.5–2 倍，小样本忽略）。
 - **分层治理**：仅在超预算时按需逐级介入，避免无谓裁剪：① 单条超长工具结果保留首尾、中间截断并标注省略信息（单条上限默认 8000 tokens）；② 从最旧开始把较早回合中超出最近 4 条的工具结果替换为省略占位（保留 `toolCallId`/`toolName` 与开头预览，当前最新回合的观察结果暂不动）；③ 按完整回合省略最早历史，并在系统提示词后插入「上下文已省略」说明，最近一个回合始终保留；④ 只剩最新回合仍超预算时继续清理其工具结果（至少保留最新一条）；⑤ 最后把最新一条工具结果截断到剩余预算内。工具图片合成消息带 `synthetic: "tool_image"` 标记，不会被误判为回合起点，整回合丢弃也不会拆散 `assistant.tool_calls` 与 `tool` 的配对。
 - **配置与观测**：`AgentConfig.contextWindow` 默认 128000，可在模型设置中调整；触发裁剪或仍超预算时通过宿主 `log` 输出 `[context]` 摘要（估算/预算、消息数、丢弃回合数、清理工具数、省略图片数、校准系数）。
 - **入站归一化**：用户附件在 Webview 用 canvas 压缩（长边 ≤1568px、二进制 ≤1MB、纠正 EXIF 方向、透明区域垫白、单边超过 8000px 直接拒绝），扩展端按文件头字节校验真实格式（PNG/JPEG/WebP/GIF）并重写规范 data URL；已满足限制的原图直接透传。压缩结果按内容哈希缓存，避免重复编码。
@@ -81,27 +81,27 @@ assistant_start(step)           # 开启一个 step（同一 turn 内可多次�
 
 | 概念 | 实现位置 | 说明 |
 |---|---|---|
-| Session | `Session`（[session/session.ts](../packages/agent-core/src/session/session.ts)） | 持有非 system 的权威历史 `messages`、独立字段 `systemPrompt`、工具表与上下文预算；`toolSnapshot()` 为每个 step 冻结工具快照，`beginTurn(input)` 创建 Turn 并驱动执行 |
-| Turn | `Turn.run()`（[session/turn.ts](../packages/agent-core/src/session/turn.ts)） | 从写入 user 消息到发出 `done` / `aborted` / `error`；只负责循环、循环守卫与提交/丢弃决策，Step 成功才把消息原子写入历史，中止/异常/熔断时整步丢弃 |
-| Step | `Step.run()`（[session/step.ts](../packages/agent-core/src/session/step.ts)） | 最小执行单元：完成一次「冻结请求投影 → 采样模型 → 执行本步工具」，返回 `completed` / `tool_calls` / `aborted` / `failed` 与可提交消息；`snapshot()` 产出内存快照供 `TurnRecorder` 落盘；步数只计数不设上限 |
+| Session | `Session`（[session/session.ts](../packages/core/src/session/session.ts)） | 持有非 system 的权威历史 `messages`、独立字段 `systemPrompt`、工具表与上下文预算；`toolSnapshot()` 为每个 step 冻结工具快照，`beginTurn(input)` 创建 Turn 并驱动执行 |
+| Turn | `Turn.run()`（[session/turn.ts](../packages/core/src/session/turn.ts)） | 从写入 user 消息到发出 `done` / `aborted` / `error`；只负责循环、循环守卫与提交/丢弃决策，Step 成功才把消息原子写入历史，中止/异常/熔断时整步丢弃 |
+| Step | `Step.run()`（[session/step.ts](../packages/core/src/session/step.ts)） | 最小执行单元：完成一次「冻结请求投影 → 采样模型 → 执行本步工具」，返回 `completed` / `tool_calls` / `aborted` / `failed` 与可提交消息；`snapshot()` 产出内存快照供 `TurnRecorder` 落盘；步数只计数不设上限 |
 | 思考块 | `ChatMessage.reasoning`、`ModelResponse.reasoning` | 来源为 DeepSeek 流式 `delta.reasoning_content`，通过 `onReasoningDelta` 上报 |
 | 正文块 | `ChatMessage.content`、`ModelResponse.text` | 流式 `delta.content`，通过 `onTextDelta` 上报 |
 | 工具调用块 | `ChatMessage.toolCalls` | 流式 `delta.tool_calls` 聚合为完整调用 |
-| 工具结果 | `role: "tool"` 消息（[session/history.ts](../packages/agent-core/src/session/history.ts) 的 `buildStepMessages`） | 含 `toolCallId`、`toolName`、`content`，回传模型形成 observation；工具图片由同一纯函数另起一条合成 `user` 消息承载，实时执行与日志回放共用 |
-| 上下文管理 | `ContextManager`（[context/manager.ts](../packages/agent-core/src/context/manager.ts)） | 每步由 `Turn` 经 `Session.buildRequest()` 调用，系统提示词在投影时注入消息最前，按预算与模型能力生成请求快照：图片治理、工具结果截断/清理、按回合省略历史、usage 校准；不修改会话历史 |
-| 事件流 | `AgentEvent`（[shared/events.ts](../packages/agent-core/src/shared/events.ts)） | `assistant_start` / `reasoning_delta` / `text_delta` / `step_usage` / `tool_start` / `tool_result` / `done` / `aborted` / `error`；顺序由 `Turn.run()` 决定，工具事件由 `ToolExecutor` 发出 |
+| 工具结果 | `role: "tool"` 消息（[session/history.ts](../packages/core/src/session/history.ts) 的 `buildStepMessages`） | 含 `toolCallId`、`toolName`、`content`，回传模型形成 observation；工具图片由同一纯函数另起一条合成 `user` 消息承载，实时执行与日志回放共用 |
+| 上下文管理 | `ContextManager`（[context/manager.ts](../packages/core/src/context/manager.ts)） | 每步由 `Turn` 经 `Session.buildRequest()` 调用，系统提示词在投影时注入消息最前，按预算与模型能力生成请求快照：图片治理、工具结果截断/清理、按回合省略历史、usage 校准；不修改会话历史 |
+| 事件流 | `AgentEvent`（[shared/events.ts](../packages/core/src/shared/events.ts)） | `assistant_start` / `reasoning_delta` / `text_delta` / `step_usage` / `tool_start` / `tool_result` / `done` / `aborted` / `error`；顺序由 `Turn.run()` 决定，工具事件由 `ToolExecutor` 发出 |
 
 Agent Core 内部按三模块 + 薄共享契约组织，依赖方向为 `session → context`、`session → tool`，`context` 与 `tool` 互不依赖：
 
 ```text
-packages/agent-core/src/
+packages/core/src/
 ├── shared/        # 纯类型与窄端口：消息、配置、事件、权限类型与 PermissionGate、WorkspaceToolEnv / InteractionPort、URL 工具
 ├── context/       # 上下文工程：instructions（系统提示词骨架）、tokens、images、tool-results、manager（请求投影）、log
 ├── tool/          # 工具目录与执行管道：types、registry（ToolRegistry + ToolSnapshot）、pipeline（ToolExecutor）、capability
 └── session/       # 会话与调度：session、turn、step、loop-guard（RepeatGuard）、input（用户输入与上下文引用）、history、log（落盘 schema）
 ```
 
-`index.ts` 统一从根入口 re-export 全部公共符号，包外仍只通过 `@runfold/agent-core` 导入；`session/log.ts` 仅承载纯 schema，`Step` 只暴露内存快照，持久化记录由运行层 `TurnRecorder` 组装。
+`index.ts` 统一从根入口 re-export 全部公共符号，包外仍只通过 `@runfold/core` 导入；`session/log.ts` 仅承载纯 schema，`Step` 只暴露内存快照，持久化记录由运行层 `TurnRecorder` 组装。
 
 模型协议转换（协议层基于官方 SDK，重试、超时与 SSE 解析由 SDK 负责）：
 

@@ -3,7 +3,7 @@ import {
   buildContentFromSegments,
   splitContentWithContexts,
   type UserQuestionResponse,
-} from "@runfold/agent-core";
+} from "@runfold/core";
 import type { PermissionMode } from "@runfold/protocol";
 import { ApprovalCard } from "../components/ApprovalCard";
 import { AskUserContext } from "../components/AskUserToolCard";

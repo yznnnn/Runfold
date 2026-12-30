@@ -9,7 +9,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@runfold/agent-core": "workspace:*",
+    "@runfold/core": "workspace:*",
     "@runfold/llm": "workspace:*",
     "@runfold/protocol": "workspace:*"
   }

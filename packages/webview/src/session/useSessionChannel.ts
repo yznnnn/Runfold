@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import type { ChatContextItem } from "@runfold/agent-core";
+import type { ChatContextItem } from "@runfold/core";
 import type {
   AvailableSkillInfo,
   ContextUsageInfo,

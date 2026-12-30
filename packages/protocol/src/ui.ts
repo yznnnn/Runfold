@@ -11,7 +11,7 @@ import type {
   SessionReplayEvent,
   SessionSummary,
   UserQuestionResponse,
-} from "@runfold/agent-core";
+} from "@runfold/core";
 
 /** 安全下发给界面的配置视图：密钥只暴露是否已设置 */
 export interface PublicConfig extends AgentConfig {

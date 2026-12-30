@@ -4,7 +4,7 @@ import {
   contextRangeLabel,
   formatContextDescription,
   type ChatContextItem,
-} from "@runfold/agent-core";
+} from "@runfold/core";
 import { vscode } from "./vscodeApi";
 
 interface FileRefChipProps {

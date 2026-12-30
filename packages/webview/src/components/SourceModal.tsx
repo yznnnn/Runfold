@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import type { AgentProvider } from "@runfold/agent-core";
-import type { ModelParams } from "@runfold/agent-core";
+import type { AgentProvider } from "@runfold/core";
+import type { ModelParams } from "@runfold/core";
 import type {
   ModelOptionInfo,
   ModelSourceInfo,

@@ -1,4 +1,4 @@
-import { estimateImageTokens, type ImageAttachment } from "@runfold/agent-core";
+import { estimateImageTokens, type ImageAttachment } from "@runfold/core";
 import { useEffect, useRef, useState } from "react";
 import type {
   AvailableSkillInfo,

@@ -21,7 +21,7 @@
     "sherpa-onnx": "2.0.4"
   },
   "devDependencies": {
-    "@runfold/agent-runtime": "workspace:*",
+    "@runfold/runtime": "workspace:*",
     "@runfold/protocol": "workspace:*",
     "@types/vscode": "^1.150.0"
   },

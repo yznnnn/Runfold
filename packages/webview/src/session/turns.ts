@@ -1,4 +1,4 @@
-import { formatContextLabel, splitContentWithContexts } from "@runfold/agent-core";
+import { formatContextLabel, splitContentWithContexts } from "@runfold/core";
 import type { UiAssistantMessage, UiMessage, UiUserMessage } from "../state/types.ts";
 
 export type SessionTurnStatus = "done" | "streaming" | "error";

@@ -540,9 +540,9 @@ GET /api/v1/settings
 | [extension-coordinator.ts](../../packages/vscode-extension/src/extension-coordinator.ts) | 启动读取 `instance.json`、解析活跃 `dataDir`；按模式注入本地 / 远程实现；服务器模式启动 / 关闭 HTTP；客户端模式初始化同步服务，维护在线状态并转发配置变更通知（触发各 store 重新加载与界面刷新） |
 | [settings-store.ts](../../packages/vscode-extension/src/settings-store.ts) | 支持外部传入 `dataDir`；客户端模式为只读缓存（`update` 拒绝并抛出明确错误，外部 `refresh` 替换缓存并发出变更事件，不执行旧数据迁移 / 写盘）；本地 / 服务器模式保持直接原子写 |
 | [session-store.ts](../../packages/vscode-extension/src/session/store/session-store.ts) | 会话根路径改为 `sessions/<machineKey>/<workspaceKey>`；客户端模式读写通过远程同步层（缓存 + 服务器先写 + 对账）；本地 / 服务器模式保持本地文件实现；缓存初始化不触发远端写或迁移 |
-| [config-store.ts](../../packages/agent-runtime/src/config-store.ts) | 接口不变；客户端模式下写操作被 `SettingsStore` 拒绝并透传错误，读操作使用刷新后的缓存 |
-| [speech-service.ts](../../packages/agent-runtime/src/speech/speech-service.ts)、[model-download.ts](../../packages/vscode-extension/src/speech/model-download.ts) | 支持资源来源优先级（客户端模式：服务器清单 / 文件 → 上游地址）；资源目录跟随活跃 `dataDir` |
-| [skills/manager.ts](../../packages/agent-runtime/src/skills/manager.ts) | 客户端模式从缓存目录扫描，配合技能同步服务刷新清单并响应配置变更通知；扫描规则不变 |
+| [config-store.ts](../../packages/runtime/src/config-store.ts) | 接口不变；客户端模式下写操作被 `SettingsStore` 拒绝并透传错误，读操作使用刷新后的缓存 |
+| [speech-service.ts](../../packages/runtime/src/speech/speech-service.ts)、[model-download.ts](../../packages/vscode-extension/src/speech/model-download.ts) | 支持资源来源优先级（客户端模式：服务器清单 / 文件 → 上游地址）；资源目录跟随活跃 `dataDir` |
+| [skills/manager.ts](../../packages/runtime/src/skills/manager.ts) | 客户端模式从缓存目录扫描，配合技能同步服务刷新清单并响应配置变更通知；扫描规则不变 |
 
 ## 12. 安全与隐私
 

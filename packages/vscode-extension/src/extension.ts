@@ -3,7 +3,7 @@ import { BROWSER_VIEW_TYPE } from "./browser/panel";
 import { COMPUTER_VIEW_TYPE } from "./computer/panel.ts";
 import { ExtensionCoordinator } from "./extension-coordinator";
 import { registerRuntimeTabSerializer } from "./panels/runtime-tab.ts";
-import { isSafeFileId, SESSION_VIEW_TYPE } from "@runfold/agent-runtime";
+import { isSafeFileId, SESSION_VIEW_TYPE } from "@runfold/runtime";
 import { HISTORY_VIEW_TYPE, WebviewViewProvider } from "./webview-view-host";
 
 function resolveRuntimeTabId(state: unknown): string | undefined {

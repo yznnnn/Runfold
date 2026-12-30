@@ -6,7 +6,7 @@ import {
   type AgentConfig,
   type ModelParams,
   type SearchProviderId,
-} from "@runfold/agent-core";
+} from "@runfold/core";
 import {
   normalizeSiwcStoreData,
   resolveProviderPreset,

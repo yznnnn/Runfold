@@ -1,4 +1,4 @@
-import type { SearchProviderId } from "@runfold/agent-core";
+import type { SearchProviderId } from "@runfold/core";
 import type {
   HttpsCertificateInfo,
   PublicConfig,

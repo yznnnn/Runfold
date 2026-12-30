@@ -7,7 +7,7 @@ import {
   type SessionReplayEvent,
   type SessionStepRecord,
   type SessionToolCallRecord,
-} from "@runfold/agent-core";
+} from "@runfold/core";
 import { isRecord, normalizePersistedImages } from "./log-parser.ts";
 
 /** 由回放事件重建模型上下文（不含 system 消息） */

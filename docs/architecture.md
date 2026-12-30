@@ -2,7 +2,7 @@
 
 > 状态：评审记录与架构提案，目标部分尚未实施。评审基线：2026-12-26，当前 `packages/` 下的五个工作区包。本文区分现状、目标和迁移条件，不将规划中的模块视为已有实现。评分是结合当前项目定位的静态审查判断，不是测试结果。
 
-**结论：保留现有五个包。下一步先在 `extension` 内分开 Agent 应用运行逻辑和 VS Code 集成逻辑，等边界稳定、确有复用收益时，再考虑提取第六个包 `agent-runtime`。**
+**结论：保留现有五个包。下一步先在 `extension` 内分开 Agent 应用运行逻辑和 VS Code 集成逻辑，等边界稳定、确有复用收益时，再考虑提取第六个包 `runtime`。**
 
 项目当前以 code-server 中的本地编程助手为目标，同时希望内核透明、便于学习、每次只增加一个可验证的能力。判断分层是否成功，最直接的标准是：换一种模型协议、增加一项工具、重做聊天界面时，各自需要改动哪些模块？
 
@@ -76,17 +76,17 @@
 下图中 `A → B` 表示 A 在源码或类型层面依赖 B，只列工作区内的直接依赖，不表示运行时消息方向。
 
 ```text
-agent-core  → llm（仅 import type 引用 @runfold/llm/contract 纯契约）
+core  → llm（仅 import type 引用 @runfold/llm/contract 纯契约）
 llm         → 无其他工作区包（独立模型 SDK）
-protocol    → agent-core
-extension   → agent-core、llm、protocol
-webview     → agent-core、protocol
+protocol    → core
+extension   → core、llm、protocol
+webview     → core、protocol
 ```
 
 | 包 | 当前职责 | 评审意见 |
 |---|---|---|
-| `agent-core` | `Session` / `Turn` 主循环、消息、上下文预算、工具与宿主端口、事件 | 保持独立和轻量；模型契约来自 `llm`，逐步移出具体产品配置、宿主操作和磁盘格式 |
-| `llm` | 独立模型 SDK：模型契约、协议适配、厂商预设、鉴权、模型目录与额度接口 | 保留。不依赖 `agent-core`；相同协议优先增加预设，协议结构变化才新增适配器 |
+| `core` | `Session` / `Turn` 主循环、消息、上下文预算、工具与宿主端口、事件 | 保持独立和轻量；模型契约来自 `llm`，逐步移出具体产品配置、宿主操作和磁盘格式 |
+| `llm` | 独立模型 SDK：模型契约、协议适配、厂商预设、鉴权、模型目录与额度接口 | 保留。不依赖 `core`；相同协议优先增加预设，协议结构变化才新增适配器 |
 | `protocol` | 扩展与 Webview 共享的消息、公开配置、能力快照、浏览器面板契约 | 保留。只描述跨边界交换的数据，不承担会话调度或权限决策 |
 | `extension` | VS Code 集成、依赖装配、应用编排、工具与存储实现 | 保留。主要改进点是分开应用规则与 IDE 资源管理 |
 | `webview` | React 对话、历史、设置、浏览器投影与视图状态 | 保留。允许复用内核公开的消息类型和纯函数，不直接引用扩展实现 |
@@ -109,7 +109,7 @@ Webview 提交输入
 
 ### 1. Agent Core 独立于 VS Code
 
-核心文件：`packages/agent-core/src/session/turn.ts`。
+核心文件：`packages/core/src/session/turn.ts`。
 
 最有价值的架构决策是没有把 Agent 的核心逻辑直接写进 VS Code 扩展，而是让内核只依赖几个关键接口：
 
@@ -119,7 +119,7 @@ ModelClient   # 调用模型（契约来自 llm/contract，由 llm 适配器实�
 ToolRegistry  # 列举与解析工具（由组合根装配）
 ```
 
-当前审查没有发现 `agent-core` 直接导入 `vscode` 或 Node.js 内置模块，并且它有独立的 TypeScript 类型检查配置。这意味着同一个内核未来理论上可以服务于多种宿主：
+当前审查没有发现 `core` 直接导入 `vscode` 或 Node.js 内置模块，并且它有独立的 TypeScript 类型检查配置。这意味着同一个内核未来理论上可以服务于多种宿主：
 
 ```text
                  Agent Core
@@ -169,7 +169,7 @@ packages/llm/src/
 
 ### 4. Capability 能力机制
 
-相关代码：`packages/agent-core/src/tool/capability.ts`、`packages/agent-core/src/tool/registry.ts`、`packages/agent-runtime/src/tools/registry.ts`。
+相关代码：`packages/core/src/tool/capability.ts`、`packages/core/src/tool/registry.ts`、`packages/runtime/src/tools/registry.ts`。
 
 工具不再只是“一个函数”，而是和提示词片段、启用条件一起组织为能力：
 
@@ -232,7 +232,7 @@ extension/
 
 ### 2. Agent Core 的职责边界不够纯粹（中高）
 
-`agent-core` 虽然不依赖 VS Code，但仍承载了一些不完全属于内核的概念：
+`core` 虽然不依赖 VS Code，但仍承载了一些不完全属于内核的概念：
 
 - `AgentHost` 接口直接列出 `readFile`、`writeFile`、`editFile`、`runCommand`、`searchFiles` 等具体操作。理想情况下内核只需要知道“可以请求执行一个已注册的工具”，具体工作区操作属于工具和适配器。
 - `AgentConfig` 中的搜索厂商（`SearchProviderId`）、模型参数键（`ModelParamKey`），以及 `session-log.ts` 中的索引与磁盘格式类型，更接近应用配置层和持久化层，而不是推理内核。
@@ -285,9 +285,9 @@ Session.messages
 
 审查中识别的具体风险：
 
-**4.1 回复结束后立即发送，可能丢失消息。** `packages/agent-runtime/src/session/run/prompt-runner.ts` 在 `runtime.busy` 时直接 `return`；而 `Turn` 发出 `done` 事件后，前端可能已将忙碌状态解除，宿主却还在 `await recorder.flush()`。理论上会出现：前端允许发送 → 用户立即提交下一条 → 宿主仍在等持久化 → 消息被静默丢弃，而输入框已被清空。
+**4.1 回复结束后立即发送，可能丢失消息。** `packages/runtime/src/session/run/prompt-runner.ts` 在 `runtime.busy` 时直接 `return`；而 `Turn` 发出 `done` 事件后，前端可能已将忙碌状态解除，宿主却还在 `await recorder.flush()`。理论上会出现：前端允许发送 → 用户立即提交下一条 → 宿主仍在等持久化 → 消息被静默丢弃，而输入框已被清空。
 
-**4.2 取消工具审批可能留下不完整的模型历史。** `packages/agent-core/src/session/turn.ts` 在发起审批前已经将带 `toolCalls` 的 assistant 消息写入内存；如果等待审批时取消，会直接以 `aborted` 返回，内存中可能缺少对应的 `tool` 结果。与此同时，`packages/storage/src/session/store/replay.ts` 在重建模型历史时会跳过中断步骤。于是**“中止后直接继续对话”与“关闭后重新打开再继续”可能送给模型不同的上下文**。
+**4.2 取消工具审批可能留下不完整的模型历史。** `packages/core/src/session/turn.ts` 在发起审批前已经将带 `toolCalls` 的 assistant 消息写入内存；如果等待审批时取消，会直接以 `aborted` 返回，内存中可能缺少对应的 `tool` 结果。与此同时，`packages/storage/src/session/store/replay.ts` 在重建模型历史时会跳过中断步骤。于是**“中止后直接继续对话”与“关闭后重新打开再继续”可能送给模型不同的上下文**。
 
 **4.3 中止 Agent 不代表中止正在执行的命令。** `AbortSignal` 已传递给模型、Web 工具和 MCP 等，但命令执行接口目前只传超时，`packages/vscode-extension/src/host/command.ts` 主要依靠超时终止进程，用户点击停止后某些命令可能仍在运行。
 
@@ -295,7 +295,7 @@ Session.messages
 
 ### 5. 安全边界需要专项治理（最高）
 
-**5.1 模型 API Key 可能被跨厂商使用。** `packages/agent-runtime/src/tools/web/index.ts` 中，搜索 API Key 未独立配置时会回退到当前模型的 API Key；而内置搜索提供商 `packages/agent-runtime/src/tools/web/search.ts` 使用 DeepSeek 地址。这意味着当前激活的是其他厂商或自定义网关时，启用内置 DeepSeek 搜索后，该来源的模型凭据可能被发送至 DeepSeek 服务。这是根据源码确认的请求路径风险，不表示已经发生泄露。建议搜索凭据与模型凭据默认隔离，只有明确属于同一受信任服务时才允许复用，未配置时禁用工具并说明原因。
+**5.1 模型 API Key 可能被跨厂商使用。** `packages/runtime/src/tools/web/index.ts` 中，搜索 API Key 未独立配置时会回退到当前模型的 API Key；而内置搜索提供商 `packages/runtime/src/tools/web/search.ts` 使用 DeepSeek 地址。这意味着当前激活的是其他厂商或自定义网关时，启用内置 DeepSeek 搜索后，该来源的模型凭据可能被发送至 DeepSeek 服务。这是根据源码确认的请求路径风险，不表示已经发生泄露。建议搜索凭据与模型凭据默认隔离，只有明确属于同一受信任服务时才允许复用，未配置时禁用工具并说明原因。
 
 **5.2 凭据目前明文存储。** `settings.json` 的 `secrets` 域（API Key 与 SIWC OAuth 凭据）是便于本地实验的折中。长期看建议抽象 `CredentialStore` 接口（读取、写入、删除），底层按运行环境选择 SecretStorage 或受保护存储，业务模块不依赖具体存放位置。
 
@@ -307,7 +307,7 @@ Session.messages
 
 如果未来要开发 CLI，`Session` 可以直接复用，但会话运行、历史保存、能力装配、标题生成、事件记录、中止与状态管理可能还要重新组织一遍，因为它们与 VS Code 宿主存在一定耦合。
 
-长期方向是增加独立的 `agent-runtime` 包；但**先实现逻辑解耦，再实现物理分包**，不要现在就为了“可复用”而分包。详见第五、八章。
+长期方向是增加独立的 `runtime` 包；但**先实现逻辑解耦，再实现物理分包**，不要现在就为了“可复用”而分包。详见第五、八章。
 
 ---
 
@@ -337,8 +337,8 @@ Agent Runtime（会话、调度、能力选择、权限策略、记录与恢复�
 
 ```text
 packages/
-├── agent-core
-├── agent-runtime       # 规划中
+├── core
+├── runtime       # 规划中
 ├── llm
 ├── protocol
 ├── extension
@@ -351,8 +351,8 @@ packages/
 
 | 模块 | 职责 |
 |---|---|
-| `agent-core` | Agent 如何思考和行动 |
-| `agent-runtime` | Agent 如何被组织和运行 |
+| `core` | Agent 如何思考和行动 |
+| `runtime` | Agent 如何被组织和运行 |
 | `llm` | 如何与不同大模型通信 |
 | `protocol` | 各界面与宿主如何交换信息 |
 | `extension` | 如何融入 VS Code 环境 |
@@ -372,7 +372,7 @@ packages/
 
 ### 3. 为什么要区分 Core 与 Runtime
 
-用一个类比：JavaScript 引擎不应该负责管理浏览器标签页，`agent-core` 也不应该负责管理用户会话、历史记录和任务调度。
+用一个类比：JavaScript 引擎不应该负责管理浏览器标签页，`core` 也不应该负责管理用户会话、历史记录和任务调度。
 
 - Core 像引擎：只负责一次推理循环和上下文，保持简单稳定。
 - Runtime 像浏览器运行时：负责会话生命周期、能力装配、权限策略、历史、任务管理，以及未来可能出现的多 Agent 协调。
@@ -386,32 +386,32 @@ packages/
 
 ```text
 llm             → 无其他工作区包（独立模型 SDK，提供纯契约子入口 ./contract）
-agent-core      → llm（仅 import type 引用 @runfold/llm/contract）
-protocol        → agent-core（仅必要的公开数据类型）
-storage         → agent-core、llm、protocol（纯 Node 存储、远端同步与共享 API DTO）
-agent-runtime   → agent-core、llm、protocol、storage
-webview         → protocol、agent-core
-vscode-extension → agent-runtime、agent-core、llm、protocol、storage（组装依赖与 VS Code 适配）
+core      → llm（仅 import type 引用 @runfold/llm/contract）
+protocol        → core（仅必要的公开数据类型）
+storage         → core、llm、protocol（纯 Node 存储、远端同步与共享 API DTO）
+runtime   → core、llm、protocol、storage
+webview         → protocol、core
+vscode-extension → runtime、core、llm、protocol、storage（组装依赖与 VS Code 适配）
 ```
 
-- `agent-core` 不导入 `vscode`、React、具体厂商 SDK、文件存储实现或 UI 协议。它可以要求一次审批，但不需要知道审批卡片长什么样。
-- `agent-core` 仅从 `@runfold/llm/contract` 纯契约子入口 `import type` 模型类型，不引用 `@runfold/llm` 根入口，避免把 Node 模块与厂商 SDK 类型拉入核心编译；`@runfold/llm` 不反向依赖 `agent-core`。
-- `agent-runtime` 不导入 `vscode`、`vscode-extension`、`webview` 或 `WebviewPanel`。它通过 `SessionPanelPort`、`SessionViewSink`、`AgentHost` 工厂、能力端口与回调使用宿主能力，直接输出 `protocol` 的跨边界消息。
+- `core` 不导入 `vscode`、React、具体厂商 SDK、文件存储实现或 UI 协议。它可以要求一次审批，但不需要知道审批卡片长什么样。
+- `core` 仅从 `@runfold/llm/contract` 纯契约子入口 `import type` 模型类型，不引用 `@runfold/llm` 根入口，避免把 Node 模块与厂商 SDK 类型拉入核心编译；`@runfold/llm` 不反向依赖 `core`。
+- `runtime` 不导入 `vscode`、`vscode-extension`、`webview` 或 `WebviewPanel`。它通过 `SessionPanelPort`、`SessionViewSink`、`AgentHost` 工厂、能力端口与回调使用宿主能力，直接输出 `protocol` 的跨边界消息。
 - `protocol` 描述跨进程、跨网络、跨宿主的边界消息与 API DTO，不做通用类型仓库，也不包含运行时类、方法回调、`Buffer` 或 Node HTTP 类型。同进程模块之间直接调用接口。
-- `vscode-extension` 是宿主适配层与组合根：创建并连接具体实现，实现面板/编辑器/密钥/系统浏览器等 VS Code 能力并控制生命周期。跨包以 `package.json` 的 `exports` 为公共边界；`@runfold/agent-runtime` 只开放根入口 `"."`，禁止 `"./*"` 通配导出和包外深路径引用（由架构测试检查）。
+- `vscode-extension` 是宿主适配层与组合根：创建并连接具体实现，实现面板/编辑器/密钥/系统浏览器等 VS Code 能力并控制生命周期。跨包以 `package.json` 的 `exports` 为公共边界；`@runfold/runtime` 只开放根入口 `"."`，禁止 `"./*"` 通配导出和包外深路径引用（由架构测试检查）。
 
 ### 5. 当前 Runtime 边界落地情况
 
-独立包 `packages/agent-runtime/`（`@runfold/agent-runtime`）已建立，承接纯 Node 会话与能力运行逻辑，并由 `test/architecture.test.mjs` 自动约束其源码不得依赖 `vscode`、扩展宿主包或越出本包目录。
+独立包 `packages/runtime/`（`@runfold/runtime`）已建立，承接纯 Node 会话与能力运行逻辑，并由 `test/architecture.test.mjs` 自动约束其源码不得依赖 `vscode`、扩展宿主包或越出本包目录。
 
 | 当前位置 | 职责 | 宿主侧适配位置 |
 |---|---|---|
-| `agent-runtime/src/session/runtime/session-manager.ts` | 会话注册、打开/删除/恢复、关闭视图清理、权限判定编排 | `vscode-extension` 的 `SessionPanelHost` 实现 `SessionPanelPort` 端口；`WebviewViewHost` 实现 `SessionViewSink` |
-| `agent-runtime/src/session/run/prompt-runner.ts` | 一轮输入、配置快照、执行、落盘与收尾；通过 `createHost` 获取宿主执行环境 | `extension-coordinator.ts` 组合 `VsCodeAgentHost`、模型、审批与界面回调 |
-| `agent-runtime/src/session/run/turn-recorder.ts` | 事件聚合为 Step / Turn 记录、写盘队列、终止事件延后释放 | 通过日志、事件与通知回调桥接到 Webview |
+| `runtime/src/session/runtime/session-manager.ts` | 会话注册、打开/删除/恢复、关闭视图清理、权限判定编排 | `vscode-extension` 的 `SessionPanelHost` 实现 `SessionPanelPort` 端口；`WebviewViewHost` 实现 `SessionViewSink` |
+| `runtime/src/session/run/prompt-runner.ts` | 一轮输入、配置快照、执行、落盘与收尾；通过 `createHost` 获取宿主执行环境 | `extension-coordinator.ts` 组合 `VsCodeAgentHost`、模型、审批与界面回调 |
+| `runtime/src/session/run/turn-recorder.ts` | 事件聚合为 Step / Turn 记录、写盘队列、终止事件延后释放 | 通过日志、事件与通知回调桥接到 Webview |
 | `packages/storage/` | JSONL、附件、索引、配置与远端同步持久化 | 由 Runtime 与扩展共同通过接口调用 |
-| `agent-runtime/src/tools/`、`mcp/`、`skills/`、`permissions/`、`browser/`（引擎部分） | 能力解析、工具实现与运行时资源管理 | Office 工具通过 `OfficeToolManager` 端口访问 VS Code OfficeManager；浏览器面板通过回调挂载 |
-| `vscode-extension/src/extension-coordinator.ts` | 组合根：创建存储、宿主适配器、Runtime 服务并连接依赖 | 不承担具体模型来源/额度等业务规则，已拆至 `agent-runtime/src/services/` |
+| `runtime/src/tools/`、`mcp/`、`skills/`、`permissions/`、`browser/`（引擎部分） | 能力解析、工具实现与运行时资源管理 | Office 工具通过 `OfficeToolManager` 端口访问 VS Code OfficeManager；浏览器面板通过回调挂载 |
+| `vscode-extension/src/extension-coordinator.ts` | 组合根：创建存储、宿主适配器、Runtime 服务并连接依赖 | 不承担具体模型来源/额度等业务规则，已拆至 `runtime/src/services/` |
 
 仍未完全内聚的部分：`AgentHost` 仍列出具体工作区文件/命令方法，`AgentConfig` 与 `session-log.ts` 仍含部分应用配置和日志类型，后续可按变化频率继续收窄；不需要为此重写已稳定的循环。
 
@@ -536,11 +536,11 @@ vscode-extension → agent-runtime、agent-core、llm、protocol、storage（组
 | 2. 在现有包内分层 | 分离会话状态与面板绑定，解开 `PromptRunner`、`TurnRecorder` 对具体宿主的依赖；明确运行生命周期 | 不启动 VS Code 即可跑通提交、审批、工具执行、记录、中止和恢复 |
 | 3. 收敛装配与状态 | 拆分 `ExtensionCoordinator`；统一能力解析；按需分离模型来源、模型目录、额度、能力服务；逐步缩小 `AgentHost` | 新增一项工具不需要同时维护多套启用规则，组合根不负责具体业务判断 |
 | 4. 工程化与依赖约束 | 跨模块集成测试、架构依赖自动检查、统一格式与静态检查、日志与可观测性、架构决策记录（ADR），并同步现有文档 | 引入反向依赖或破坏跨层契约时，开发阶段即可发现 |
-| 5. 提取 Runtime | 已创建 `packages/agent-runtime/` 并迁入会话、工具、能力、模型/实例服务及 16 个运行时测试 | 已通过：独立 `typecheck:runtime`、`test:architecture` 禁止依赖 VS Code，纯 Node 测试覆盖会话、执行、审批、中止和恢复；扩展构建与 VSIX 打包入口保持兼容 |
+| 5. 提取 Runtime | 已创建 `packages/runtime/` 并迁入会话、工具、能力、模型/实例服务及 16 个运行时测试 | 已通过：独立 `typecheck:runtime`、`test:architecture` 禁止依赖 VS Code，纯 Node 测试覆盖会话、执行、审批、中止和恢复；扩展构建与 VSIX 打包入口保持兼容 |
 
 ### 维护 Runtime 边界的约束
 
-- `agent-runtime` 不导入 `vscode`、`@runfold/vscode-extension`、React 或 `WebviewPanel`；这些约束由架构测试在 `pnpm test` 中自动检查。
+- `runtime` 不导入 `vscode`、`@runfold/vscode-extension`、React 或 `WebviewPanel`；这些约束由架构测试在 `pnpm test` 中自动检查。
 - 宿主通过 `SessionPanelPort`、`SessionViewSink`、`AgentHost` 工厂与回调注入界面、权限交互和工作区能力；跨端纯数据消息复用 `@runfold/protocol`。
 - 新需求优先落在已有 Runtime 目录或宿主适配器中，不为每个模块再创建独立包；只有当某能力确实需要独立发布或独立进程复用时再拆包。
 
@@ -599,7 +599,7 @@ vscode-extension → agent-runtime、agent-core、llm、protocol、storage（组
 |---|---|---|
 | 搜索凭据隔离 | `tools/web/index.ts` 在搜索 Key 为空时回退到当前模型 Key，`tools/web/search.ts` 使用 DeepSeek 地址。切换厂商或自定义网关后，可能把不相干的凭据发往搜索服务 | 默认隔离；只有明确授权且目标服务匹配时才复用。用模拟请求和虚构 Key 验证目标地址及请求头，不发送真实请求 |
 | 提交与收尾竞态 | `session/run/turn-recorder.ts` 转发终止事件后，前端可解除忙碌；`session/run/prompt-runner.ts` 仍等待 `flush()`，忙碌分支直接返回 | 人为延迟存储，立即提交下一条；验证明确接受或拒绝、草稿可恢复、界面不挂起 |
-| 取消后的模型历史 | `packages/agent-core/src/session/turn.ts` 在审批前写入工具调用；`session/store/replay.ts` 跳过中断步骤。直接继续和重新加载可能不一致 | 在等待审批及多工具中途取消，对比两条路径的下一次模型请求；验证调用与结果配对且不会重复执行已完成操作 |
+| 取消后的模型历史 | `packages/core/src/session/turn.ts` 在审批前写入工具调用；`session/store/replay.ts` 跳过中断步骤。直接继续和重新加载可能不一致 | 在等待审批及多工具中途取消，对比两条路径的下一次模型请求；验证调用与结果配对且不会重复执行已完成操作 |
 | 命令取消 | `tools/core/tools.ts` 到 `host/command.ts` 的命令接口主要传递超时，未贯穿用户取消信号 | 将取消传到执行层；验证停止、超时、关闭面板时受管进程和等待中的交互均按约定收尾 |
 | 消息校验 | `session/runtime/panel-host.ts` 与 `message-router.ts` 依赖静态消息类型，审批结果存在宽松布尔转换 | 从 `unknown` 校验关键消息的结构、类型和请求归属；测试错误类型、重复响应和过期请求，默认拒绝无效授权 |
 | 能力一致性 | `tools/inventory.ts` 与 `tools/web/index.ts` 分别判断启用条件 | 覆盖搜索开关、MCP 替代、缺少凭据等组合，对比工具清单、提示词与实际可执行工具 |

@@ -2,12 +2,12 @@
 
 本文记录模型接入层的分层设计约定，适用于后续持续接入各家主流模型厂商。
 
-> 状态：已实现。`@runfold/llm` 是独立模型基础设施 SDK，契约定义在 `packages/llm/src/contract.ts`（子入口 `@runfold/llm/contract`），不依赖 `agent-core`。
+> 状态：已实现。`@runfold/llm` 是独立模型基础设施 SDK，契约定义在 `packages/llm/src/contract.ts`（子入口 `@runfold/llm/contract`），不依赖 `core`。
 
 ## 目标与原则
 
 1. **协议是代码，厂商是数据**：按 API 形态维护少量协议适配器；厂商差异用声明式预设描述，不为每个厂商写空壳类。
-2. **内核不感知厂商**：`Turn` 遵循 `@runfold/llm` 的 `ModelClient` 契约发起调用，`agent-core` 不维护厂商枚举与默认值。
+2. **内核不感知厂商**：`Turn` 遵循 `@runfold/llm` 的 `ModelClient` 契约发起调用，`core` 不维护厂商枚举与默认值。
 3. **协议层用好官方 SDK**：SSE 解析、重试、超时、错误类型由官方 SDK 承担，适配器只做请求/响应映射与归一化。
 4. **宽容归一化优先**：同一协议下的字段别名（如推理字段、缓存命中字段）优先在适配器内兼容，避免预设里堆大量开关。
 5. **不提前抽象**：只有出现结构性差异（新的 API 形态）才新增协议适配器。
@@ -16,7 +16,7 @@
 
 ```text
 packages/llm/src/
-├── contract.ts          # 自包含模型契约（@runfold/llm/contract；不依赖 agent-core、Node 或厂商 SDK）
+├── contract.ts          # 自包含模型契约（@runfold/llm/contract；不依赖 core、Node 或厂商 SDK）
 ├── adapters/            # 协议适配器：按 API 形态实现，数量少
 │   ├── openai.ts        # OpenAI Chat Completions 及兼容厂商
 │   ├── responses.ts     # OpenAI Responses API（SIWC 订阅额度走此协议）
@@ -173,7 +173,7 @@ interface ModelMetadata {
 - 扩展在 Webview `init` 消息中下发 `providers` 预设快照（仅展示所需字段），Webview 设置面板据此渲染下拉选项与模型建议；切换预设时自动带出默认端点、模型与能力，允许用户继续手动修改。
 - 预设 `auth === "siwc"` 时，设置面板隐藏 API Key 输入，改为「Continue with ChatGPT」登录区：通过 `siwc_login` / `siwc_logout` 消息触发宿主 `SiwcAuthService`，宿主以 `init.siwc` 与 `siwc_status` 消息同步登录状态、邮箱、订阅额度权限与账号可用模型列表；登录期间设置面板展示等待授权提示。
 - 模型来源是唯一事实来源：每条来源固定对应一个模型配置（Provider、Base URL、模型、API Key / SIWC 登录、模型参数及由模型元数据派生的 `supportsVision` / `contextWindow`）。对话输入框右下角的模型选择器只是来源列表的 1:1 投影，通过 `sources_updated` 同步、通过 `activate_source` 切换当前来源；要使用同厂商的另一个模型或不同参数组合，在设置中复制来源卡片并修改即可。
-- 模型可调参数由 `buildModelParamFields(providerId, protocol, model)` 按协议能力动态生成并预填厂商默认值：`openai-chat` 为推理强度、温度（1.0）、Top P（DeepSeek/OpenAI 1.0，MiniMax 0.95、M2 系列 0.9）、最大输出 tokens（DeepSeek 默认 64K，MiniMax 默认 128K，其余 16K）；`openai-responses`（SIWC）为 `reasoning.effort`（取模型 `default_reasoning_level`）、`text.verbosity`（默认 `low`）与 `service_tier`（默认标准，不需要时不发送）；`anthropic` 为 `output_config.effort`（默认 high）与 `max_tokens`（默认 8192）。参数经 `normalizeModelParams` 落界校验后存入来源 `params`，由 `AgentConfig.params` 传入各协议适配器；`agent-core` 的新增参数定义与 `ModelParams` 类型保持零依赖。设置中的模型配置卡片、对话输入框来源选择器卡片与输入框当前模型区域会展示参数摘要。
+- 模型可调参数由 `buildModelParamFields(providerId, protocol, model)` 按协议能力动态生成并预填厂商默认值：`openai-chat` 为推理强度、温度（1.0）、Top P（DeepSeek/OpenAI 1.0，MiniMax 0.95、M2 系列 0.9）、最大输出 tokens（DeepSeek 默认 64K，MiniMax 默认 128K，其余 16K）；`openai-responses`（SIWC）为 `reasoning.effort`（取模型 `default_reasoning_level`）、`text.verbosity`（默认 `low`）与 `service_tier`（默认标准，不需要时不发送）；`anthropic` 为 `output_config.effort`（默认 high）与 `max_tokens`（默认 8192）。参数经 `normalizeModelParams` 落界校验后存入来源 `params`，由 `AgentConfig.params` 传入各协议适配器；`core` 的新增参数定义与 `ModelParams` 类型保持零依赖。设置中的模型配置卡片、对话输入框来源选择器卡片与输入框当前模型区域会展示参数摘要。
 - Webview 不直接依赖 `@runfold/llm`，避免把模型 SDK 打包进浏览器侧产物。
 
 ## 余额探测
@@ -187,6 +187,6 @@ interface ModelMetadata {
 ## 边界与反模式
 
 - 不为每个厂商创建派生类或独立适配器；厂商差异用预设与兼容参数表达。
-- `@runfold/llm` 不依赖 `agent-core`；不在内核中写厂商分支，协议与厂商知识都留在 `packages/llm`。
+- `@runfold/llm` 不依赖 `core`；不在内核中写厂商分支，协议与厂商知识都留在 `packages/llm`。
 - 不把结构性协议差异硬塞成参数字段；出现新 API 形态时新增协议适配器。
 - 不提前引入插件注册表或声明式 DSL；当前"预设表 + 少量协议适配器"已足够覆盖主流厂商。

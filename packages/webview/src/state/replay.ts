@@ -1,4 +1,4 @@
-import type { SessionReplayEvent } from "@runfold/agent-core";
+import type { SessionReplayEvent } from "@runfold/core";
 import {
   INITIAL_STATE,
   emptyStep,

@@ -14,7 +14,7 @@ import {
   type SessionSummary,
   type SessionTurnEndRecord,
   type SessionUserRecord,
-} from "@runfold/agent-core";
+} from "@runfold/core";
 import type { SessionDetails } from "@runfold/protocol";
 import {
   OFFLINE_SESSION_READ_MESSAGE,

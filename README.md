@@ -52,12 +52,12 @@ Runfold 由标准 VS Code 扩展、React Webview 和自研的 TypeScript Agent C
 
 ```text
 packages/              # pnpm workspace，各包依赖与公共导出见各自 package.json
-  agent-core/          # @runfold/agent-core：纯 TypeScript Agent Core，零第三方依赖、不依赖 vscode
+  core/                # @runfold/core：纯 TypeScript Agent Core，零第三方依赖、不依赖 vscode
     src/session/       # Session / Turn / Step：会话容器与模型-工具循环（消息回写、工具调度、审批、取消）
     src/tool-registry.ts  # ToolRegistry 端口：内核只读列举与解析工具
     src/context/       # 上下文管理：token 估算、图片/工具结果治理、预算裁剪
     src/llm/           # ModelClient 端口契约：循环核心只依赖该接口，不感知厂商协议
-  agent-runtime/       # @runfold/agent-runtime：纯 Node Harness Runtime，不依赖 vscode 或具体宿主面板
+  runtime/             # @runfold/runtime：纯 Node Harness Runtime，不依赖 vscode 或具体宿主面板
     src/session/runtime/ # 会话注册与生命周期、消息路由、审批/提问/媒体交互、端口定义
     src/session/run/   # PromptRunner 单轮编排、TurnRecorder、标题生成、技能命令
     src/tools/         # 能力组（core / web / browser / office / skills / mcp）与统一能力解析
@@ -243,11 +243,11 @@ node dev/windows/code-server.mjs --install-extension .\release\runfold-<version>
 这些原则既是实现时的取舍依据，也是判断一个改动该不该做的标准。
 
 1. **过程可见**：系统提示词、每一步的工具调用与结果、浏览器画面都留在会话里，可以回看、可以追溯。界面默认只展示进度与结果，需要时再展开细节。
-2. **Agent Core 与宿主解耦**：`packages/agent-core` 不依赖 `vscode`，只通过 `AgentHost` 接口访问文件、命令与审批。
+2. **Agent Core 与宿主解耦**：`packages/core` 不依赖 `vscode`，只通过 `AgentHost` 接口访问文件、命令与审批。
 3. **单循环**：`Turn` 负责模型调用、工具调用、结果回写与终止条件，没有额外编排层。
 4. **工具是契约**：工具不仅提供能力，也承载权限、审批、路径安全和给模型的错误反馈。
 5. **小步演进**：一次只增加一个能运行、能验证的能力，并保持核心代码可读。
-6. **单向依赖与共享契约**：依赖方向为 `agent-core ← protocol ← extension / webview`；UI 消息、能力快照与浏览器面板协议统一放在 `@runfold/protocol`，内核不承载界面协议，Webview 不直接引用扩展源码；跨包统一从包根导入（`@runfold/agent-core`、`@runfold/protocol`）。
+6. **单向依赖与共享契约**：依赖方向为 `core ← protocol ← extension / webview`；UI 消息、能力快照与浏览器面板协议统一放在 `@runfold/protocol`，内核不承载界面协议，Webview 不直接引用扩展源码；跨包统一从包根导入（`@runfold/core`、`@runfold/protocol`）。
 
 ## Windows 注意事项
 

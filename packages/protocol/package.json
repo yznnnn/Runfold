@@ -9,6 +9,6 @@
     ".": "./src/index.ts"
   },
   "devDependencies": {
-    "@runfold/agent-core": "workspace:*"
+    "@runfold/core": "workspace:*"
   }
 }

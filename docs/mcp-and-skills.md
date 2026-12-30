@@ -148,7 +148,7 @@ metadata:
 - 查询规范化：NFKC、去零宽字符、合并空白、去除尾部标点；内存 LRU 缓存（5 分钟 TTL、最多 50 条），相同规范化查询且相同条数/代理模式直接命中缓存。
 - 结果条数默认 5，限制 1–10；摘要截断；输出为编号纯文本（标题、URL、摘要与多引擎来源标签）。
 - 代理：配置 `SEARCH_PROXY_URL=http://host:port` 后，360 与 DuckDuckGo 通过 HTTP CONNECT 隧道访问（纯 Node 内置模块实现，零依赖，支持代理 Basic 认证）；Bing 保持直连。内置服务器的环境变量可在 `<globalStorage>/settings.json` 的 `mcp.servers.websearch.env` 中配置。
-- 解析函数与合并/缓存逻辑拆分为纯函数，离线 fixture 测试位于 `packages/agent-runtime/test/websearch-fixtures.test.mjs`（`pnpm run test:websearch`，共 10 项），覆盖 Bing HTML/RSS、360、DuckDuckGo Lite、GBK 解码、查询规范化、合并去重、缓存命中与慢引擎提前返回取消。
+- 解析函数与合并/缓存逻辑拆分为纯函数，离线 fixture 测试位于 `packages/runtime/test/websearch-fixtures.test.mjs`（`pnpm run test:websearch`，共 10 项），覆盖 Bing HTML/RSS、360、DuckDuckGo Lite、GBK 解码、查询规范化、合并去重、缓存命中与慢引擎提前返回取消。
 - 实测效果：本地 CONNECT 代理下存在一个挂起引擎时，单次搜索耗时从约 8.0 秒降至约 1.4 秒，仍返回 360 / Bing / Bing RSS 三路结果；同一提示词“请联网搜索 Model Context Protocol 最新规范版本并附来源链接”的端到端会话从优化前的 11 步骤 / 23 次工具调用 / 14 次搜索 / 153 秒降至 7 步骤 / 13 次工具调用 / 9 次搜索 / 22.2 秒。
 - 安全：只请求固定搜索引擎域名，不抓取任意 URL；查询词会发送给对应搜索引擎，不写入持久化文件。
 - 已知限制：依赖搜索引擎 HTML 结构，可能受反爬、限流或页面改版影响，是 best-effort 兜底；可在后续通过适配器扩展 SearXNG 或其他免费 API。

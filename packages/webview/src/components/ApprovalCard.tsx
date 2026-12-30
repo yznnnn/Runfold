@@ -1,4 +1,4 @@
-import type { ApprovalRequest } from "@runfold/agent-core";
+import type { ApprovalRequest } from "@runfold/core";
 
 export function ApprovalCard({
   request,

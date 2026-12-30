@@ -1,7 +1,7 @@
 import * as crypto from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { sniffImageMime, type ImageAttachment } from "@runfold/agent-core";
+import { sniffImageMime, type ImageAttachment } from "@runfold/core";
 import { atomicWriteFile } from "../../core/storage.ts";
 import { ASSET_NAME_PATTERN } from "./log-format.ts";
 

@@ -1,5 +1,5 @@
 import type * as vscode from "vscode";
-import type { SessionPanelHandle } from "@runfold/agent-runtime";
+import type { SessionPanelHandle } from "@runfold/runtime";
 
 /** VS Code 宿主挂载到 SessionRuntime.panel 上的值始终是 WebviewPanel。 */
 export function asWebviewPanel(

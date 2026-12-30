@@ -35,8 +35,8 @@ digraph architecture {
   subgraph cluster_core {
     label="核心运行时";
     color="PALETTE.series[0]";
-    core [label="agent-core"];
-    runtime [label="agent-runtime"];
+    core [label="core"];
+    runtime [label="runtime"];
   }
 
   protocol [label="protocol", style="rounded,filled", fillcolor="PALETTE.series[1]", fontcolor="PALETTE.text"];

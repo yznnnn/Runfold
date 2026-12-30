@@ -11,7 +11,7 @@
     "@betteroffice/pptx-react": "0.7.1",
     "@betteroffice/xlsx-react": "0.7.1",
     "@hpcc-js/wasm-graphviz": "^1.32.1",
-    "@runfold/agent-core": "workspace:*",
+    "@runfold/core": "workspace:*",
     "@runfold/protocol": "workspace:*",
     "cytoscape": "^3.35.1",
     "echarts": "^6.1.0",

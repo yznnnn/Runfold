@@ -1,5 +1,5 @@
 import { Check, History, Pencil, Trash2, X } from "lucide-react";
-import type { SessionSummary } from "@runfold/agent-core";
+import type { SessionSummary } from "@runfold/core";
 import { formatSessionTime } from "../format";
 
 interface SessionHistoryPanelProps {

@@ -4,7 +4,7 @@ import {
   SESSION_SCHEMA_VERSION,
   type SessionIndex,
   type SessionSummary,
-} from "@runfold/agent-core";
+} from "@runfold/core";
 import { atomicWriteJson, isSafeFileId, readJsonWithRetry } from "../../core/storage.ts";
 import {
   deriveTitle,

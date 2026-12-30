@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { runWorkspaceCommand, truncateCommandText } from "../src/host/command.ts";
-import { createCoreCapability } from "@runfold/agent-runtime";
+import { createCoreCapability } from "@runfold/runtime";
 
 test("run_command 将用户取消信号传递给宿主执行层", async () => {
   const core = createCoreCapability();

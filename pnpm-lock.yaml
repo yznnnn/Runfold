@@ -198,17 +198,17 @@ importers:
         specifier: ^7.1.2
         version: 7.1.2
 
-  packages/agent-core:
+  packages/core:
     dependencies:
       '@runfold/llm':
         specifier: workspace:*
         version: link:../llm
 
-  packages/agent-runtime:
+  packages/runtime:
     dependencies:
-      '@runfold/agent-core':
+      '@runfold/core':
         specifier: workspace:*
-        version: link:../agent-core
+        version: link:../core
       '@runfold/llm':
         specifier: workspace:*
         version: link:../llm
@@ -239,15 +239,15 @@ importers:
 
   packages/protocol:
     devDependencies:
-      '@runfold/agent-core':
+      '@runfold/core':
         specifier: workspace:*
-        version: link:../agent-core
+        version: link:../core
 
   packages/storage:
     dependencies:
-      '@runfold/agent-core':
+      '@runfold/core':
         specifier: workspace:*
-        version: link:../agent-core
+        version: link:../core
       '@runfold/llm':
         specifier: workspace:*
         version: link:../llm
@@ -264,9 +264,9 @@ importers:
         specifier: 2.0.4
         version: 2.0.4
     devDependencies:
-      '@runfold/agent-runtime':
+      '@runfold/runtime':
         specifier: workspace:*
-        version: link:../agent-runtime
+        version: link:../runtime
       '@runfold/protocol':
         specifier: workspace:*
         version: link:../protocol
@@ -297,9 +297,9 @@ importers:
       '@hpcc-js/wasm-graphviz':
         specifier: ^1.32.1
         version: 1.32.1
-      '@runfold/agent-core':
+      '@runfold/core':
         specifier: workspace:*
-        version: link:../agent-core
+        version: link:../core
       '@runfold/protocol':
         specifier: workspace:*
         version: link:../protocol

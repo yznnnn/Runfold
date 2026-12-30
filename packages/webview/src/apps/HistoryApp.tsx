@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { SessionSummary } from "@runfold/agent-core";
+import type { SessionSummary } from "@runfold/core";
 import type { ExtensionToWebviewMessage } from "@runfold/protocol";
 import { NoticeBanner, type NoticeState } from "../components/NoticeBanner";
 import { SessionHistoryPanel } from "../components/SessionHistoryPanel";

@@ -22,7 +22,7 @@ import {
   SpeechService,
   StorageManager,
   toPublicConfig,
-} from "@runfold/agent-runtime";
+} from "@runfold/runtime";
 import { BrowserBridge } from "./browser/bridge";
 import { ComputerBridge } from "./computer/bridge.ts";
 import { HtmlExporter } from "./export-html";
@@ -37,7 +37,7 @@ const DISABLE_AI_FEATURES_SETTING = "chat.disableAIFeatures";
 
 /**
  * 扩展宿主侧组合根：持有 StorageManager 并连接宿主桥接、能力/模型/额度服务与会话/视图模块，
- * 只负责对象生命周期与依赖装配，存储与实例创建统一由 agent-runtime 承担。
+ * 只负责对象生命周期与依赖装配，存储与实例创建统一由 @runfold/runtime 承担。
  */
 export class ExtensionCoordinator {
   private readonly storage: StorageManager;

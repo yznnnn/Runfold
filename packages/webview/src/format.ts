@@ -2,7 +2,7 @@ import {
   estimateImageTokens,
   type ImageAttachment,
   type ModelParams,
-} from "@runfold/agent-core";
+} from "@runfold/core";
 import type { PublicConfig } from "@runfold/protocol";
 
 const PARAM_SUMMARY_LABELS: Record<string, string> = {

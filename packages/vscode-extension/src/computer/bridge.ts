@@ -5,7 +5,7 @@ import {
   ComputerDriverManager,
   CUA_DRIVER_VERSION,
   type ComputerSettingsStore,
-} from "@runfold/agent-runtime";
+} from "@runfold/runtime";
 import { ComputerPanelManager } from "./panel.ts";
 
 export interface ComputerBridgeOptions {

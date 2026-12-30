@@ -41,7 +41,7 @@
 
 - **模型接口即 Markdown 代码块**：语言标签 = 渲染类型，代码正文 = 该引擎约定语法的代码。
   - 不发明外层 JSON/XML 信封，模型输出省 token，底层仍是普通 Markdown 字符串；
-  - 历史消息持久化、会话恢复、跨边界消息传输完全复用现有链路，`protocol` 与 `agent-runtime` 零改动，不破坏现有消息协议与产物格式；
+  - 历史消息持久化、会话恢复、跨边界消息传输完全复用现有链路，`protocol` 与 `runtime` 零改动，不破坏现有消息协议与产物格式；
   - 渲染代码全部收拢在前端 Webview 展示层，符合 `protocol` 仅承载纯数据契约、核心运行时与宿主解耦的约束。
 - **图形路由载体**：特定语言标签的 fenced code block。只有带专用前缀的标签才进入图形渲染分流；普通代码块维持原有 `CodeBlock` 行为（语法高亮、行号栏、超 20 行折叠、复制）。
 
@@ -384,7 +384,7 @@ packages/vscode-extension/skills/visual/
 ### 已确认
 
 - 自建统一图形渲染封装：集成管理成熟引擎，模型接口 = 渲染类型 + 该类型原生语法的代码，模型按场景自主选择；后续增减引擎只改适配器与注册；
-- 不使用外层 JSON/XML 信封，复用 Markdown 代码块作为载体，`protocol` 与 `agent-runtime` 零改动；
+- 不使用外层 JSON/XML 信封，复用 Markdown 代码块作为载体，`protocol` 与 `runtime` 零改动；
 - JSXGraph 使用原生 `board.create(...)` JS（放弃 JSON 参数步骤数组折中），在断网不透明源 iframe 沙箱中执行，搭共享 JS 沙箱底座供后续 JS 引擎复用；
 - 语言标签统一加前缀 **`runfoldViz-`**（如 `runfoldViz-mermaid`、`runfoldViz-jsxgraph`），注册表小写归一查找；
 - 流式输出期间不渲染，统一展示简单的“图形绘制中…”动画占位，输出完成后再一次性渲染；

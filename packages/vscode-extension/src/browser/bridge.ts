@@ -7,7 +7,7 @@ import {
   BrowserManager,
   type BrowserSettingsStore,
   type SessionPanelHandle,
-} from "@runfold/agent-runtime";
+} from "@runfold/runtime";
 
 /** 地址栏输入规范化：没有协议时本地地址默认 http，其余默认 https */
 function normalizeBrowserAddress(raw: string): string {

@@ -13,7 +13,7 @@ import type {
   SearchFilesResult,
   UserQuestionRequest,
   UserQuestionResponse,
-} from "@runfold/agent-runtime";
+} from "@runfold/runtime";
 import { runWorkspaceCommand } from "./command";
 import { describeRuntimeEnvironment } from "./environment";
 import { editWorkspaceFile, readWorkspaceFile, writeWorkspaceFile } from "./files";
