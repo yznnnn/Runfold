@@ -1,4 +1,5 @@
 import type { ComputerPanelCommand, ComputerPanelEvent } from "@runfold/protocol";
+import { getHostChannel } from "../channel";
 
 interface ComputerVsCodeApi {
   postMessage(message: ComputerPanelCommand): void;
@@ -6,9 +7,11 @@ interface ComputerVsCodeApi {
   setState(state: unknown): void;
 }
 
-declare function acquireVsCodeApi(): ComputerVsCodeApi;
-
-export const computerApi = acquireVsCodeApi();
+export const computerApi: ComputerVsCodeApi = {
+  postMessage: (message) => getHostChannel().postMessage(message),
+  getState: () => getHostChannel().getState(),
+  setState: (state) => getHostChannel().setState(state),
+};
 
 export function onComputerPanelEvent(
   listener: (event: ComputerPanelEvent) => void,

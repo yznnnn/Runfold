@@ -2,6 +2,7 @@ import type {
   BrowserPanelCommand,
   BrowserPanelEvent,
 } from "@runfold/protocol";
+import { getHostChannel } from "../channel";
 
 interface BrowserVsCodeApi {
   postMessage(message: BrowserPanelCommand): void;
@@ -9,9 +10,11 @@ interface BrowserVsCodeApi {
   setState(state: unknown): void;
 }
 
-declare function acquireVsCodeApi(): BrowserVsCodeApi;
-
-export const browserApi = acquireVsCodeApi();
+export const browserApi: BrowserVsCodeApi = {
+  postMessage: (message) => getHostChannel().postMessage(message),
+  getState: () => getHostChannel().getState(),
+  setState: (state) => getHostChannel().setState(state),
+};
 
 export function onBrowserPanelEvent(
   listener: (event: BrowserPanelEvent) => void,
