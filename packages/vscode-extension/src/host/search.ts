@@ -5,7 +5,7 @@ import type {
   SearchFileMatch,
   SearchFilesOptions,
   SearchFilesResult,
-} from "@runfold/agent-core";
+} from "@runfold/agent-runtime";
 import { requireWorkspaceRoot, resolveWorkspacePath } from "./workspace-root";
 
 const SEARCH_IGNORED_DIRS = new Set(["node_modules", ".git"]);

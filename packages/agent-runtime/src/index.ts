@@ -31,6 +31,34 @@ export { createCoreCapability } from "./tools/core/index.ts";
 export { ConfigStore, toPublicConfig, type LoadedConfig } from "./config-store.ts";
 export { StorageManager, type StorageManagerOptions } from "./storage/manager.ts";
 export { isSafeFileId } from "@runfold/storage";
+export {
+  applyTextEdit,
+  computeLineWindow,
+  MAX_IMAGE_DIMENSION,
+  normalizeContextItem,
+  readImageDimensions,
+  sliceTextLines,
+  sniffImageMime,
+} from "@runfold/agent-core";
+export type {
+  AgentConfig,
+  AgentHost,
+  ApprovalRequest,
+  ChatContextItem,
+  CommandResult,
+  EditFileResult,
+  ImageAttachment,
+  PermissionRequest,
+  PermissionResolution,
+  ReadFileResult,
+  ReadImageResult,
+  SearchFileMatch,
+  SearchFilesOptions,
+  SearchFilesResult,
+  SessionSummary,
+  UserQuestionRequest,
+  UserQuestionResponse,
+} from "@runfold/agent-core";
 export { describeProxyUrl, resolveNetworkProxy } from "./network-proxy.ts";
 export { BrowserManager } from "./browser/manager.ts";
 export { BrowserSettingsStore } from "./browser/settings.ts";

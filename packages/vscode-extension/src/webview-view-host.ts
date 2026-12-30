@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import type { AgentConfig } from "@runfold/agent-core";
+import type { AgentConfig } from "@runfold/agent-runtime";
 import type {
   ExtensionToWebviewMessage,
   ModelSourceInfo,

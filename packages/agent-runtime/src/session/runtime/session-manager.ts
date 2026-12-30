@@ -1,4 +1,5 @@
 import {
+  normalizeContextItem,
   type AgentConfig,
   type ApprovalRequest,
   type Capability,
@@ -263,12 +264,17 @@ export class SessionManager {
     return runtime ?? null;
   }
 
-  postContext(runtime: SessionRuntime, context: ChatContextItem): void {
+  postContext(runtime: SessionRuntime, raw: unknown): boolean {
+    const context = normalizeContextItem(raw);
+    if (!context) {
+      return false;
+    }
     if (runtime.webviewReady) {
       this.options.viewHost.postToRuntime(runtime, { type: "context_added", context });
-      return;
+      return true;
     }
     runtime.pendingContexts.push(context);
+    return true;
   }
 
   /** 单轮运行结束后，若会话面板已关闭则回收运行时 */

@@ -56,16 +56,25 @@ test("包外代码只从 @runfold/agent-runtime 根入口导入，不引用内�
   }
 });
 
-test("vscode-extension 不直接依赖 @runfold/storage，存储创建由 agent-runtime 统一收口", () => {
+test("vscode-extension 不跳层依赖内核与存储包，统一经 agent-runtime 门面接入", () => {
   const packagesDir = path.dirname(packageRoot);
   const extensionDir = path.join(packagesDir, "vscode-extension");
+  const forbiddenPackages = ["@runfold/agent-core", "@runfold/storage"];
   for (const file of walk(path.join(extensionDir, "src"))) {
     const text = fs.readFileSync(file, "utf8");
-    assert.doesNotMatch(text, /["']@runfold\/storage(?:\/[^"']*)?["']/, file);
+    for (const name of forbiddenPackages) {
+      assert.equal(
+        new RegExp(`["']${name}(?:/[^"']*)?["']`).test(text),
+        false,
+        `${file} 不应直接引用 ${name}，请从 @runfold/agent-runtime 根入口导入`,
+      );
+    }
   }
   const pkg = JSON.parse(fs.readFileSync(path.join(extensionDir, "package.json"), "utf8"));
-  assert.equal(pkg.dependencies?.["@runfold/storage"], undefined);
-  assert.equal(pkg.devDependencies?.["@runfold/storage"], undefined);
+  for (const name of forbiddenPackages) {
+    assert.equal(pkg.dependencies?.[name], undefined);
+    assert.equal(pkg.devDependencies?.[name], undefined);
+  }
 });
 
 test("agent-core 模块依赖方向：shared 为纯底座，context 与 tool 互不依赖，session 单向编排", () => {

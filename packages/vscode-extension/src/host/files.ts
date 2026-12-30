@@ -9,7 +9,7 @@ import {
   sliceTextLines,
   type EditFileResult,
   type ReadFileResult,
-} from "@runfold/agent-core";
+} from "@runfold/agent-runtime";
 import { resolveWorkspacePath } from "./workspace-root";
 
 export { requireWorkspaceRoot, resolveWorkspacePath } from "./workspace-root";

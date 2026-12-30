@@ -1,16 +1,15 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { normalizeContextItem, type ChatContextItem } from "@runfold/agent-core";
 import type { OfficeSelectionAnchor } from "@runfold/protocol";
 import type { OfficeManager } from "./office/manager";
-import type { SessionRuntime } from "@runfold/agent-runtime";
+import { normalizeContextItem, type ChatContextItem, type SessionRuntime } from "@runfold/agent-runtime";
 import { asWebviewPanel } from "./session/panel-adapter.ts";
 
 export interface WorkspaceActionsOptions {
   output: vscode.OutputChannel;
   ensureContextRuntime(): Promise<SessionRuntime | null>;
-  postContext(runtime: SessionRuntime, context: ChatContextItem): void;
+  postContext(runtime: SessionRuntime, context: unknown): boolean;
   officeManager: OfficeManager;
 }
 
@@ -133,12 +132,8 @@ export class WorkspaceActions {
   }
 
   /** 打开上下文引用的文件；选区上下文会同时选中对应行范围 */
-  async openContext(runtime: SessionRuntime, raw: ChatContextItem): Promise<void> {
+  async openContext(runtime: SessionRuntime, context: ChatContextItem): Promise<void> {
     try {
-      const context = normalizeContextItem(raw);
-      if (!context) {
-        return;
-      }
       const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
       if (!workspaceFolder) {
         vscode.window.showWarningMessage("请先打开工作区文件夹");

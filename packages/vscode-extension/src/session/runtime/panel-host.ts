@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import type { SessionSummary } from "@runfold/agent-core";
+import type { SessionSummary } from "@runfold/agent-runtime";
 import { RunfoldPanel, type PanelDisposeReason } from "../../panels/base.ts";
 import { RuntimeTabHost } from "../../panels/runtime-tab.ts";
 import type { WebviewViewHost } from "../../webview-view-host";

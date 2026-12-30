@@ -108,7 +108,9 @@ test("SessionManager 通过端口打开、聚焦、挂起上下文与广播会�
   const runtime = h.manager.listRuntimes()[0];
 
   const context = { kind: "file", path: "src/a.ts" };
-  h.manager.postContext(runtime, context);
+  assert.equal(h.manager.postContext(runtime, { kind: "file", path: "  " }), false);
+  assert.deepEqual(runtime.pendingContexts, []);
+  assert.equal(h.manager.postContext(runtime, context), true);
   assert.deepEqual(runtime.pendingContexts, [context]);
   runtime.webviewReady = true;
   h.manager.postContext(runtime, { kind: "file", path: "src/b.ts" });

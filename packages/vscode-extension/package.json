@@ -21,7 +21,6 @@
     "sherpa-onnx": "2.0.4"
   },
   "devDependencies": {
-    "@runfold/agent-core": "workspace:*",
     "@runfold/agent-runtime": "workspace:*",
     "@runfold/llm": "workspace:*",
     "@runfold/protocol": "workspace:*",
