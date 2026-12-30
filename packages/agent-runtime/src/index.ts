@@ -29,6 +29,8 @@ export { CapabilityToolkit, assembleCapabilities, type CapabilityAssemblyContext
 export { resolveCapabilities, type CapabilityResolutionContext } from "./tools/resolve.ts";
 export { createCoreCapability } from "./tools/core/index.ts";
 export { ConfigStore, toPublicConfig, type LoadedConfig } from "./config-store.ts";
+export { StorageManager, type StorageManagerOptions } from "./storage/manager.ts";
+export { isSafeFileId } from "@runfold/storage";
 export { describeProxyUrl, resolveNetworkProxy } from "./network-proxy.ts";
 export { BrowserManager } from "./browser/manager.ts";
 export { BrowserSettingsStore } from "./browser/settings.ts";

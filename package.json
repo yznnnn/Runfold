@@ -46,7 +46,7 @@
     "test:browser-refs": "node --import ./scripts/ts-test-loader.mjs --test packages/agent-runtime/test/browser-refs.test.mjs",
     "test:browser-tools": "node --import ./scripts/ts-test-loader.mjs --test packages/agent-runtime/test/browser-tool-format.test.mjs",
     "test:session-log": "node --import ./scripts/ts-test-loader.mjs --test packages/storage/test/session-log-format.test.mjs",
-    "test:config": "node --import ./scripts/ts-test-loader.mjs --test packages/agent-runtime/test/config-store.test.mjs packages/storage/test/instance-config.test.mjs",
+    "test:config": "node --import ./scripts/ts-test-loader.mjs --test packages/agent-runtime/test/config-store.test.mjs packages/agent-runtime/test/storage-manager.test.mjs packages/storage/test/instance-config.test.mjs",
     "test:network": "node --import ./scripts/ts-test-loader.mjs --test packages/agent-runtime/test/network-proxy.test.mjs",
     "test:quota": "node --import ./scripts/ts-test-loader.mjs --test packages/agent-runtime/test/source-quota.test.mjs",
     "test:speech": "node --import ./scripts/ts-test-loader.mjs --test packages/agent-runtime/test/speech-model.test.mjs",

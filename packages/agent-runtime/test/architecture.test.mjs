@@ -56,6 +56,18 @@ test("包外代码只从 @runfold/agent-runtime 根入口导入，不引用内�
   }
 });
 
+test("vscode-extension 不直接依赖 @runfold/storage，存储创建由 agent-runtime 统一收口", () => {
+  const packagesDir = path.dirname(packageRoot);
+  const extensionDir = path.join(packagesDir, "vscode-extension");
+  for (const file of walk(path.join(extensionDir, "src"))) {
+    const text = fs.readFileSync(file, "utf8");
+    assert.doesNotMatch(text, /["']@runfold\/storage(?:\/[^"']*)?["']/, file);
+  }
+  const pkg = JSON.parse(fs.readFileSync(path.join(extensionDir, "package.json"), "utf8"));
+  assert.equal(pkg.dependencies?.["@runfold/storage"], undefined);
+  assert.equal(pkg.devDependencies?.["@runfold/storage"], undefined);
+});
+
 test("agent-core 模块依赖方向：shared 为纯底座，context 与 tool 互不依赖，session 单向编排", () => {
   const packagesDir = path.dirname(packageRoot);
   const coreSrc = path.join(packagesDir, "agent-core", "src");

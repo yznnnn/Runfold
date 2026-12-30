@@ -276,9 +276,6 @@ importers:
       '@runfold/protocol':
         specifier: workspace:*
         version: link:../protocol
-      '@runfold/storage':
-        specifier: workspace:*
-        version: link:../storage
       '@types/vscode':
         specifier: ^1.150.0
         version: 1.150.0

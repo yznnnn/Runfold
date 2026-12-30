@@ -2,12 +2,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { createProxyFetch } from "@runfold/llm";
-import { loadOrCreateInstanceConfig, SessionStore, SettingsStore } from "@runfold/storage";
 import {
   CapabilityService,
   ConfigStore,
   describeProxyUrl,
-  InstanceService,
   McpManager,
   MediaCaptureService,
   ModelCatalogService,
@@ -21,6 +19,7 @@ import {
   SiwcService,
   SkillManager,
   SpeechService,
+  StorageManager,
   toPublicConfig,
 } from "@runfold/agent-runtime";
 import { BrowserBridge } from "./browser/bridge";
@@ -37,14 +36,13 @@ import { SessionPanelHost } from "./session/runtime/panel-host";
 const DISABLE_AI_FEATURES_SETTING = "chat.disableAIFeatures";
 
 /**
- * 扩展宿主侧组合根：创建并连接存储、宿主桥接、能力/模型/额度服务与会话/视图模块，
- * 只负责对象生命周期与依赖装配，具体业务规则由 services 下的服务承担。
+ * 扩展宿主侧组合根：持有 StorageManager 并连接宿主桥接、能力/模型/额度服务与会话/视图模块，
+ * 只负责对象生命周期与依赖装配，存储与实例创建统一由 agent-runtime 承担。
  */
 export class ExtensionCoordinator {
-  private readonly settingsStore: SettingsStore;
+  private readonly storage: StorageManager;
   private readonly configStore: ConfigStore;
   private readonly siwcAuthService: SiwcAuthService;
-  private readonly sessionStore: SessionStore;
   private readonly mcpManager: McpManager;
   private readonly skillManager: SkillManager;
   private readonly browserBridge: BrowserBridge;
@@ -66,7 +64,6 @@ export class ExtensionCoordinator {
   private readonly settingsPanelHost?: SettingsPanelHost;
   private readonly sessionManager: SessionManager;
   private readonly promptRunner: PromptRunner;
-  private readonly instanceService: InstanceService;
   private initPromise?: Promise<void>;
 
   constructor(
@@ -86,27 +83,11 @@ export class ExtensionCoordinator {
       log(`[network] 检测到网络代理 ${describeProxyUrl(proxyUrl)}，模型请求与 ChatGPT 登录将经由代理`);
     }
     const globalStorageDir = context.globalStorageUri.fsPath;
-    const instance = loadOrCreateInstanceConfig(globalStorageDir, log);
-    const dataDir = instance.dataDir;
-    const mode = instance.config.mode;
-    log(
-      `[storage] 当前模式 ${mode}，数据目录 ${dataDir}，机器标识 ${instance.config.machineKey}`,
-    );
-    this.settingsStore = new SettingsStore(context, log, dataDir, { readOnly: mode === "client" });
-    this.configStore = new ConfigStore(this.settingsStore);
-    this.siwcAuthService = new SiwcAuthService({
-      settingsStore: this.settingsStore,
-      log,
-      fetch: this.modelFetch,
-    });
-    this.instanceService = new InstanceService({
+    this.storage = new StorageManager({
       context,
       log,
       adminDir: path.join(context.extensionUri.fsPath, "dist", "admin"),
       instanceRoot: globalStorageDir,
-      instance,
-      settingsStore: this.settingsStore,
-      skillsDir: path.join(dataDir, "skills"),
       ...(workspaceRoot ? { workspaceRoot } : {}),
       ...(this.modelFetch ? { upstreamFetch: this.modelFetch } : {}),
       speech: {
@@ -114,29 +95,28 @@ export class ExtensionCoordinator {
         startDownload: () => this.speechService.startDownload(),
       },
     });
-    this.sessionStore = new SessionStore(
-      dataDir,
-      instance.config.machineKey,
-      workspaceRoot,
+    this.configStore = this.storage.configStore;
+    this.siwcAuthService = new SiwcAuthService({
+      credentialStore: this.storage.siwcCredentialStore,
       log,
-      this.instanceService.createSessionTransport(),
-    );
+      fetch: this.modelFetch,
+    });
     this.mcpManager = new McpManager({
-      settingsStore: this.settingsStore,
+      settingsStore: this.storage.settingsStore,
       builtinServerPath: path.join(context.extensionUri.fsPath, "dist", "servers", "websearch.js"),
       log,
     });
     this.skillManager = new SkillManager({
       builtinDir: path.join(context.extensionUri.fsPath, "skills"),
-      userDir: path.join(dataDir, "skills"),
+      userDir: this.storage.userSkillsDir,
       projectRoots: workspaceRoot ? [workspaceRoot] : [],
-      settingsStore: this.settingsStore,
+      settingsStore: this.storage.settingsStore,
       log,
     });
 
     this.browserBridge = new BrowserBridge({
       extensionUri: context.extensionUri,
-      settingsStore: this.settingsStore,
+      browserSettings: this.storage.browserSettings,
       log,
       resolveBesideColumn: (sessionColumn) =>
         this.workspaceActions.resolveBesideColumn(sessionColumn),
@@ -148,7 +128,7 @@ export class ExtensionCoordinator {
     });
 
     this.computerBridge = new ComputerBridge({
-      settingsStore: this.settingsStore,
+      computerSettings: this.storage.computerSettings,
       globalStorageDir,
       extensionPath: context.extensionUri.fsPath,
       ...(this.modelFetch ? { fetchImpl: this.modelFetch } : {}),
@@ -252,12 +232,12 @@ export class ExtensionCoordinator {
     });
 
     this.speechService = new SpeechService({
-      dataDir,
+      dataDir: this.storage.dataDir,
       distDir: path.join(context.extensionUri.fsPath, "dist"),
       configStore: this.configStore,
       log,
       ...(this.modelFetch ? { fetchImpl: this.modelFetch } : {}),
-      resolveDownloadFetch: () => this.instanceService.resolveSpeechDownloadFetch(),
+      resolveDownloadFetch: () => this.storage.instanceService.resolveSpeechDownloadFetch(),
       chooseDirectory: async () => {
         const picked = await vscode.window.showOpenDialog({
           canSelectFiles: false,
@@ -329,14 +309,14 @@ export class ExtensionCoordinator {
         },
         broadcastSessionList: () => this.sessionManager.broadcastSessionList(),
         broadcastCapabilities: () => this.capabilityService.broadcast(),
-        getInstanceInfo: () => this.instanceService.getInstanceInfo(),
-        saveInstanceConfig: (patch) => this.instanceService.saveInstanceConfig(patch),
-        setClientToken: (token) => this.instanceService.setClientToken(token),
-        regenerateServerToken: () => this.instanceService.regenerateServerToken(),
+        getInstanceInfo: () => this.storage.instanceService.getInstanceInfo(),
+        saveInstanceConfig: (patch) => this.storage.instanceService.saveInstanceConfig(patch),
+        setClientToken: (token) => this.storage.instanceService.setClientToken(token),
+        regenerateServerToken: () => this.storage.instanceService.regenerateServerToken(),
         reloadWindow: async () => {
           await vscode.commands.executeCommand("workbench.action.reloadWindow");
         },
-        refreshClientSync: () => this.instanceService.refreshClientSync(),
+        refreshClientSync: () => this.storage.instanceService.refreshClientSync(),
       },
     });
 
@@ -369,7 +349,7 @@ export class ExtensionCoordinator {
       log: (line) => this.output.appendLine(line),
       getWorkspaceRoot: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "",
       configStore: this.configStore,
-      sessionStore: this.sessionStore,
+      sessionStore: this.storage.sessionStore,
       skillManager: this.skillManager,
       viewHost: this.webviewViewHost,
       ensureInitialized: () => this.ensureInitialized(),
@@ -412,7 +392,7 @@ export class ExtensionCoordinator {
     this.promptRunner = new PromptRunner({
       ensureInitialized: () => this.ensureInitialized(),
       configStore: this.configStore,
-      sessionStore: this.sessionStore,
+      sessionStore: this.storage.sessionStore,
       skillManager: this.skillManager,
       log: (line) => this.output.appendLine(line),
       emitAgentEvent: (runtime, event) =>
@@ -449,7 +429,7 @@ export class ExtensionCoordinator {
       modelFetch: this.modelFetch,
     });
 
-    this.instanceService.setOnClientRefreshed(() => this.reloadAfterClientSync());
+    this.storage.instanceService.setOnClientRefreshed(() => this.reloadAfterClientSync());
     this.mcpManager.onDidChange(() => {
       void this.capabilityService.notifyChanged();
     });
@@ -468,7 +448,7 @@ export class ExtensionCoordinator {
     this.browserBridge.dispose();
     this.computerBridge.dispose();
     this.officeManager.dispose();
-    void this.instanceService.dispose().catch(() => undefined);
+    void this.storage.dispose().catch(() => undefined);
   }
 
   /** 执行本地语音转写并把结果（或错误）回发给发起请求的会话面板 */
@@ -519,8 +499,8 @@ export class ExtensionCoordinator {
   }
 
   private async initStorage(): Promise<void> {
-    await this.instanceService.initialize();
-    await this.sessionStore.init();
+    await this.storage.instanceService.initialize();
+    await this.storage.sessionStore.init();
     await Promise.all([this.skillManager.init(), this.mcpManager.init()]);
     await this.browserBridge.init();
     await this.computerBridge.init();
@@ -532,7 +512,7 @@ export class ExtensionCoordinator {
 
   /** 客户端配置 / 技能刷新后让各 store 重新加载并刷新界面 */
   private async reloadAfterClientSync(): Promise<void> {
-    await this.sessionStore.init();
+    await this.storage.sessionStore.init();
     await this.skillManager.refresh();
     await this.mcpManager.refresh();
     await this.browserBridge.reload();
@@ -564,7 +544,7 @@ export class ExtensionCoordinator {
 
   /** 激活时调用：服务器模式立即启动 HTTP 服务，客户端模式立即连接同步；本地模式保持懒初始化 */
   async startup(): Promise<void> {
-    if (this.instanceService.isLocalMode()) {
+    if (this.storage.instanceService.isLocalMode()) {
       return;
     }
     await this.ensureInitialized();

@@ -1,16 +1,15 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
 import type { ComputerPanelCommand } from "@runfold/protocol";
-import type { SettingsStore } from "@runfold/storage";
 import {
   ComputerDriverManager,
-  ComputerSettingsStore,
   CUA_DRIVER_VERSION,
+  type ComputerSettingsStore,
 } from "@runfold/agent-runtime";
 import { ComputerPanelManager } from "./panel.ts";
 
 export interface ComputerBridgeOptions {
-  settingsStore: SettingsStore;
+  computerSettings: ComputerSettingsStore;
   globalStorageDir: string;
   extensionPath: string;
   fetchImpl?: typeof fetch;
@@ -30,7 +29,7 @@ export class ComputerBridge {
   private readonly unsubscribePanelEvents: () => void;
 
   constructor(private readonly options: ComputerBridgeOptions) {
-    this.computerSettings = new ComputerSettingsStore(options.settingsStore);
+    this.computerSettings = options.computerSettings;
     this.computerManager = new ComputerDriverManager({
       globalStorageDir: options.globalStorageDir,
       bundledZipDir: path.join(

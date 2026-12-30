@@ -2,11 +2,10 @@ import * as crypto from "node:crypto";
 import * as vscode from "vscode";
 import { BrowserPanelManager } from "./panel";
 import type { BrowserPanelCommand } from "@runfold/protocol";
-import type { SettingsStore } from "@runfold/storage";
 import { asWebviewPanel } from "../session/panel-adapter.ts";
 import {
   BrowserManager,
-  BrowserSettingsStore,
+  type BrowserSettingsStore,
   type SessionPanelHandle,
 } from "@runfold/agent-runtime";
 
@@ -28,7 +27,7 @@ function normalizeBrowserAddress(raw: string): string {
 
 export interface BrowserBridgeOptions {
   extensionUri: vscode.Uri;
-  settingsStore: SettingsStore;
+  browserSettings: BrowserSettingsStore;
   log: (line: string) => void;
   resolveBesideColumn(sessionColumn?: vscode.ViewColumn): vscode.ViewColumn;
   getSessionRuntime(sessionId: string): { panel?: SessionPanelHandle } | undefined;
@@ -47,7 +46,7 @@ export class BrowserBridge {
   private browserEnabled = false;
 
   constructor(private readonly options: BrowserBridgeOptions) {
-    this.browserSettings = new BrowserSettingsStore(options.settingsStore);
+    this.browserSettings = options.browserSettings;
     this.browserManager = new BrowserManager({
       log: options.log,
       onEvent: (sessionId, event) => {
