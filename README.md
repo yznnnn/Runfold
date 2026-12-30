@@ -38,29 +38,70 @@ Runfold 由标准 VS Code 扩展、React Webview 和自研的 TypeScript Agent C
 - **极简 Agent Core**：单个 `model -> tool calls -> tool results -> 继续` 循环，零第三方运行时依赖
 - **Pi 风格文件/命令工具**：`read_file`、`write_file`、`edit_file`、`run_command`，外加只读代码检索 `search_files`（文件名 glob + 内容正则）
 - **联网搜索**：`web_search`、`web_fetch` 两个只读工具，基于 DeepSeek Search / Fetch API，回答附带来源链接
-- **审批机制**：写文件与执行命令前弹出审批卡片，由用户允许或拒绝
+- **审批机制**：支持 `conservative`（人工询问）/ `ai`（AI 评审）/ `free`（非只读操作自动放行）三档权限，默认 `conservative` 下写文件与执行命令前弹出审批卡片
 - **模型可选**：内置 Mock 模型可离线演示完整链路；采用"协议适配器 + 厂商预设"架构，支持 OpenAI 兼容接口、OpenRouter 兼容接口、OpenAI Responses（ChatGPT 订阅 SIWC）与 Anthropic Messages 协议，预置 DeepSeek、MiniMax、Anthropic、OpenRouter、ChatGPT 订阅（SIWC）等厂商预设
 - **浏览器控制**：内置无头浏览器，Agent 可以打开网页、点击输入、读取页面结构，画面实时投射到独立的「浏览器」标签页
 - **技能与 MCP**：内置 `windows-shell` 等技能，支持 `/技能名` 手动加载；可启停 MCP 服务器并配置自定义 stdio MCP
-- **Webview 聊天 UI**：流式回复、工具卡片、审批卡片、设置抽屉（模型与能力管理）
+- **Webview 聊天 UI**：流式回复、工具卡片、审批卡片，以及编辑器区独立设置页（模型 / 能力 / 系统）
 - **会话管理**：每个会话是独立编辑器标签页，支持并排/拆分、历史列表、重命名、删除、自动标题与 JSONL 持久化
+- **多模式数据存储**：支持本地（local）、客户端（client）与中心服务端（server）三种模式，配置与会话可同步到中心服务
+- **办公文档与图形渲染**：`.docx` / `.xlsx` / `.pptx` 自定义编辑器与 `office_*` 文档工具；支持 `runfoldviz-*` 代码块图形渲染
+- **电脑桌面控制（可选）**：桌面画面投影与 `computer_*` 电脑操作工具，默认关闭，可在能力设置中开启
 - **多模态与导出**：单条消息最多附 4 张图片；对话可导出为可离线打开的独立 HTML
 - **语音输入**：输入框麦克风录音，经本地离线语音识别（sherpa-onnx WASM，模型按需下载）转写后插入光标处，全程不经过厂商接口
 - **本地测试环境（可选）**：Windows 本机与 Linux Docker（Ubuntu 26.04）两个 code-server 环境，端口分别为 41880 / 41881，密码均为 `123`；定义与脚本收束在 `dev/`，运行数据已加入 `.gitignore`，不随仓库分发
+
+## 整体架构
+
+Agent 的模型调用、工具执行和会话循环都运行在 VS Code 扩展宿主（Node.js）进程中；Webview 只做界面展示与消息收发，不直接访问 `vscode` 或 runtime。
+
+```mermaid
+flowchart TB
+  subgraph WEB["Webview（React，浏览器沙箱）"]
+    WV["@runfold/webview<br/>会话 / 历史 / 设置 / 浏览器与 Office 视图"]
+  end
+
+  subgraph EXT["Extension Host（Node.js 进程）"]
+    EXTAPP["vscode-extension（包名 runfold）<br/>组合根 + VS Code 适配：AgentHost / 面板 / 自定义编辑器"]
+    RT["@runfold/runtime<br/>纯 Node Harness：SessionManager / PromptRunner / TurnRecorder / 工具与领域服务"]
+    CORE["@runfold/core<br/>纯 TypeScript 循环：Session / Turn / Step、上下文治理、buildModelHistory"]
+    LLM["@runfold/llm<br/>模型协议适配器、厂商预设、SIWC 与模型目录"]
+    STORE["@runfold/storage<br/>JsonDocumentStore、原子文件读写、JSONL 与附件、HTTP 服务与远端同步"]
+  end
+
+  PROTO["@runfold/protocol<br/>跨边界纯数据类型契约"]
+  EXTS["外部系统<br/>模型厂商 API / MCP Server / 中心存储服务"]
+
+  WV <-->|"postMessage（UI 消息类型来自 protocol）"| EXTAPP
+  EXTAPP -->|"只从 runtime 根入口装配"| RT
+  RT --> CORE
+  RT --> LLM
+  RT --> STORE
+  CORE -. import type .-> LLM
+  PROTO -. "import type 复用内核数据类型" .-> CORE
+  LLM --> EXTS
+  STORE <-->|"client / server 模式 HTTP 同步"| EXTS
+```
+
+- **依赖收口**：`vscode-extension` 只依赖 `@runfold/runtime` 根入口、`@runfold/protocol` 类型和 `@runfold/webview` 根入口清单，禁止直接依赖 `core` / `llm` / `storage`。`runtime` 不依赖 `vscode`，通过 `AgentHost`、`PermissionGate` 等窄端口回调扩展壳。
+- **内核纯净**：`core` 不依赖 Node API 和第三方运行时，只做模型-工具循环；模型调用接口类型以 `import type` 引自 `@runfold/llm/contract`，编译后擦除。
+- **存储只管机制**：`storage` 负责原子写、JSON 文档读写队列、JSONL 解析、附件存取与远端字节搬运；厂商预设、SIWC 归一化和旧配置迁移在 runtime 配置层，模型历史重建在 core，写盘时机由 `TurnRecorder` 控制。
+- **消息协作**：`webview` 与 `runtime` 互不 import，界面消息类型放在 `protocol` 并在 runtime 消息路由入口做运行时校验；图形渲染运行在断网沙箱 iframe 中。
+- **运行模式边界**：`local` / `client` / `server` 决定数据与配置的存放和同步位置；三种模式下 Agent 循环都在当前扩展宿主中执行。架构边界由 `pnpm run test:architecture` 强制检查。
 
 ## 目录结构
 
 ```text
 packages/              # pnpm workspace，各包依赖与公共导出见各自 package.json
-  core/                # @runfold/core：纯 TypeScript Agent Core，零第三方依赖、不依赖 vscode
-    src/session/       # Session / Turn / Step：会话容器与模型-工具循环（消息回写、工具调度、审批、取消）
-    src/tool-registry.ts  # ToolRegistry 端口：内核只读列举与解析工具
+  core/                # @runfold/core：纯 TypeScript Agent Core，零第三方运行时与 Node API、不依赖 vscode
+    src/shared/        # 内核基础类型与窄端口（宿主、权限、交互、消息；模型契约类型 re-export 自 llm/contract）
     src/context/       # 上下文管理：token 估算、图片/工具结果治理、预算裁剪
-    src/llm/           # ModelClient 端口契约：循环核心只依赖该接口，不感知厂商协议
+    src/tool/          # ToolRegistry 端口、工具执行管线与纯文本编辑（text-edit）
+    src/session/       # Session / Turn / Step 循环、日志记录类型、上下文格式化与 buildModelHistory 回放重建
   runtime/             # @runfold/runtime：纯 Node Harness Runtime，不依赖 vscode 或具体宿主面板
     src/session/runtime/ # 会话注册与生命周期、消息路由、审批/提问/媒体交互、端口定义
     src/session/run/   # PromptRunner 单轮编排、TurnRecorder、标题生成、技能命令
-    src/tools/         # 能力组（core / web / browser / office / skills / mcp）与统一能力解析
+    src/tools/         # 能力组（core / web / browser / office / skills / mcp / computer）与统一能力解析
     src/browser/       # Playwright 浏览器会话、标签页/动作/ref 引擎（不含 VS Code 投影面板）
     src/mcp/           # MCP 连接、stdio 客户端、工具适配与内置 websearch server
     src/skills/        # 技能发现、解析、状态与工具封装
@@ -73,8 +114,10 @@ packages/              # pnpm workspace，各包依赖与公共导出见各自 p
     src/auth/siwc/     # ChatGPT 订阅 OAuth、令牌刷新与凭据存储适配
     src/catalog/       # 厂商预设与模型能力元数据
     src/provider-api/  # 上游模型目录与额度接口
-  protocol/            # @runfold/protocol：跨边界消息与 API 契约（跨进程、跨网络、跨宿主）
+    src/contract.ts    # 自包含模型契约（子入口 @runfold/llm/contract，供 core 纯类型引用）
+  protocol/            # @runfold/protocol：跨边界纯数据类型契约（仅 import type 引用 core）
   storage/             # @runfold/storage：纯 Node 文件/JSON 文档读写机制、会话日志/附件、实例模式、HTTP 服务与远端同步
+    src/core/          # 原子文件写入、内容无关 JsonDocumentStore、文件与路径安全校验
     src/session/store/ # 会话 JSONL、回放、附件与索引持久化
     src/server/        # 中心服务端 HTTP 路由与 /admin 管理页
     src/remote/        # 客户端 API 与资源/会话同步
@@ -182,15 +225,15 @@ docker run -d --name runfold-ubuntu26 -p 41881:8080 -v "${PWD}\release:/mnt/rele
 
 - **Mock 模式（默认）**：无需 API Key。发送任意消息会离线演示
   `read_file -> write_file -> edit_file -> run_command`，其中后三步需要点击“允许”审批。
-- **真实模型**：点击左侧 Runfold 会话视图标题栏的齿轮图标打开「设置」抽屉，在「模型」页选择厂商预设（`DeepSeek`、`MiniMax`、`Anthropic（Claude）`、`OpenAI 兼容接口`、`OpenRouter 兼容接口`、`ChatGPT 订阅（SIWC）`）：
+- **真实模型**：点击左侧 Runfold 会话历史视图标题栏的齿轮图标（或执行 `runfold.openSettings` 命令）在编辑器区打开设置页，在「模型」分类选择厂商预设（`DeepSeek`、`DeepSeek（Anthropic 兼容）`、`MiniMax`、`MiniMax（Anthropic 兼容）`、`Anthropic（Claude）`、`OpenAI 兼容接口`、`OpenRouter 兼容接口`、`ChatGPT 订阅（SIWC）`）：
   - 预设已内置默认 Base URL、模型、上下文窗口与视觉能力（如 DeepSeek 默认 `deepseek-flash`、MiniMax 默认 `MiniMax-M4`），切换后自动带出，仍可手动修改
   - 自定义网关可选择 `OpenAI 兼容接口` 并填写 Base URL / 模型，任何提供 `/chat/completions` 的服务都可用
   - `ChatGPT 订阅（SIWC）` 无需 API Key：点击「Continue with ChatGPT」在系统浏览器完成 OAuth 授权后，使用 ChatGPT 订阅额度调用 Responses API；模型列表随账号动态拉取，凭据保存在 `globalStorageUri/settings.json` 的 `secrets.siwc` 域，token 自动刷新
-  - API Key：与其他配置、技能、语音设置、会话历史一起保存在扩展专属数据目录（`globalStorageUri` 下的单个 `settings.json` 与配套目录），不写入源码；凭据为明文存储，注意保护该目录
+  - API Key：与其他配置、技能、语音设置、会话历史一起保存在扩展数据目录（默认位于 `globalStorageUri` 下，随运行模式和数据目录配置变化），不写入源码；凭据为明文存储，注意保护该目录
   - 模型接入层的分层设计（协议适配器 + 厂商预设）见 [docs/llm-providers.md](./docs/llm-providers.md)
 - **联网搜索**：设置中默认开启 `DeepSeek Search API`，使用独立的搜索 API Key（不回退复用模型 API Key）；未配置搜索 Key 时搜索工具自动禁用，并在设置页与工具清单说明原因
 - 设置、凭据与会话历史持久化在扩展数据目录，刷新页面或重启扩展宿主后可继续历史对话
-- 左侧 Runfold 面板只保留「会话历史」视图；标题栏除 `+` 新建会话、地球打开浏览器外，齿轮图标打开全高设置抽屉，抽屉内分「模型」「能力」两个 Tab，其中「能力」再按「工具」（浏览器控制开关 + 全部工具清单：核心、联网、浏览器、技能、MCP，标注启用状态与原因）「技能」（Skills）「MCP」（服务器与自定义 JSON 配置）三个子 Tab 管理；支持 ESC 或点击遮罩关闭
+- 左侧 Runfold 面板只保留「会话历史」视图；标题栏提供 `+` 新建会话、地球打开浏览器与齿轮打开设置三个入口。设置以编辑器区单例标签页打开（重复触发会聚焦已有标签），左侧分类导航分「模型」「能力」「系统」三栏：「能力」下设「工具」（按核心、联网、浏览器、电脑桌面、Office 文档、技能、MCP 七组展示启用状态与原因）、「技能」、「MCP」三个子 Tab；「系统」分类管理运行模式（local / client / server）、联网搜索、本地语音输入与局域网 HTTPS 证书
 - 点击历史会话会在中间编辑器区打开普通会话标签页，可并排/拆分多个会话，标签标题与会话标题同步
 - 会话标题由当前配置的模型根据首条用户消息自动生成（Mock 模式或生成失败时回退为首条消息摘要），也可在历史列表中手动重命名
 - 会话历史视图标题栏的 `+` 新建会话标签；历史项支持重命名、删除，删除会同步关闭对应标签
@@ -198,23 +241,27 @@ docker run -d --name runfold-ubuntu26 -p 41881:8080 -v "${PWD}\release:/mnt/rele
 
 ## 工具集
 
+内置核心与联网工具如下；此外 runtime 还会按能力装配浏览器（`browser_*`）、Office 文档（`office_*`）、技能加载（`load_skill`）、MCP 工具与默认关闭的电脑桌面（`computer_*`）工具。
+
 | 工具 | 作用 | 参数 | 需要审批 |
 | --- | --- | --- | --- |
-| `read_file` | 读取工作区文本文件，支持分段读取 | `path`，可选 `startLine` / `endLine` | 否 |
-| `search_files` | 按文件名 glob 与内容正则检索代码，返回 `路径:行号: 内容`；只传 `glob` 时返回文件列表；跳过 `node_modules`、`.git` 与二进制文件 | `glob`、`pattern` 至少一个，可选 `path` / `caseSensitive` / `maxResults` | 否 |
-| `write_file` | 创建或覆盖文件（完整内容） | `path`、`content` | 是 |
-| `edit_file` | 精确文本替换，`oldText` 必须唯一匹配 | `path`、`oldText`、`newText` | 是 |
-| `run_command` | 在工作区根目录执行 shell 命令 | `command`，可选 `timeoutMs` | 是 |
-| `web_search` | 搜索互联网，返回标题、URL、摘要与发布时间 | `query`，可选 `count`（默认 5） | 否 |
-| `web_fetch` | 抓取网页并返回 Markdown 正文 | `url`（仅限对话中出现过的 URL） | 否 |
+| `read_file` | 读取文本文件或图片文件，支持分段读取 | `path`，可选 `startLine` / `endLine` | 否（只读自动放行） |
+| `search_files` | 按文件名 glob 与内容正则检索代码，返回 `路径:行号: 内容`；只传 `glob` 时返回文件列表；跳过 `node_modules`、`.git` 与二进制文件 | `glob`、`pattern` 至少一个，可选 `path` / `caseSensitive` / `maxResults` | 否（只读自动放行） |
+| `write_file` | 创建或覆盖文件（完整内容） | `path`、`content` | 受权限挡位控制（默认 `conservative` 需要） |
+| `edit_file` | 精确文本替换，`oldText` 必须唯一匹配，兼容 CRLF | `path`、`oldText`、`newText` | 受权限挡位控制（默认 `conservative` 需要） |
+| `run_command` | 在工作区根目录执行 shell 命令 | `command`，可选 `timeoutMs` | 受权限挡位控制（默认 `conservative` 需要） |
+| `ask_user` | 向用户提出选择题以澄清需求或拍板决策，支持多选与自定义回答 | `questions`（1-4 题，每题 2-4 个选项） | 否 |
+| `load_skill` | 按名称加载技能正文与参考文件 | `name`，可选 `file` | 否（只读自动放行） |
+| `web_search` | 搜索互联网，返回标题、URL、摘要与发布时间 | `query`，可选 `count`（默认 5） | 否（只读自动放行） |
+| `web_fetch` | 抓取网页并返回正文 | `url`（仅限用户消息或搜索结果中出现过的 http/https URL） | 否（只读自动放行） |
 
 工具执行限制：
 
-- 只允许工作区内的相对路径，越界路径会被拒绝
-- 读取文件默认取前 500 行，单文件上限 512KB，拒绝二进制文件
-- 命令默认超时 60 秒、最长 300 秒，输出截断至 128K 字符
+- 文件与搜索路径支持绝对路径；相对路径基于当前工作区根目录解析，不强制限制在工作区内（`search_files` 的检索范围与命令工作目录仍以指定路径或工作区根目录为准）
+- `read_file` 单次最多返回 500 行；文件不超过 512KB 时可整文件读取，超过 512KB 时需显式指定 `startLine` / `endLine` 分段流式读取；除文本外还支持 PNG / JPEG / WebP / GIF 图片读取（图片输入需模型支持视觉）
+- `run_command` 默认超时 60 秒，允许范围 1–300 秒；输出过长时保留首尾（约 65% / 35%），最终返回文本上限为 48K 字符（底层字节缓冲头尾各保留 192KB）
 - `edit_file` 未匹配或多处匹配都会直接报错，不会修改文件
-- `search_files` 内容检索单文件上限 1MB、最多扫描 20000 个文件，默认最多返回 100 条（上限 500 条），超出时标记截断
+- `search_files` 内容检索单文件上限 1MB、最多扫描 20000 个文件，默认最多返回 100 条（上限 500 条），结果文本上限 20000 字符，超出时标记截断
 - 网页正文截断至 12000 字符；网页内容被视为不可信外部数据，不能触发审批绕过或工具调用
 
 ## 开发命令
@@ -244,11 +291,11 @@ node dev/windows/code-server.mjs --install-extension .\release\runfold-<version>
 这些原则既是实现时的取舍依据，也是判断一个改动该不该做的标准。
 
 1. **过程可见**：系统提示词、每一步的工具调用与结果、浏览器画面都留在会话里，可以回看、可以追溯。界面默认只展示进度与结果，需要时再展开细节。
-2. **Agent Core 与宿主解耦**：`packages/core` 不依赖 `vscode`，只通过 `AgentHost` 接口访问文件、命令与审批。
-3. **单循环**：`Turn` 负责模型调用、工具调用、结果回写与终止条件，没有额外编排层。
+2. **Agent Core 与宿主解耦**：`packages/core` 不依赖 `vscode` 与 Node API，只通过 `WorkspaceToolEnv`、`PermissionGate`、`InteractionPort` 等窄端口访问执行环境、权限与交互。
+3. **单循环**：`Turn` 循环推进原子 `Step`（模型请求、工具执行与结果回写在 Step 内完成，Step 定稿后才提交到会话历史），没有额外编排层。
 4. **工具是契约**：工具不仅提供能力，也承载权限、审批、路径安全和给模型的错误反馈。
 5. **小步演进**：一次只增加一个能运行、能验证的能力，并保持核心代码可读。
-6. **单向依赖与共享契约**：依赖方向为 `core ← protocol ← extension / webview`；UI 消息、能力快照与浏览器面板协议统一放在 `@runfold/protocol`，内核不承载界面协议，Webview 不直接引用扩展源码；跨包统一从包根导入（`@runfold/core`、`@runfold/protocol`）。
+6. **单向依赖与共享契约**：跨边界纯数据类型放在 `@runfold/protocol`（仅 `import type` 复用 `core` 数据类型）；`vscode-extension` 只从 `@runfold/runtime` 根入口接入运行时，不直接依赖 `core` / `llm` / `storage`；`storage` 只做存储机制、不依赖 `llm`；`webview` 与 `runtime` 互不引用、经消息协作。公共接口统一从包根入口导入（`@runfold/runtime`、`@runfold/protocol` 等，`llm` 额外开放纯类型契约子入口 `@runfold/llm/contract`）。
 
 ## Windows 注意事项
 
