@@ -1,13 +1,7 @@
-export interface SandboxPalette {
-  primary: string;
-  text: string;
-  muted: string;
-  success: string;
-  warning: string;
-  danger: string;
-  series: string[];
-  [key: string]: string | string[];
-}
+import { buildVisualPalette } from "../palette";
+import type { VisualPalette } from "../types";
+
+export type SandboxPalette = VisualPalette;
 
 export type SandboxBbox = [number, number, number, number];
 
@@ -17,6 +11,8 @@ export interface SandboxEngineContext {
   height: number;
   bbox: SandboxBbox;
   palette: SandboxPalette;
+  fontSize: number;
+  fontFamily: string;
   code: string;
   onChange: () => void;
 }
@@ -33,15 +29,7 @@ export interface SandboxEngineAdapter {
   create: (context: SandboxEngineContext) => SandboxEngineInstance | Promise<SandboxEngineInstance>;
 }
 
-const defaultPalette: SandboxPalette = {
-  primary: "#0e639c",
-  text: "#1f1f1f",
-  muted: "#6b6b6b",
-  success: "#388a34",
-  warning: "#bf8803",
-  danger: "#c72e2e",
-  series: ["#0066bf", "#2e7d32", "#ef6c00", "#8e24aa", "#00838f"],
-};
+const defaultPalette: SandboxPalette = buildVisualPalette("dark");
 
 const container = document.getElementById("board") as HTMLDivElement;
 const scriptNonce =
@@ -192,8 +180,8 @@ function sanitizePalette(value: unknown): SandboxPalette {
   if (!isRecord(value)) {
     return palette;
   }
-  for (const key of ["primary", "text", "muted", "success", "warning", "danger"] as const) {
-    if (typeof value[key] === "string" && value[key]) {
+  for (const [key, defaultValue] of Object.entries(defaultPalette)) {
+    if (typeof defaultValue === "string" && typeof value[key] === "string" && value[key]) {
       palette[key] = value[key];
     }
   }
@@ -394,7 +382,14 @@ export function startSandboxEngine(adapter: SandboxEngineAdapter): void {
     const height = clamp(requestedHeight ?? 360, 120, 720);
     const bbox = normalizeBbox(data.bbox);
     const palette = sanitizePalette(data.palette);
+    const fontSize = clamp(readNumber(data.fontSize) ?? 13, 9, 24);
+    const fontFamily =
+      typeof data.fontFamily === "string" && data.fontFamily.trim()
+        ? data.fontFamily
+        : '"Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif';
     const code = data.code;
+    document.body.style.fontSize = `${fontSize}px`;
+    document.body.style.fontFamily = fontFamily;
 
     const gen = ++generation;
     clearTrackedTimers();
@@ -412,6 +407,8 @@ export function startSandboxEngine(adapter: SandboxEngineAdapter): void {
         height,
         bbox,
         palette,
+        fontSize,
+        fontFamily,
         code,
         onChange: () => {
           if (instanceRef) {

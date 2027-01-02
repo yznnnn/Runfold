@@ -1,71 +1,80 @@
 import type { VisualPalette, VisualTheme } from "./types";
+import { buildVisualPalette } from "./palette";
 import { readColorScheme, useColorScheme } from "../theme/scheme";
-
-const FALLBACK_PALETTES: Record<VisualTheme, VisualPalette> = {
-  light: {
-    primary: "#0e639c",
-    text: "#1f1f1f",
-    muted: "#6b6b6b",
-    success: "#388a34",
-    warning: "#bf8803",
-    danger: "#c72e2e",
-    series: ["#0066bf", "#2e7d32", "#ef6c00", "#8e24aa", "#00838f"],
-  },
-  dark: {
-    primary: "#4fc1ff",
-    text: "#d4d4d4",
-    muted: "#9d9d9d",
-    success: "#73c991",
-    warning: "#cca700",
-    danger: "#f48771",
-    series: ["#4fc3f7", "#81c784", "#ffb74d", "#ba68c8", "#e57373"],
-  },
-};
 
 export function readVisualTheme(): VisualTheme {
   return readColorScheme();
 }
 
-/** 跟随宿主或独立视觉方案的明暗状态，供图形卡片响应主题切换 */
+/** 跟随宿主或独立视觉方案的明暗状态，供图形组件响应主题切换 */
 export function useVisualTheme(): VisualTheme {
   return useColorScheme();
 }
 
-function readCssColor(style: CSSStyleDeclaration, variable: string, fallback: string): string {
+function readCssColor(style: CSSStyleDeclaration, variable: string): string {
   const value = style.getPropertyValue(variable).trim();
   if (!value || value.startsWith("var(") || value === "transparent") {
-    return fallback;
+    return "";
   }
   return value;
 }
 
-/** 优先读 --rf-* 令牌，再回退 --vscode-*，供 JS 沙箱引擎注入 PALETTE */
-function readTokenColor(style: CSSStyleDeclaration, token: string, vscodeVar: string, fallback: string): string {
-  return readCssColor(style, token, readCssColor(style, vscodeVar, fallback));
+export interface VisualTypography {
+  /** 会话正文字号（px 数值） */
+  fontSize: number;
+  /** 会话正文无衬线字体栈 */
+  fontFamily: string;
 }
 
-/** 从宿主 CSS 变量读取当前主题色板，供 JS 沙箱引擎注入 PALETTE */
-export function readVisualPalette(theme: VisualTheme, element?: Element | null): VisualPalette {
-  const fallback = FALLBACK_PALETTES[theme];
+/** 读取图形容器继承到的会话正文字体与字号，保证图内文字大小与聊天一致 */
+export function readVisualTypography(element?: Element | null): VisualTypography {
+  const fallback: VisualTypography = {
+    fontSize: 13,
+    fontFamily: '"Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
+  };
   if (typeof window === "undefined" || typeof document === "undefined") {
     return fallback;
   }
+  const style = window.getComputedStyle(element ?? document.body);
+  const parsed = Number.parseFloat(style.fontSize);
+  return {
+    fontSize: Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 10) / 10 : fallback.fontSize,
+    fontFamily: style.fontFamily.trim() || fallback.fontFamily,
+  };
+}
+
+/**
+ * 读取当前会话视觉色板（所有 visual 渲染器与沙箱 PALETTE 的统一来源）：
+ * 以 VS Code 实际注入在元素上的 --vscode-* 编辑器色为基础，交给 buildVisualPalette 统一派生；
+ * 独立视觉方案（根节点 data-rf-theme 非空）优先消费 --rf-* 令牌覆盖值。
+ */
+export function readVisualPalette(theme: VisualTheme, element?: Element | null): VisualPalette {
+  if (typeof window === "undefined" || typeof document === "undefined") {
+    return buildVisualPalette(theme);
+  }
   const target = element ?? document.body;
   const style = window.getComputedStyle(target);
-  const series = [
-    readTokenColor(style, "--rf-chart-1", "--vscode-terminal-ansiBlue", fallback.series[0]!),
-    readTokenColor(style, "--rf-chart-2", "--vscode-terminal-ansiGreen", fallback.series[1]!),
-    readTokenColor(style, "--rf-chart-3", "--vscode-terminal-ansiYellow", fallback.series[2]!),
-    readTokenColor(style, "--rf-chart-4", "--vscode-terminal-ansiMagenta", fallback.series[3]!),
-    readTokenColor(style, "--rf-chart-5", "--vscode-terminal-ansiCyan", fallback.series[4]!),
-  ];
-  return {
-    primary: readTokenColor(style, "--rf-primary", "--vscode-button-background", fallback.primary),
-    text: readTokenColor(style, "--rf-text", "--vscode-foreground", fallback.text),
-    muted: readTokenColor(style, "--rf-text-muted", "--vscode-descriptionForeground", fallback.muted),
-    success: readTokenColor(style, "--rf-success", "--vscode-testing-iconPassed", fallback.success),
-    warning: readTokenColor(style, "--rf-warning", "--vscode-editorWarning-foreground", fallback.warning),
-    danger: readTokenColor(style, "--rf-danger", "--vscode-errorForeground", fallback.danger),
-    series,
+  const customScheme = Boolean(document.documentElement.getAttribute("data-rf-theme"));
+  const pick = (token: string, vscodeVar: string, fallbackVar = ""): string => {
+    const tokenValue = readCssColor(style, token);
+    const vscodeValue = readCssColor(style, vscodeVar);
+    const fallbackValue = fallbackVar ? readCssColor(style, fallbackVar) : "";
+    if (customScheme) {
+      return tokenValue || vscodeValue || fallbackValue;
+    }
+    return vscodeValue || fallbackValue || tokenValue;
   };
+  return buildVisualPalette(theme, {
+    background: pick("--rf-bg", "--vscode-editor-background"),
+    surface: pick("--rf-surface", "--vscode-editorWidget-background", "--vscode-editor-background"),
+    text: pick("--rf-text", "--vscode-editor-foreground", "--vscode-foreground"),
+    muted: pick("--rf-text-muted", "--vscode-descriptionForeground"),
+    // 链接前景色天然为「在编辑器底色上高对比可读」而设计，比深蓝按钮底色更适合做图形主色与节点描边
+    primary: customScheme
+      ? pick("--rf-primary", "--vscode-button-background")
+      : readCssColor(style, "--vscode-textLink-foreground") || pick("--rf-primary", "--vscode-button-background"),
+    success: pick("--rf-success", "--vscode-testing-iconPassed"),
+    warning: pick("--rf-warning", "--vscode-editorWarning-foreground"),
+    danger: pick("--rf-danger", "--vscode-errorForeground"),
+  });
 }

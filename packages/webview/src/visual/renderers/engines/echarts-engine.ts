@@ -1,13 +1,17 @@
 import * as echarts from "echarts";
 import type { SandboxEngineAdapter, SandboxPalette } from "../sandbox-client";
 
-function buildTheme(palette: SandboxPalette): Record<string, unknown> {
+function buildTheme(
+  palette: SandboxPalette,
+  fontSize: number,
+  fontFamily: string,
+): Record<string, unknown> {
   const axis = {
-    axisLine: { lineStyle: { color: palette.muted } },
-    axisTick: { lineStyle: { color: palette.muted } },
-    axisLabel: { color: palette.muted },
-    nameTextStyle: { color: palette.text },
-    splitLine: { lineStyle: { color: palette.muted, opacity: 0.2 } },
+    axisLine: { lineStyle: { color: palette.line } },
+    axisTick: { lineStyle: { color: palette.line } },
+    axisLabel: { color: palette.muted, fontSize },
+    nameTextStyle: { color: palette.text, fontSize },
+    splitLine: { lineStyle: { color: palette.border } },
     splitArea: { areaStyle: { color: ["transparent"] } },
   };
   return {
@@ -15,16 +19,22 @@ function buildTheme(palette: SandboxPalette): Record<string, unknown> {
     backgroundColor: "transparent",
     textStyle: {
       color: palette.text,
-      fontFamily:
-        '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
+      fontSize,
+      fontFamily,
     },
     title: {
-      textStyle: { color: palette.text },
-      subtextStyle: { color: palette.muted },
+      textStyle: { color: palette.text, fontSize },
+      subtextStyle: { color: palette.muted, fontSize },
     },
     legend: {
-      textStyle: { color: palette.text },
-      pageTextStyle: { color: palette.text },
+      textStyle: { color: palette.text, fontSize },
+      pageTextStyle: { color: palette.muted, fontSize },
+    },
+    tooltip: {
+      backgroundColor: palette.surface,
+      borderColor: palette.border,
+      textStyle: { color: palette.text, fontSize, fontFamily },
+      axisPointer: { lineStyle: { color: palette.line } },
     },
     categoryAxis: axis,
     valueAxis: axis,
@@ -68,11 +78,15 @@ export const echartsEngine: SandboxEngineAdapter = {
     container.style.width = `${context.width}px`;
     container.style.height = `${context.height}px`;
     container.style.background = "transparent";
-    const chart = echarts.init(container, buildTheme(context.palette) as never, {
-      renderer: "svg",
-      width: context.width,
-      height: context.height,
-    });
+    const chart = echarts.init(
+      container,
+      buildTheme(context.palette, context.fontSize, context.fontFamily) as never,
+      {
+        renderer: "svg",
+        width: context.width,
+        height: context.height,
+      },
+    );
     const originalSetOption = chart.setOption.bind(chart);
     (chart as unknown as { setOption: (...args: unknown[]) => unknown }).setOption = (
       option: unknown,

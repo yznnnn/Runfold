@@ -6,16 +6,16 @@
 | --- | --- |
 | `cy` | 已初始化、带主题默认样式的 Cytoscape 实例，直接 `cy.add(...)`、`cy.layout(...).run()` |
 | `cytoscape` | Cytoscape 库函数（一般不需要重新初始化） |
-| `PALETTE` | 当前主题色板：`primary`、`text`、`muted`、`success`、`warning`、`danger`、`series` |
+| `PALETTE` | 当前统一色板：`primary`、`text`、`muted`、`background`、`surface`、`line`、`nodeFill`、`nodeBorder`、`border`、`success`、`warning`、`danger`、`series`（8 色数组） |
 | `container` | 画布容器 DOM（一般不需要直接操作） |
 
 不要调用 `cytoscape({ ... })` 新建实例；高度用头部注释 `// @height 380` 指定，默认 `360`。
 
 ## 默认样式与数据字段
 
-- 节点：圆角矩形，默认背景 `PALETTE.primary`、文字白色；**必须提供 `label`**（`data.label`）；
-- 节点数据支持可选字段：`color`（背景色）、`textColor`（文字色）、`shape`（如 `ellipse`、`diamond`、`hexagon`）；
-- 边：默认带箭头、颜色 `PALETTE.muted`，数据支持 `label`、`color`、`textColor`；
+- 节点：圆角矩形，默认背景 `PALETTE.nodeFill`、描边 `PALETTE.nodeBorder`、文字 `PALETTE.text`（与 Mermaid/DOT 节点风格一致）；**必须提供 `label`**（`data.label`）；
+- 节点数据支持可选字段：`color`（实心背景色，标签文字自动按底色亮度取黑/白）、`textColor`（手动覆盖文字色）、`shape`（如 `ellipse`、`diamond`、`hexagon`）；仅在需要按类别着色时给节点设置 `color`；
+- 边：默认带箭头、颜色 `PALETTE.line`、标签色 `PALETTE.muted`，数据支持 `label`、`color`、`textColor`；
 - 内置样式类：`.highlight`（高亮边框与连线）、`.dimmed`（半透明弱化）；
 - 宿主默认布局：模型未显式布局时自动使用 `breadthfirst`；也可以自己调用布局：
 

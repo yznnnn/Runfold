@@ -12,7 +12,7 @@ node [color="PALETTE.primary", shape=box];
 hub [style=filled, fillcolor="PALETTE.series[1]", fontcolor="PALETTE.text"];
 ```
 
-可用占位符：`PALETTE.primary`、`PALETTE.text`、`PALETTE.muted`、`PALETTE.success`、`PALETTE.warning`、`PALETTE.danger`、`PALETTE.series[0]`–`PALETTE.series[4]`。
+可用占位符：统一色板的全部字段 `PALETTE.primary`、`PALETTE.text`、`PALETTE.muted`、`PALETTE.background`、`PALETTE.surface`、`PALETTE.line`、`PALETTE.nodeFill`、`PALETTE.nodeBorder`、`PALETTE.border`、`PALETTE.success`、`PALETTE.warning`、`PALETTE.danger` 以及 `PALETTE.series[0]`–`PALETTE.series[7]`。实心强调节点若使用亮色 `fillcolor`（如 `PALETTE.series[1]`），建议同时写 `fontcolor` 保证文字对比度。
 
 ## 常用语法
 

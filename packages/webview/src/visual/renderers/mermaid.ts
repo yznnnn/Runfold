@@ -1,4 +1,6 @@
 import { getVisualAssetUrl } from "../asset-url";
+import { buildMermaidThemeVariables } from "../mermaid-theme";
+import { readVisualTypography } from "../theme";
 import type { MountResult, RenderContext, VisualRenderer } from "../types";
 
 interface MermaidRenderResult {
@@ -65,13 +67,19 @@ async function mount(
     throw abortError();
   }
 
+  const typography = readVisualTypography(container);
   const id = `runfold-mermaid-${++renderSequence}`;
   mermaid.initialize({
     startOnLoad: false,
     securityLevel: "strict",
-    theme: ctx.theme === "dark" ? "dark" : "default",
-    fontFamily:
-      '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
+    theme: "base",
+    fontSize: `${typography.fontSize}px`,
+    fontFamily: typography.fontFamily,
+    themeVariables: {
+      ...buildMermaidThemeVariables(ctx.palette, ctx.theme),
+      fontSize: `${typography.fontSize}px`,
+      fontFamily: typography.fontFamily,
+    },
   });
 
   let snapshot: string | null = null;
@@ -87,7 +95,15 @@ async function mount(
     wrapper.innerHTML = result.svg;
     const svg = wrapper.querySelector("svg");
     if (svg) {
-      svg.style.maxWidth = "100%";
+      // 保留 Mermaid 固有 max-width 上限（不放大超过自然宽度），窄屏时按 100% 收缩，避免文字被拉伸放大
+      if (!svg.style.maxWidth) {
+        const viewBoxWidth = svg.getAttribute("viewBox")?.trim().split(/[\s,]+/)[2];
+        const naturalWidth = Number.parseFloat(viewBoxWidth ?? "");
+        if (Number.isFinite(naturalWidth) && naturalWidth > 0) {
+          svg.style.maxWidth = `${naturalWidth}px`;
+        }
+      }
+      svg.style.width = "100%";
       svg.style.height = "auto";
       svg.setAttribute("role", "img");
     }

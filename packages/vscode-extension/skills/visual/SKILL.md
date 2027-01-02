@@ -33,8 +33,8 @@ metadata:
    - JSXGraph 不要调用 `JXG.JSXGraph.initBoard`，也不要重复创建坐标轴；画板 `board`、`JXG`、`PALETTE` 已注入；
    - Cytoscape 不要重新 `cytoscape({...})`，直接使用注入的 `cy`；ECharts 不要调用 `echarts.init`，直接使用 `chart.setOption(...)`；Three.js 不要新建 `WebGLRenderer`，直接向 `scene` 添加对象并使用注入的 `camera` / `controls`。
 3. **配色跟随主题**：
-   - JS 沙箱引擎使用注入的 `PALETTE`：`PALETTE.primary`、`PALETTE.text`、`PALETTE.muted`、`PALETTE.success`、`PALETTE.warning`、`PALETTE.danger`、`PALETTE.series`（5 色数组）；不要硬编码黑白背景；
-   - Graphviz DOT 可在带引号的属性值中写 `PALETTE.primary`、`PALETTE.series[0]` 等占位符（如 `color="PALETTE.primary"`），宿主渲染前会替换为当前主题实际色值；未写的默认字体与线条色也会自动适配主题。
+   - 所有 visual 类型共用宿主统一派生的色板：JS 沙箱引擎使用注入的 `PALETTE`，可用 `PALETTE.primary`（主强调色）、`PALETTE.text`（主文字）、`PALETTE.muted`（次级文字）、`PALETTE.background`（画布底色）、`PALETTE.surface`（表面底色）、`PALETTE.line`（连线色）、`PALETTE.nodeFill` / `PALETTE.nodeBorder`（节点默认填充/描边）、`PALETTE.border`（细网格线）、`PALETTE.success` / `PALETTE.warning` / `PALETTE.danger`、`PALETTE.series`（8 色分类色数组）；不要硬编码黑白背景或文字色；
+   - Graphviz DOT 可在带引号的属性值中写上述 `PALETTE.*` 占位符（如 `color="PALETTE.line"`、`fillcolor="PALETTE.nodeFill"`），宿主渲染前会替换为当前主题实际色值；未写的默认节点底色/描边/连线/字号也会自动适配主题。
 4. **安全红线**：禁止 `import` / `require` / `fetch` / `XMLHttpRequest` / `WebSocket` / 外链脚本或图片 URL；禁止访问 `parent` / `top`；禁止无界 `while` 循环，迭代一律用有限次数 `for`。
 5. **篇幅简洁**：单个图形建议控制在 60 行以内，聚焦表达核心关系，不要堆叠无关元素。
 6. **可选头部注释**（写在代码最前面，不写则用默认值）：

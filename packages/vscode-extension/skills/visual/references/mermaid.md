@@ -1,6 +1,6 @@
 # Mermaid 图形参考
 
-使用语言标签 `runfoldViz-mermaid`，围栏内直接写原生 Mermaid DSL。宿主以 `securityLevel: "strict"`、`startOnLoad: false` 渲染，并按当前明暗主题自动选择主题色，不需要也不应写 `%%{init: ...}%%`、`%%{theme}%%` 或自定义背景色。
+使用语言标签 `runfoldViz-mermaid`，围栏内直接写原生 Mermaid DSL。宿主以 `securityLevel: "strict"`、`startOnLoad: false` 渲染，并通过 `theme: "base"` 注入与会话主题一致的节点、连线、箭头与标签配色；不需要也不应写 `%%{init: ...}%%`、`%%{theme}%%`、自定义背景色或逐节点覆盖配色。
 
 ## 常用图类型与语法
 

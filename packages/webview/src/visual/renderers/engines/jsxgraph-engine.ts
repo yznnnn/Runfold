@@ -27,14 +27,18 @@ interface JxgGlobal {
 }
 
 /** 将当前主题色板写入 JSXGraph 全局默认项，避免未显式指定颜色的坐标轴/文字/滑块在深色主题下不可读 */
-function applyThemeOptions(optionsRoot: Record<string, any>, palette: SandboxPalette): void {
+function applyThemeOptions(
+  optionsRoot: Record<string, any>,
+  palette: SandboxPalette,
+  fontSize: number,
+): void {
   const defaultAxes = optionsRoot.board?.defaultAxes;
   if (defaultAxes) {
     for (const key of ["x", "y"] as const) {
       const ticks = defaultAxes[key]?.ticks;
       if (ticks) {
-        ticks.strokeColor = palette.muted;
-        ticks.highlightStrokeColor = palette.muted;
+        ticks.strokeColor = palette.line;
+        ticks.highlightStrokeColor = palette.text;
         ticks.strokeOpacity = 1;
         ticks.minorHeight = 5;
         ticks.majorHeight = 10;
@@ -47,12 +51,20 @@ function applyThemeOptions(optionsRoot: Record<string, any>, palette: SandboxPal
   if (optionsRoot.text) {
     optionsRoot.text.strokeColor = palette.text;
     optionsRoot.text.highlightStrokeColor = palette.text;
+    optionsRoot.text.fontSize = fontSize;
     // 使用 SVG <text> 渲染文字，保证静态 SVG 快照与导出 HTML 完整保留标签
     optionsRoot.text.display = "internal";
   }
   if (optionsRoot.label) {
     optionsRoot.label.strokeColor = palette.text;
     optionsRoot.label.highlightStrokeColor = palette.text;
+  }
+  if (optionsRoot.point) {
+    optionsRoot.point.strokeColor = palette.primary;
+    optionsRoot.point.fillColor = palette.primary;
+  }
+  if (optionsRoot.line) {
+    optionsRoot.line.strokeColor = palette.line;
   }
   const slider = optionsRoot.slider;
   if (slider) {
@@ -110,14 +122,14 @@ export const jsxgraphEngine: SandboxEngineAdapter = {
     // 每次沙箱实例使用唯一画板 id，使导出的多张 SVG 快照内部 id 不冲突
     const boardContainerId = `runfold-jxg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     container.id = boardContainerId;
-    applyThemeOptions(JXG.Options, context.palette);
+    applyThemeOptions(JXG.Options, context.palette, context.fontSize);
     // 模型若自行创建 axis，则关闭宿主默认坐标轴，避免双坐标轴与重复刻度
     const hasCustomAxes = /\.create\s*\(\s*['"`]axis['"`]/i.test(stripComments(context.code));
     const board = JXG.JSXGraph.initBoard(boardContainerId, {
       boundingbox: [...context.bbox] as SandboxBbox,
       axis: hasCustomAxes
         ? false
-        : { strokeColor: context.palette.muted, fillColor: context.palette.muted },
+        : { strokeColor: context.palette.line, fillColor: context.palette.muted },
       grid: false,
       showCopyright: false,
       showNavigation: false,

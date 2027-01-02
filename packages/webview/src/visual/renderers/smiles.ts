@@ -1,5 +1,6 @@
 import { getVisualAssetUrl } from "../asset-url";
 import { parseHeaderMeta } from "../header-meta";
+import { readVisualTypography } from "../theme";
 import type { MountResult, RenderContext, VisualPalette, VisualRenderer } from "../types";
 
 interface SmilesDrawerInstance {
@@ -100,22 +101,25 @@ function parseSmiles(api: SmilesDrawerApi, smiles: string): Promise<unknown> {
   });
 }
 
+/** 元素配色沿用化学惯例（O 红 / N 蓝 / S 黄 / 卤素绿 / P、Br 橙），色值取自统一色板以保证明暗可读性 */
 function buildTheme(palette: VisualPalette): Record<string, string> {
+  const series = palette.series;
+  const orange = series[1] ?? palette.primary;
   return {
     FOREGROUND: palette.text,
     BACKGROUND: "transparent",
     C: palette.text,
     H: palette.muted,
-    O: "#e74c3c",
-    N: "#3498db",
-    F: "#27ae60",
-    CL: "#16a085",
-    BR: "#d35400",
-    I: "#8e44ad",
-    P: "#d35400",
-    S: "#f1c40f",
-    B: "#e67e22",
-    SI: "#e67e22",
+    O: palette.danger,
+    N: series[0] ?? palette.primary,
+    F: palette.success,
+    CL: palette.success,
+    BR: orange,
+    I: series[3] ?? palette.primary,
+    P: orange,
+    S: palette.warning,
+    B: orange,
+    SI: orange,
   };
 }
 
@@ -169,7 +173,7 @@ async function mount(
       fontSizeLarge: 12,
       fontSizeSmall: 4,
       compactDrawing: true,
-      fontFamily: 'Arial, Helvetica, "PingFang SC", "Microsoft YaHei", sans-serif',
+      fontFamily: readVisualTypography(container).fontFamily,
       themes: { light: theme, dark: theme },
     });
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg") as SVGSVGElement;

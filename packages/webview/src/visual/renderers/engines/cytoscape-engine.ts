@@ -1,18 +1,17 @@
 import cytoscape from "cytoscape";
+import { contrastTextColor } from "../../palette";
 import type { SandboxEngineAdapter, SandboxPalette } from "../sandbox-client";
 
-function buildStyle(palette: SandboxPalette): unknown[] {
+function buildStyle(palette: SandboxPalette, fontSize: number, fontFamily: string): unknown[] {
   return [
     {
       selector: "node",
       style: {
-        "background-color": palette.primary,
-        "background-opacity": 0.92,
-        color: "#ffffff",
+        "background-color": palette.nodeFill,
+        color: palette.text,
         label: "data(label)",
-        "font-size": 13,
-        "font-family":
-          '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
+        "font-size": fontSize,
+        "font-family": fontFamily,
         "text-valign": "center",
         "text-halign": "center",
         "text-wrap": "wrap",
@@ -21,13 +20,18 @@ function buildStyle(palette: SandboxPalette): unknown[] {
         height: 46,
         padding: "8px",
         shape: "round-rectangle",
-        "border-width": 0,
+        "border-width": 1.5,
+        "border-color": palette.nodeBorder,
         "overlay-opacity": 0,
       },
     },
     {
       selector: "node[color]",
-      style: { "background-color": "data(color)" },
+      style: {
+        "background-color": "data(color)",
+        color: (ele: { data: (key: string) => unknown }) =>
+          contrastTextColor(String(ele.data("color") || "")),
+      },
     },
     {
       selector: "node[textColor]",
@@ -41,17 +45,17 @@ function buildStyle(palette: SandboxPalette): unknown[] {
       selector: "edge",
       style: {
         "curve-style": "bezier",
-        "line-color": palette.muted,
-        "target-arrow-color": palette.muted,
+        "line-color": palette.line,
+        "target-arrow-color": palette.line,
         "target-arrow-shape": "triangle",
         width: 1.6,
         label: "data(label)",
-        "font-size": 11,
-        "font-family":
-          '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
-        color: palette.text,
-        "text-background-color": "transparent",
-        "text-background-opacity": 0,
+        "font-size": Math.max(10, Math.round(fontSize - 1)),
+        "font-family": fontFamily,
+        color: palette.muted,
+        "text-background-color": palette.background,
+        "text-background-opacity": 0.88,
+        "text-background-padding": 3,
         "text-rotation": "autorotate",
         "text-margin-y": -8,
         "overlay-opacity": 0,
@@ -71,17 +75,17 @@ function buildStyle(palette: SandboxPalette): unknown[] {
     {
       selector: ":selected",
       style: {
-        "border-width": 3,
-        "border-color": palette.warning,
+        "border-width": 2.5,
+        "border-color": palette.primary,
       },
     },
     {
       selector: ".highlight",
       style: {
-        "border-width": 3,
-        "border-color": palette.warning,
-        "line-color": palette.warning,
-        "target-arrow-color": palette.warning,
+        "border-width": 2.5,
+        "border-color": palette.primary,
+        "line-color": palette.primary,
+        "target-arrow-color": palette.primary,
       },
     },
     {
@@ -101,7 +105,7 @@ export const cytoscapeEngine: SandboxEngineAdapter = {
     const cy = cytoscape({
       container,
       elements: [],
-      style: buildStyle(context.palette) as never,
+      style: buildStyle(context.palette, context.fontSize, context.fontFamily) as never,
       layout: { name: "preset" },
       pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
       minZoom: 0.2,

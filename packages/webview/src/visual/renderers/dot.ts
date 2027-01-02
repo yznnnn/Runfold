@@ -1,4 +1,5 @@
 import { getVisualAssetUrl } from "../asset-url";
+import { readVisualTypography, type VisualTypography } from "../theme";
 import type { MountResult, RenderContext, VisualPalette, VisualRenderer } from "../types";
 
 interface GraphvizInstance {
@@ -54,23 +55,32 @@ function replacePaletteTokens(code: string, palette: VisualPalette): string {
       const value = series[Number(index) % series.length];
       return value ?? palette.primary;
     })
-    .replace(/\bPALETTE\.(primary|text|muted|success|warning|danger)\b/g, (_match, key: string) => {
+    .replace(/\bPALETTE\.([a-zA-Z]+)\b/g, (_match, key: string) => {
+      if (key === "series") {
+        return _match;
+      }
       const value = palette[key];
       return typeof value === "string" ? value : palette.text;
     });
 }
 
-/** 向图定义首行注入主题默认属性，模型未显式指定的字体/线条/文字色自动跟随明暗主题 */
-function injectThemeDefaults(code: string, palette: VisualPalette): string {
+/** 向图定义首行注入主题默认属性，模型未显式指定的字号/线条/文字色自动跟随会话字体与明暗主题 */
+function injectThemeDefaults(
+  code: string,
+  palette: VisualPalette,
+  typography: VisualTypography,
+): string {
   const match = /\b((?:strict\s+)?(?:di)?graph)(?:\s+[^\{;]*)?\{/i.exec(code);
   if (!match) {
     return code;
   }
+  // DOT 字号单位为 pt，SVG 坐标按 1pt=1.333px 换算，与容器内 px 字号保持一致
+  const fontSizePt = (typography.fontSize * 0.75).toFixed(2);
   const insertAt = match.index + match[0].length;
   const defaults =
-    `\n  graph [bgcolor="transparent", fontname="Helvetica", fontcolor="${palette.text}"];` +
-    `\n  node [fontname="Helvetica", fontcolor="${palette.text}", color="${palette.muted}"];` +
-    `\n  edge [fontname="Helvetica", fontcolor="${palette.muted}", color="${palette.muted}"];\n`;
+    `\n  graph [bgcolor="transparent", fontname="Helvetica", fontsize="${fontSizePt}", fontcolor="${palette.text}"];` +
+    `\n  node [fontname="Helvetica", fontsize="${fontSizePt}", fontcolor="${palette.text}", color="${palette.nodeBorder}", fillcolor="${palette.nodeFill}"];` +
+    `\n  edge [fontname="Helvetica", fontsize="${fontSizePt}", fontcolor="${palette.muted}", color="${palette.line}"];\n`;
   return code.slice(0, insertAt) + defaults + code.slice(insertAt);
 }
 
@@ -126,7 +136,11 @@ async function mount(
   let wrapper: HTMLDivElement | null = null;
   let snapshot: string | null = null;
   try {
-    const source = injectThemeDefaults(replacePaletteTokens(code, ctx.palette), ctx.palette);
+    const source = injectThemeDefaults(
+      replacePaletteTokens(code, ctx.palette),
+      ctx.palette,
+      readVisualTypography(container),
+    );
     const svg = graphviz.dot(source);
     if (ctx.signal.aborted) {
       throw abortError();

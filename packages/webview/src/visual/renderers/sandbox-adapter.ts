@@ -1,5 +1,6 @@
 import { getVisualAssetUrl } from "../asset-url";
 import { parseHeaderMeta } from "../header-meta";
+import { readVisualTypography } from "../theme";
 import type { MountResult, RenderContext, VisualRenderer } from "../types";
 
 const READY_TIMEOUT_MS = 15_000;
@@ -155,11 +156,14 @@ export function createSandboxRenderer(config: SandboxRendererConfig): VisualRend
 
       const sendRender = (): void => {
         const width = Math.max(120, measureWidth() || initialWidth);
+        const typography = readVisualTypography(container);
         lastWidth = width;
         post({
           type: "render",
           code,
           palette: ctx.palette,
+          fontSize: typography.fontSize,
+          fontFamily: typography.fontFamily,
           width,
           height: meta.height,
           bbox: meta.bbox,

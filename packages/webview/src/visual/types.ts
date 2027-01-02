@@ -1,12 +1,35 @@
 export type VisualTheme = "dark" | "light";
 
+/** 统一视觉色板：所有 visual 渲染器与沙箱 PALETTE 共用同一组语义色令牌 */
 export type VisualPalette = {
+  /** 主强调色（链接/高亮色） */
   primary: string;
+  /** 主文字色（fg） */
   text: string;
+  /** 次级文字/弱化标签色 */
   muted: string;
+  /** 会话画布背景色（bg） */
+  background: string;
+  /** 编辑器控件表面底色 */
+  surface: string;
+  /** 连线/边线色（含箭头） */
+  line: string;
+  /** 默认节点填充色 */
+  nodeFill: string;
+  /** 默认节点描边色 */
+  nodeBorder: string;
+  /** 网格/细分割线色 */
+  border: string;
+  /** 分组/子图底色 */
+  clusterBkg: string;
+  /** 分组/子图边框色 */
+  clusterBorder: string;
+  /** 连线标签底色 */
+  edgeLabelBkg: string;
   success: string;
   warning: string;
   danger: string;
+  /** 分类色序列（8 色） */
   series: string[];
   [key: string]: string | string[];
 };
