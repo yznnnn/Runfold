@@ -110,9 +110,10 @@
 
 .composer-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px 6px;
 }
 
 .composer-left,
@@ -122,11 +123,45 @@
   gap: 4px;
 }
 
+.composer-left {
+  flex: 0 0 auto;
+}
+
 .composer-right {
   flex: 1 1 auto;
   min-width: 0;
   justify-content: flex-end;
   gap: 4px;
+}
+
+.composer-model-wrap.composer-permission-wrap {
+  flex: 0 0 auto;
+}
+
+/* 窄宽度时右组整体下沉为独立整行，两端分布避免互相挤压叠盖 */
+@container composer (max-width: 560px) {
+  .composer-left,
+  .composer-right {
+    flex: 1 1 100%;
+  }
+
+  .composer-right {
+    justify-content: space-between;
+  }
+}
+
+/* 极窄宽度再进一步收起次级文字，保证单行不溢出，完整信息仍可在 tooltip 查看 */
+@container composer (max-width: 380px) {
+  .composer-context .composer-chip-speed,
+  .composer-context .composer-chip-sep {
+    display: none;
+  }
+}
+
+@container composer (max-width: 300px) {
+  .composer-model-quota {
+    display: none;
+  }
 }
 
 .composer-model {

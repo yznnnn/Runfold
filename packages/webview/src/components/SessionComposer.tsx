@@ -338,6 +338,9 @@ export function SessionComposer({
 
   const activeSource = sources.find((source) => source.active);
   const activeQuota = activeSource?.quota;
+  const compactQuota = activeQuota?.startsWith("余额 ")
+    ? activeQuota.slice(3)
+    : activeQuota;
   const activeParams = formatParamSummary(activeSource?.params);
   const speedText =
     usage.speed !== undefined ? formatTokenSpeed(usage.speed) : "";
@@ -650,7 +653,7 @@ export function SessionComposer({
                     <span
                       className={`composer-model-quota${activeQuota.endsWith("（不可用）") ? " unavailable" : ""}`}
                     >
-                      · {activeQuota}
+                      · {compactQuota}
                     </span>
                   )}
                   <svg
@@ -705,7 +708,7 @@ export function SessionComposer({
                 )}
               </div>
             )}
-            <div className="composer-model-wrap" ref={modePickerRef}>
+            <div className="composer-model-wrap composer-permission-wrap" ref={modePickerRef}>
               <button
                 type="button"
                 className={`composer-model composer-model-button permission-mode-button permission-mode-${permissionMode}`}

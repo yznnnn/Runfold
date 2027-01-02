@@ -876,6 +876,7 @@ button.ask-user-option:hover {
 }
 
 .composer {
+  container: composer / inline-size;
   margin: 0 10px 8px;
   padding: 8px 8px 6px;
   border-radius: 14px;
