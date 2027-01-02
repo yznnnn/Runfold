@@ -13,10 +13,21 @@ interface FileRefChipProps {
   label?: ReactNode;
   title?: string;
   className?: string;
+  /** 点击打开回调：默认走扩展宿主 open_context */
+  onOpen?: (item: ChatContextItem) => void;
 }
 
+const defaultOpenContext = (item: ChatContextItem) =>
+  vscode.postMessage({ type: "open_context", context: item });
+
 /** 会话中可点击的文件引用 chip，用户消息、正文行内路径与相对链接共用 */
-export function FileRefChip({ item, label, title, className }: FileRefChipProps) {
+export function FileRefChip({
+  item,
+  label,
+  title,
+  className,
+  onOpen = defaultOpenContext,
+}: FileRefChipProps) {
   const range = contextRangeLabel(item);
   const description = title ?? formatContextDescription(item);
   return (
@@ -28,7 +39,7 @@ export function FileRefChip({ item, label, title, className }: FileRefChipProps)
       onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
-        vscode.postMessage({ type: "open_context", context: item });
+        onOpen(item);
       }}
     >
       <span className="file-ref-name">{label ?? contextFileName(item)}</span>
