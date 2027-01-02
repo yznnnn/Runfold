@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
 import type { SessionSummary } from "@runfold/core";
-import type { ExtensionToWebviewMessage } from "@runfold/protocol";
 import { NoticeBanner, type NoticeState } from "../components/NoticeBanner";
 import { SessionHistoryPanel } from "../components/SessionHistoryPanel";
-import { vscode } from "../vscodeApi";
+import { mainChannel, vscode } from "../vscodeApi";
 
 export function HistoryApp() {
   const [notice, setNotice] = useState<NoticeState | null>(null);
@@ -15,8 +14,7 @@ export function HistoryApp() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   useEffect(() => {
-    const handler = (event: MessageEvent<ExtensionToWebviewMessage>) => {
-      const message = event.data;
+    const unsubscribe = mainChannel.onMessage(["session_list", "notice"], (message) => {
       switch (message.type) {
         case "session_list": {
           setSessions(message.sessions);
@@ -37,10 +35,9 @@ export function HistoryApp() {
         default:
           break;
       }
-    };
-    window.addEventListener("message", handler);
+    });
     vscode.postMessage({ type: "init" });
-    return () => window.removeEventListener("message", handler);
+    return unsubscribe;
   }, []);
 
   const openSession = (id: string) => {

@@ -1,15 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+﻿import { useEffect, useRef, useState } from "react";
 import type {
   CapabilitiesSnapshot,
   CapabilityToolInfo,
-  ExtensionToWebviewMessage,
   InstanceInfo,
   McpServerStatus,
   SkillContentResult,
   ToolGroupId,
 } from "@runfold/protocol";
 import { NoticeBanner, type NoticeState } from "../components/NoticeBanner";
-import { vscode } from "../vscodeApi";
+import { mainChannel, vscode } from "../vscodeApi";
 
 const MCP_STATUS_LABEL: Record<McpServerStatus, string> = {
   disabled: "已禁用",
@@ -98,9 +97,10 @@ export function CapabilitiesApp({ embedded = false }: { embedded?: boolean } = {
   const readOnly = instance?.mode === "client";
 
   useEffect(() => {
-    const handler = (event: MessageEvent<ExtensionToWebviewMessage>) => {
-      const message = event.data;
-      switch (message.type) {
+    const unsubscribe = mainChannel.onMessage(
+      ["init", "instance_info", "capabilities_snapshot", "skill_content", "notice"],
+      (message) => {
+        switch (message.type) {
         case "init": {
           setInstance(message.instance ?? null);
           if (message.instance?.mode === "client" && !refreshRequestedRef.current) {
@@ -131,13 +131,13 @@ export function CapabilitiesApp({ embedded = false }: { embedded?: boolean } = {
           }
           break;
         }
-        default:
-          break;
-      }
-    };
-    window.addEventListener("message", handler);
+          default:
+            break;
+        }
+      },
+    );
     vscode.postMessage({ type: "init" });
-    return () => window.removeEventListener("message", handler);
+    return unsubscribe;
   }, []);
 
   const saveMcpConfig = () => {

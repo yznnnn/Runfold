@@ -1,12 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+﻿import { useEffect, useRef, useState } from "react";
 import { Copy, RefreshCw } from "lucide-react";
 import type {
-  ExtensionToWebviewMessage,
   InstanceConfigPatch,
   InstanceInfo,
   InstanceMode,
 } from "@runfold/protocol";
-import { vscode } from "../vscodeApi";
+import { mainChannel, vscode } from "../vscodeApi";
 import { NoticeBanner, type NoticeState } from "./NoticeBanner";
 
 const MODE_LABEL: Record<InstanceMode, string> = {
@@ -48,8 +47,7 @@ export function InstancePanel({ embedded = false }: { embedded?: boolean } = {})
   const dirtyRef = useRef(false);
 
   useEffect(() => {
-    const handler = (event: MessageEvent<ExtensionToWebviewMessage>) => {
-      const message = event.data;
+    const unsubscribe = mainChannel.onMessage(["init", "instance_info", "notice"], (message) => {
       switch (message.type) {
         case "init": {
           if (message.instance) {
@@ -74,11 +72,10 @@ export function InstancePanel({ embedded = false }: { embedded?: boolean } = {})
         default:
           break;
       }
-    };
-    window.addEventListener("message", handler);
+    });
     vscode.postMessage({ type: "init" });
     vscode.postMessage({ type: "get_instance_info" });
-    return () => window.removeEventListener("message", handler);
+    return unsubscribe;
   }, []);
 
   const update = (patch: Partial<DraftState>) => {

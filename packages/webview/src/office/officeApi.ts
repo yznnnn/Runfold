@@ -1,27 +1,12 @@
 import type { OfficePanelCommand, OfficePanelEvent } from "@runfold/protocol";
-import { getHostChannel } from "../channel";
+import { createTypedChannel } from "../channel";
 
-interface OfficeVsCodeApi {
-  postMessage(message: OfficePanelCommand): void;
-  getState(): unknown;
-  setState(state: unknown): void;
-}
+const officeChannel = createTypedChannel<OfficePanelCommand, OfficePanelEvent>();
 
-export const officeApi: OfficeVsCodeApi = {
-  postMessage: (message) => getHostChannel().postMessage(message),
-  getState: () => getHostChannel().getState(),
-  setState: (state) => getHostChannel().setState(state),
-};
+export const officeApi = officeChannel.api;
 
 export function onOfficePanelEvent(listener: (event: OfficePanelEvent) => void): () => void {
-  const handler = (message: MessageEvent<OfficePanelEvent>) => {
-    if (!message.data || typeof message.data !== "object") {
-      return;
-    }
-    listener(message.data);
-  };
-  window.addEventListener("message", handler);
-  return () => window.removeEventListener("message", handler);
+  return officeChannel.onEvent(listener);
 }
 
 export function postOfficeCommand(command: OfficePanelCommand): void {

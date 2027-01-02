@@ -1,5 +1,5 @@
-import type { WebviewToExtensionMessage } from "@runfold/protocol";
-import { getHostChannel } from "./channel";
+import type { ExtensionToWebviewMessage, WebviewToExtensionMessage } from "@runfold/protocol";
+import { createTypedChannel, type TypedChannelApi } from "./channel";
 
 export interface VsCodeApi {
   postMessage(message: WebviewToExtensionMessage): void;
@@ -7,8 +7,8 @@ export interface VsCodeApi {
   setState(state: unknown): void;
 }
 
-export const vscode: VsCodeApi = {
-  postMessage: (message) => getHostChannel().postMessage(message),
-  getState: () => getHostChannel().getState(),
-  setState: (state) => getHostChannel().setState(state),
-};
+export const mainChannel = createTypedChannel<WebviewToExtensionMessage, ExtensionToWebviewMessage>();
+
+const api: TypedChannelApi<WebviewToExtensionMessage> = mainChannel.api;
+
+export const vscode: VsCodeApi = api;

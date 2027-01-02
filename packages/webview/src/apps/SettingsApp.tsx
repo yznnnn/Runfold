@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+﻿import { useEffect, useRef, useState } from "react";
 import { Settings, Sparkles, Wrench } from "lucide-react";
 import type {
   ExtensionToWebviewMessage,
@@ -14,7 +14,7 @@ import { ModelSourcesPanel } from "../components/ModelSourcesPanel";
 import { NoticeBanner, type NoticeState } from "../components/NoticeBanner";
 import { SourceModal } from "../components/SourceModal";
 import { SystemSettingsPanel, type SearchDraft } from "../components/SystemSettingsPanel";
-import { vscode } from "../vscodeApi";
+import { mainChannel, vscode } from "../vscodeApi";
 import { CapabilitiesApp } from "./CapabilitiesApp";
 
 type ModalState = { mode: "add" } | { mode: "edit"; source: ModelSourceInfo };
@@ -75,9 +75,20 @@ export function SettingsApp() {
   const refreshRequestedRef = useRef(false);
 
   useEffect(() => {
-    const handler = (event: MessageEvent<ExtensionToWebviewMessage>) => {
-      const message = event.data;
-      switch (message.type) {
+    const unsubscribe = mainChannel.onMessage(
+      [
+        "init",
+        "instance_info",
+        "siwc_status",
+        "speech_status",
+        "https_certificate",
+        "providers_updated",
+        "sources_updated",
+        "config_saved",
+        "notice",
+      ],
+      (message) => {
+        switch (message.type) {
         case "init": {
           setConfig(message.config);
           setProviders(message.providers);
@@ -131,14 +142,14 @@ export function SettingsApp() {
           setNotice({ level: message.level, message: message.message });
           break;
         }
-        default:
-          break;
-      }
-    };
-    window.addEventListener("message", handler);
+          default:
+            break;
+        }
+      },
+    );
     vscode.postMessage({ type: "init" });
     vscode.postMessage({ type: "get_https_certificate" });
-    return () => window.removeEventListener("message", handler);
+    return unsubscribe;
   }, []);
 
   const downloadHttpsCertificate = () => {
