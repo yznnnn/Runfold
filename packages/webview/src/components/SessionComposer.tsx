@@ -7,7 +7,7 @@ import type {
   PermissionMode,
   PublicConfig,
 } from "@runfold/protocol";
-import { Check, Info, Loader2, Mic, Shield, Sparkles, Square, Zap, ZoomIn } from "lucide-react";
+import { Activity, Check, Info, Loader2, Mic, Shield, Sparkles, Square, Zap, ZoomIn } from "lucide-react";
 import { MAX_ATTACHMENTS } from "../image";
 import {
   configModelLabel,
@@ -22,7 +22,6 @@ import type { VoiceInputState } from "../session/useVoiceInput";
 import { vscode } from "../vscodeApi";
 import type { ImagePreviewRequest } from "./ImageLightbox";
 import { ProviderIcon } from "./ProviderIcon";
-import { UsageTip } from "./UsageTip";
 
 export interface SessionComposerProps {
   busy: boolean;
@@ -85,44 +84,129 @@ const PERMISSION_MODE_OPTIONS: readonly PermissionModeOption[] = [
   },
 ];
 
-/** 上下文占用进度条：分子为当前模型下会话历史的请求投影，分母为当前模型窗口 */
-function ContextUsageMeter({ usage }: { usage: ContextUsageInfo }) {
-  const { contextWindow, estimatedTokens, inputBudgetTokens } = usage;
-  if (!Number.isFinite(contextWindow) || contextWindow <= 0) {
+function sessionUsageTooltipLines(
+  usage: SessionUsageSummary,
+  usageLines?: UsageBreakdownLines,
+): string[] {
+  if (!usageLines) {
+    return [];
+  }
+  const summary = `${usage.turns} 回合${usage.speed !== undefined ? ` · 平均生成速度 ${formatTokenSpeed(usage.speed)}` : ""}`;
+  return [
+    `会话统计：${summary}`,
+    usageLines.total,
+    `${usageLines.input}（${usageLines.inputTip}）`,
+    `${usageLines.output}（${usageLines.outputTip}）`,
+  ];
+}
+
+/** 输入框内的「上下文占用 + 生成速度」chip：默认展示关键数值，明细收进 hover tooltip */
+function ComposerUsageIndicator({
+  contextUsage,
+  usage,
+  usageLines,
+  speedText,
+}: {
+  contextUsage?: ContextUsageInfo | null;
+  usage: SessionUsageSummary;
+  usageLines?: UsageBreakdownLines;
+  speedText: string;
+}) {
+  const contextWindow = contextUsage?.contextWindow ?? 0;
+  const hasContext =
+    !!contextUsage && Number.isFinite(contextWindow) && contextWindow > 0;
+  const sessionLines = sessionUsageTooltipLines(usage, usageLines);
+
+  if (!hasContext && !speedText && sessionLines.length === 0) {
     return null;
   }
-  const ratio = Math.min(1, Math.max(0, estimatedTokens / contextWindow));
-  const rawPercent = ratio * 100;
-  const percentText = rawPercent > 0 && rawPercent < 1 ? "<1%" : `${Math.round(rawPercent)}%`;
-  const warning = usage.droppedTurns > 0 || usage.overBudget;
-  const tooltipLines = [
-    "当前会话历史在当前模型下的上下文占用（估算，切换模型会按新窗口重算）",
-    `已用 ${formatTokenCount(estimatedTokens)} / 窗口 ${formatContextWindow(contextWindow)}（${formatTokenCount(contextWindow)} tokens，${percentText}）`,
-    `可用输入预算 ${formatTokenCount(inputBudgetTokens)}，超出后会自动省略较早历史`,
-  ];
-  if (usage.droppedTurns > 0) {
+
+  const tooltipLines: string[] = [];
+  let ratio = 0;
+  let percentText = "";
+  let warning = false;
+
+  if (hasContext) {
+    const { estimatedTokens, inputBudgetTokens } = contextUsage;
+    ratio = Math.min(1, Math.max(0, estimatedTokens / contextWindow));
+    const rawPercent = ratio * 100;
+    percentText = rawPercent > 0 && rawPercent < 1 ? "<1%" : `${Math.round(rawPercent)}%`;
+    warning = contextUsage.droppedTurns > 0 || contextUsage.overBudget;
     tooltipLines.push(
-      `下次请求将省略较早 ${usage.droppedTurns} 个回合（${formatTokenCount(usage.droppedMessages)} 条消息）`,
+      "上下文占用（估算，切换模型按新窗口重算）",
+      `已用 ${formatTokenCount(estimatedTokens)} / 窗口 ${formatContextWindow(contextWindow)}（${formatTokenCount(contextWindow)} tokens，${percentText}）`,
+      `可用输入预算 ${formatTokenCount(inputBudgetTokens)}，超出后自动省略较早历史`,
     );
+    if (contextUsage.droppedTurns > 0) {
+      tooltipLines.push(
+        `下次请求将省略较早 ${contextUsage.droppedTurns} 个回合（${formatTokenCount(contextUsage.droppedMessages)} 条消息）`,
+      );
+    }
+    if (contextUsage.prunedToolResults > 0) {
+      tooltipLines.push(`已清理 ${formatTokenCount(contextUsage.prunedToolResults)} 条工具结果`);
+    }
+    if (contextUsage.omittedImages > 0) {
+      tooltipLines.push(`已省略 ${formatTokenCount(contextUsage.omittedImages)} 张图片`);
+    }
+    if (contextUsage.overBudget) {
+      tooltipLines.push("当前仍超出输入预算，最新回合会继续被裁剪");
+    }
   }
-  if (usage.prunedToolResults > 0) {
-    tooltipLines.push(`已清理 ${formatTokenCount(usage.prunedToolResults)} 条工具结果`);
+  if (sessionLines.length > 0) {
+    if (tooltipLines.length > 0) {
+      tooltipLines.push("");
+    }
+    tooltipLines.push(...sessionLines);
   }
-  if (usage.omittedImages > 0) {
-    tooltipLines.push(`已省略 ${formatTokenCount(usage.omittedImages)} 张图片`);
-  }
-  if (usage.overBudget) {
-    tooltipLines.push("当前仍超出输入预算，最新回合会继续被裁剪");
-  }
+
+  const radius = 6;
+  const circumference = 2 * Math.PI * radius;
   return (
-    <span className={`composer-context${warning ? " warn" : ""}`} title={tooltipLines.join("\n")}>
-      <span className="composer-context-track" aria-hidden="true">
-        <span
-          className="composer-context-fill"
-          style={{ width: `${Math.min(100, Math.max(0, ratio * 100)).toFixed(1)}%` }}
-        />
-      </span>
-      <span>上下文 {percentText}</span>
+    <span
+      className={`composer-context${warning ? " warn" : ""}`}
+      title={tooltipLines.join("\n")}
+    >
+      {hasContext ? (
+        <>
+          <svg
+            className="composer-context-ring"
+            viewBox="0 0 16 16"
+            width="14"
+            height="14"
+            aria-hidden="true"
+          >
+            <circle
+              cx="8"
+              cy="8"
+              r={radius}
+              fill="none"
+              stroke="rgba(128, 128, 128, 0.3)"
+              strokeWidth="2"
+            />
+            <circle
+              className="composer-context-ring-fill"
+              cx="8"
+              cy="8"
+              r={radius}
+              fill="none"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeDasharray={circumference}
+              strokeDashoffset={circumference * (1 - ratio)}
+              transform="rotate(-90 8 8)"
+            />
+          </svg>
+          <span>{percentText}</span>
+        </>
+      ) : (
+        <Activity size={13} strokeWidth={1.8} aria-hidden="true" />
+      )}
+      {speedText && (
+        <>
+          <span className="composer-chip-sep" aria-hidden="true">·</span>
+          <span className="composer-chip-speed">{speedText}</span>
+        </>
+      )}
     </span>
   );
 }
@@ -255,6 +339,17 @@ export function SessionComposer({
   const activeSource = sources.find((source) => source.active);
   const activeQuota = activeSource?.quota;
   const activeParams = formatParamSummary(activeSource?.params);
+  const speedText =
+    usage.speed !== undefined ? formatTokenSpeed(usage.speed) : "";
+  const modelTooltip = config
+    ? [
+        `当前模型：${configModelLabel(config)}（点击切换模型）`,
+        ...(activeParams ? [`模型参数：${activeParams}`] : []),
+        ...(activeQuota
+          ? [`剩余额度（${activeSource?.name ?? "当前来源"}）：${activeQuota}`]
+          : []),
+      ].join("\n")
+    : "";
 
   return (
     <>
@@ -539,40 +634,25 @@ export function SessionComposer({
             </button>
           </div>
           <div className="composer-right">
-            {activeParams && (
-              <>
-                <span
-                  className="composer-params"
-                  title={`当前模型参数：${activeParams}`}
-                >
-                  {activeParams}
-                </span>
-                {config && <span className="composer-status-sep">·</span>}
-              </>
-            )}
-            {activeQuota && (
-              <>
-                <span
-                  className={`composer-quota${activeQuota.endsWith("（不可用）") ? " unavailable" : ""}`}
-                  title={`当前模型（${activeSource?.name ?? ""}）剩余额度：${activeQuota}`}
-                >
-                  {activeQuota}
-                </span>
-                {config && <span className="composer-status-sep">·</span>}
-              </>
-            )}
             {config && (
               <div className="composer-model-wrap" ref={pickerRef}>
                 <button
                   type="button"
                   className="composer-model composer-model-button"
-                  title={`当前模型：${configModelLabel(config)}（点击切换模型）`}
+                  title={modelTooltip}
                   aria-haspopup="listbox"
                   aria-expanded={pickerOpen}
                   onClick={() => setPickerOpen((open) => !open)}
                 >
                   <ProviderIcon providerId={config.provider} size={12} />
-                  <span className="composer-model-text">{configModelLabel(config)}</span>
+                  <span className="composer-model-text composer-model-name">{configModelLabel(config)}</span>
+                  {activeQuota && (
+                    <span
+                      className={`composer-model-quota${activeQuota.endsWith("（不可用）") ? " unavailable" : ""}`}
+                    >
+                      · {activeQuota}
+                    </span>
+                  )}
                   <svg
                     className={`composer-model-chevron${pickerOpen ? " open" : ""}`}
                     viewBox="0 0 24 24"
@@ -696,6 +776,12 @@ export function SessionComposer({
                 </div>
               )}
             </div>
+            <ComposerUsageIndicator
+              contextUsage={contextUsage}
+              usage={usage}
+              usageLines={usageLines}
+              speedText={speedText}
+            />
             {busy ? (
               <button
                 className="icon-button primary send-button busy"
@@ -734,22 +820,6 @@ export function SessionComposer({
           </div>
         </div>
       </div>
-      {(usageLines || contextUsage) && (
-        <div className="composer-stats">
-          {contextUsage && <ContextUsageMeter usage={contextUsage} />}
-          {contextUsage && usageLines && " · "}
-          {usageLines && (
-            <>
-              {usage.turns} 回合
-              {usage.speed !== undefined && ` · 生成速度 ${formatTokenSpeed(usage.speed)}`}
-              {` · ${usageLines.total} · `}
-              <UsageTip text={usageLines.input} tip={usageLines.inputTip} />
-              {" · "}
-              <UsageTip text={usageLines.output} tip={usageLines.outputTip} />
-            </>
-          )}
-        </div>
-      )}
     </>
   );
 }

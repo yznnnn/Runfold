@@ -59,10 +59,6 @@ body {
 }
 
 .session-root .composer {
-  margin: 0 var(--session-composer-gutter) 8px;
-}
-
-.session-root .composer-stats {
   margin: 0 var(--session-composer-gutter) 10px;
 }
 

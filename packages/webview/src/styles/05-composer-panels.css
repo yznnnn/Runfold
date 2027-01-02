@@ -126,65 +126,72 @@
   flex: 1 1 auto;
   min-width: 0;
   justify-content: flex-end;
+  gap: 4px;
 }
 
-.composer-model,
-.composer-quota,
-.composer-params,
-.composer-status-sep {
+.composer-model {
   font-size: 11px;
-  opacity: 0.65;
+  opacity: 0.8;
   white-space: nowrap;
-}
-
-.composer-stats {
-  flex-shrink: 0;
-  margin: 0 10px 10px;
-  text-align: center;
-  font-size: 11px;
-  line-height: 1.45;
-  opacity: 0.55;
-  white-space: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.composer-stats::-webkit-scrollbar {
-  display: none;
 }
 
 .composer-context {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  vertical-align: middle;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--vscode-foreground);
+  white-space: nowrap;
   cursor: default;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+.composer-context:hover {
+  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.18));
+  opacity: 1;
+}
+
+.composer-chip-sep {
+  opacity: 0.5;
+}
+
+.composer-model-quota {
+  flex: 0 0 auto;
   font-variant-numeric: tabular-nums;
 }
 
-.composer-context-track {
-  display: inline-block;
-  width: 46px;
-  height: 5px;
-  border-radius: 3px;
-  background: rgba(128, 128, 128, 0.3);
-  overflow: hidden;
+.composer-model-quota.unavailable {
+  text-decoration: line-through;
 }
 
-.composer-context-fill {
+.composer-context-ring {
   display: block;
-  height: 100%;
-  border-radius: 3px;
-  background: var(--vscode-progressBar-background, #0e70c0);
-  transition: width 0.2s ease;
 }
 
-.composer-context.warn .composer-context-fill {
-  background: var(--vscode-charts-orange, #d18616);
+.composer-context-ring-fill {
+  stroke: var(--vscode-progressBar-background, #0e70c0);
+  transition: stroke-dashoffset 0.2s ease;
+}
+
+.composer-context.warn {
+  opacity: 1;
+  color: var(--vscode-charts-orange, #d18616);
+}
+
+.composer-context.warn .composer-context-ring-fill {
+  stroke: var(--vscode-charts-orange, #d18616);
 }
 
 .composer-model-wrap {
   position: relative;
+  flex: 0 1 auto;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -195,17 +202,19 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding-right: 2px;
 }
 
 .composer-model-button {
   border: none;
-  border-radius: 4px;
+  border-radius: 8px;
   background: transparent;
-  color: inherit;
+  color: var(--vscode-foreground);
   font: inherit;
+  font-size: 11px;
+  height: 28px;
+  line-height: 1.2;
   cursor: pointer;
-  padding: 2px 4px;
+  padding: 0 8px;
 }
 
 .composer-model-button:hover,
@@ -218,6 +227,10 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.composer-model-name {
+  max-width: 36ch;
 }
 
 .composer-model-chevron {
@@ -332,28 +345,6 @@
   font-size: 12px;
   opacity: 0.65;
   text-align: center;
-}
-
-.composer-quota {
-  flex: 0 0 auto;
-  font-variant-numeric: tabular-nums;
-}
-
-.composer-params {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-variant-numeric: tabular-nums;
-}
-
-.composer-status-sep {
-  flex: 0 0 auto;
-}
-
-.composer-quota.unavailable {
-  text-decoration: line-through;
-  opacity: 0.8;
 }
 
 .icon-button {
