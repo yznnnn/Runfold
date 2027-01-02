@@ -238,7 +238,7 @@
   flex: 0 0 auto;
   font-family: var(--rf-font-mono);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 400;
 }
 
 .tool-terminal {
@@ -980,7 +980,6 @@ button.ask-user-option:hover {
 
 .trace-block .tool-summary-name {
   color: var(--vscode-foreground, #c8c8c8);
-  font-weight: 600;
 }
 
 .trace-block .tool-action {
