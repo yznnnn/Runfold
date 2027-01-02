@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { App, type ViewKind } from "./App";
 import { vscode } from "./vscodeApi";
+import "./theme/tokens.css";
 import "./styles.css";
 
 const container = document.getElementById("root");

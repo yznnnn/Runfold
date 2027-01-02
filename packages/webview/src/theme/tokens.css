@@ -1,0 +1,36 @@
+/**
+ * Runfold 设计令牌（Design Tokens）：
+ * 组件样式只消费 --rf-* 语义变量；独立视觉方案通过根节点 [data-rf-theme="<name>"] 覆盖这组变量。
+ * 默认映射到 VS Code 宿主变量，保证跟随编辑器主题且视觉外观不变。
+ */
+:root {
+  --rf-bg: var(--vscode-editor-background, #ffffff);
+  --rf-bg-sidebar: var(--vscode-sideBar-background, var(--vscode-editor-background, #ffffff));
+  --rf-surface: var(--vscode-editorWidget-background, var(--vscode-editor-background, #ffffff));
+  --rf-text: var(--vscode-foreground, #1f2328);
+  --rf-text-editor: var(--vscode-editor-foreground, #1f2328);
+  --rf-text-muted: var(--vscode-descriptionForeground, #6a737d);
+  --rf-border: var(--vscode-panel-border, rgba(128, 128, 128, 0.3));
+
+  --rf-primary: var(--vscode-button-background, #0e639c);
+  --rf-accent: var(--vscode-button-background, #0e639c);
+  --rf-accent-hover: var(--vscode-button-hoverBackground, #1177bb);
+  --rf-accent-foreground: var(--vscode-button-foreground, #ffffff);
+  --rf-danger: var(--vscode-errorForeground, #c72e2e);
+  --rf-warning: var(--vscode-editorWarning-foreground, #bf8803);
+  --rf-success: var(--vscode-testing-iconPassed, #388a34);
+
+  --rf-chart-1: var(--vscode-terminal-ansiBlue, #0066bf);
+  --rf-chart-2: var(--vscode-terminal-ansiGreen, #2e7d32);
+  --rf-chart-3: var(--vscode-terminal-ansiYellow, #ef6c00);
+  --rf-chart-4: var(--vscode-terminal-ansiMagenta, #8e24aa);
+  --rf-chart-5: var(--vscode-terminal-ansiCyan, #00838f);
+
+  --rf-font-ui: var(--vscode-font-family, "Segoe UI", "Microsoft YaHei", sans-serif);
+  --rf-font-mono: var(--vscode-editor-font-family, monospace);
+  --rf-font-size: var(--vscode-font-size, 13px);
+
+  --rf-radius-sm: 4px;
+  --rf-radius-md: 6px;
+  --rf-radius-lg: 8px;
+}

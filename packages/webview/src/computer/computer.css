@@ -10,8 +10,8 @@ body {
   overflow: hidden;
   background: var(--vscode-editor-background);
   color: var(--vscode-foreground);
-  font-family: var(--vscode-font-family);
-  font-size: var(--vscode-font-size, 13px);
+  font-family: var(--rf-font-ui);
+  font-size: var(--rf-font-size);
 }
 
 * {

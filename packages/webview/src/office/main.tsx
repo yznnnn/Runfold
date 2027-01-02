@@ -4,6 +4,7 @@ import { configureFontCdn } from "@betteroffice/fonts";
 import { configureDefaultFonts } from "@betteroffice/docx/layout";
 import * as fonts from "@betteroffice/fonts";
 import { OfficeView } from "./OfficeView";
+import "../theme/tokens.css";
 import "./office.css";
 import "./office-engine-overrides.css";
 

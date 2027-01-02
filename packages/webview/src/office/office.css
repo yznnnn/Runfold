@@ -6,9 +6,9 @@ body,
   margin: 0;
   padding: 0;
   overflow: hidden;
-  background: var(--vscode-editor-background, #ffffff);
-  color: var(--vscode-editor-foreground, #1f2328);
-  font-family: var(--vscode-font-family, "Segoe UI", "Microsoft YaHei", sans-serif);
+  background: var(--rf-bg);
+  color: var(--rf-text-editor);
+  font-family: var(--rf-font-ui);
 }
 
 .office-root {
@@ -26,7 +26,7 @@ body,
   gap: 6px;
   flex-wrap: nowrap;
   padding: 3px 8px;
-  border-bottom: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.3));
+  border-bottom: 1px solid var(--rf-border);
   background: var(--vscode-sideBar-background, rgba(128, 128, 128, 0.08));
   font-size: 12px;
   flex: 0 0 auto;
@@ -57,7 +57,7 @@ body,
 }
 
 .office-status.error {
-  color: var(--vscode-errorForeground, #c62828);
+  color: var(--rf-danger);
 }
 
 /* 面板较窄时隐藏普通状态，把空间让给工具栏；错误状态始终保留 */
@@ -79,12 +79,12 @@ body,
   padding: 2px 8px;
   font-size: 12px;
   cursor: pointer;
-  background: var(--vscode-button-background, #0e639c);
-  color: var(--vscode-button-foreground, #ffffff);
+  background: var(--rf-accent);
+  color: var(--rf-accent-foreground);
 }
 
 .office-button:hover {
-  background: var(--vscode-button-hoverBackground, #1177bb);
+  background: var(--rf-accent-hover);
 }
 
 .office-button.secondary {
@@ -136,7 +136,7 @@ body,
 }
 
 .office-tool.active {
-  background: color-mix(in srgb, var(--vscode-button-background, #0e639c) 18%, transparent);
+  background: color-mix(in srgb, var(--rf-accent) 18%, transparent);
   opacity: 1;
 }
 
@@ -183,7 +183,7 @@ body,
   flex-direction: column;
   gap: 6px;
   padding: 8px 10px;
-  border-bottom: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.3));
+  border-bottom: 1px solid var(--rf-border);
   background: rgba(255, 193, 7, 0.1);
   font-size: 12px;
   flex: 0 0 auto;
@@ -242,7 +242,7 @@ body,
   background: var(--vscode-menu-background, var(--vscode-editorWidget-background, #ffffff));
   color: var(--vscode-menu-foreground, var(--vscode-editorWidget-foreground, #1f2328));
   box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.18));
-  font-family: var(--vscode-font-family, "Segoe UI", "Microsoft YaHei", sans-serif);
+  font-family: var(--rf-font-ui);
   font-size: 12px;
   line-height: 16px;
   user-select: none;

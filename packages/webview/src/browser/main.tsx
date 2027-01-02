@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { BrowserView } from "./BrowserView";
 import { browserApi } from "./browserApi";
+import "../theme/tokens.css";
 import "./browser.css";
 
 const container = document.getElementById("root");

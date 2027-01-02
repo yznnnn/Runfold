@@ -1,0 +1,407 @@
+/* 会话内图形渲染卡片 */
+.markdown-body .visual-block {
+  margin: 8px 0;
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 14%, transparent);
+  border-radius: 6px;
+  background: var(--vscode-editor-background, var(--vscode-sideBar-background, #ffffff));
+  overflow: hidden;
+}
+
+.markdown-body .visual-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  padding: 3px 6px 3px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 10%, transparent);
+  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.85));
+  font-family: var(--rf-font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  user-select: none;
+}
+
+.markdown-body .visual-lang {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.markdown-body .visual-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.markdown-body .visual-view-toggle {
+  display: inline-flex;
+  padding: 1px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 8%, transparent);
+}
+
+.markdown-body .visual-view-toggle button {
+  padding: 1px 6px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.markdown-body .visual-view-toggle button:hover {
+  color: var(--vscode-foreground, #c8c8c8);
+}
+
+.markdown-body .visual-view-toggle button.is-active {
+  background: var(--vscode-editor-background, var(--vscode-sideBar-background, #ffffff));
+  color: var(--vscode-foreground, #c8c8c8);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 14%, transparent);
+}
+
+.markdown-body .visual-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.82;
+}
+
+.markdown-body .visual-action:hover {
+  opacity: 1;
+  color: var(--vscode-foreground, #c8c8c8);
+  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.18));
+}
+
+.markdown-body .visual-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--vscode-inputValidation-errorBorder, rgba(199, 46, 46, 0.45));
+  background: var(--vscode-inputValidation-errorBackground, rgba(199, 46, 46, 0.08));
+  color: var(--vscode-errorForeground, #c72e2e);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.markdown-body .visual-error-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.markdown-body .visual-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 2px 7px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.markdown-body .visual-retry:hover {
+  background: color-mix(in srgb, var(--vscode-errorForeground, #c72e2e) 12%, transparent);
+}
+
+.markdown-body .visual-stage {
+  position: relative;
+  min-height: 24px;
+  padding: 10px;
+  overflow-x: auto;
+}
+
+.markdown-body .visual-stage.is-loading {
+  min-height: 150px;
+}
+
+.markdown-body .visual-mount {
+  width: 100%;
+  min-width: 0;
+}
+
+.markdown-body .visual-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.85));
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.markdown-body .visual-mermaid {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.markdown-body .visual-mermaid svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+.markdown-body .visual-jsxgraph-frame {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+}
+
+.markdown-body .visual-placeholder {
+  height: 190px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.85));
+  font-size: 12px;
+}
+
+.markdown-body .visual-placeholder-art {
+  width: 160px;
+  height: 60px;
+  fill: none;
+  stroke: var(--vscode-charts-blue, #3794ff);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+
+.markdown-body .visual-placeholder-art path {
+  stroke-dasharray: 220;
+  stroke-dashoffset: 220;
+  animation: visual-draw 1.6s ease-in-out infinite alternate;
+}
+
+.markdown-body .visual-placeholder-art circle {
+  fill: var(--vscode-charts-blue, #3794ff);
+  stroke: none;
+  opacity: 0.75;
+  animation: visual-pulse 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes visual-draw {
+  from {
+    stroke-dashoffset: 220;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes visual-pulse {
+  from {
+    opacity: 0.25;
+  }
+  to {
+    opacity: 0.9;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .markdown-body .visual-placeholder-art path {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+
+  .markdown-body .visual-placeholder-art circle {
+    animation: none;
+    opacity: 0.75;
+  }
+}
+
+.markdown-body .visual-source {
+  margin: 0;
+  padding: 9px 12px;
+  max-height: 360px;
+  overflow: auto;
+  border-radius: 0;
+  background: transparent;
+  font-family: var(--rf-font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre;
+}
+
+.markdown-body .visual-source code {
+  display: block;
+  padding: 0;
+  background: transparent;
+  font-size: inherit;
+  line-height: inherit;
+  white-space: pre;
+}
+
+.markdown-body .visual-export-snapshot {
+  display: none !important;
+}
+
+/* 全屏放大查看 */
+.visual-zoom-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.72);
+}
+
+.visual-zoom-dialog {
+  width: min(1400px, 96vw);
+  height: min(900px, 92vh);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.3));
+  border-radius: 8px;
+  background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #ffffff));
+  box-shadow: 0 16px 50px rgba(0, 0, 0, 0.45);
+}
+
+.visual-zoom-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  padding: 7px 10px 7px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 12%, transparent);
+  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.85));
+  font-family: var(--rf-font-mono);
+  font-size: 11px;
+}
+
+.visual-zoom-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.visual-zoom-close:hover {
+  color: var(--vscode-foreground, #c8c8c8);
+  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.18));
+}
+
+.visual-zoom-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--rf-bg);
+}
+
+.visual-zoom-body.is-interactive {
+  overflow: auto;
+}
+
+.visual-zoom-mount,
+.visual-zoom-static,
+.visual-zoom-fallback {
+  width: 100%;
+  min-width: 0;
+}
+
+.visual-zoom-mount {
+  display: flex;
+  justify-content: center;
+}
+
+.visual-zoom-loading {
+  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.85));
+  font-size: 12px;
+}
+
+.visual-zoom-error {
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  background: var(--vscode-inputValidation-errorBackground, rgba(199, 46, 46, 0.08));
+  color: var(--vscode-errorForeground, #c72e2e);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.visual-zoom-body svg,
+.visual-zoom-body img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: calc(92vh - 110px);
+  margin: 0 auto;
+}
+
+/* 导出 HTML 中使用静态 SVG 快照替换交互卡片 */
+.visual-export {
+  margin: 8px 0;
+  padding: 10px;
+  overflow-x: auto;
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 14%, transparent);
+  border-radius: 6px;
+  background: var(--rf-bg);
+}
+
+/* 静态快照自带导出时的主题配色，固定卡片底色避免与导出页配色不一致导致文字不可读 */
+.visual-export[data-visual-theme="dark"] {
+  background: #1e1e1e;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.visual-export[data-visual-theme="light"] {
+  background: #ffffff;
+  border-color: rgba(0, 0, 0, 0.14);
+}
+
+.visual-export svg,
+.visual-export img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  margin: 0 auto;
+}
+
+.visual-export-source {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: 5px;
+  background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.12));
+  overflow-x: auto;
+}

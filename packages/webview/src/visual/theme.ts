@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
 import type { VisualPalette, VisualTheme } from "./types";
+import { readColorScheme, useColorScheme } from "../theme/scheme";
 
 const FALLBACK_PALETTES: Record<VisualTheme, VisualPalette> = {
   light: {
@@ -23,37 +23,12 @@ const FALLBACK_PALETTES: Record<VisualTheme, VisualPalette> = {
 };
 
 export function readVisualTheme(): VisualTheme {
-  if (typeof document === "undefined") {
-    return "light";
-  }
-  const body = document.body;
-  if (body.classList.contains("vscode-dark") || body.classList.contains("vscode-high-contrast")) {
-    return "dark";
-  }
-  if (
-    body.classList.contains("vscode-light") ||
-    body.classList.contains("vscode-high-contrast-light")
-  ) {
-    return "light";
-  }
-  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  return readColorScheme();
 }
 
-/** 跟随 VS Code Webview 的 body 主题类，供图形卡片响应明暗主题切换 */
+/** 跟随宿主或独立视觉方案的明暗状态，供图形卡片响应主题切换 */
 export function useVisualTheme(): VisualTheme {
-  const [theme, setTheme] = useState<VisualTheme>(readVisualTheme);
-  useEffect(() => {
-    const update = () => setTheme(readVisualTheme());
-    const observer = new MutationObserver(update);
-    observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
-    const media = window.matchMedia?.("(prefers-color-scheme: dark)");
-    media?.addEventListener?.("change", update);
-    return () => {
-      observer.disconnect();
-      media?.removeEventListener?.("change", update);
-    };
-  }, []);
-  return theme;
+  return useColorScheme();
 }
 
 function readCssColor(style: CSSStyleDeclaration, variable: string, fallback: string): string {
@@ -62,6 +37,11 @@ function readCssColor(style: CSSStyleDeclaration, variable: string, fallback: st
     return fallback;
   }
   return value;
+}
+
+/** 优先读 --rf-* 令牌，再回退 --vscode-*，供 JS 沙箱引擎注入 PALETTE */
+function readTokenColor(style: CSSStyleDeclaration, token: string, vscodeVar: string, fallback: string): string {
+  return readCssColor(style, token, readCssColor(style, vscodeVar, fallback));
 }
 
 /** 从宿主 CSS 变量读取当前主题色板，供 JS 沙箱引擎注入 PALETTE */
@@ -73,19 +53,19 @@ export function readVisualPalette(theme: VisualTheme, element?: Element | null):
   const target = element ?? document.body;
   const style = window.getComputedStyle(target);
   const series = [
-    readCssColor(style, "--vscode-terminal-ansiBlue", fallback.series[0]!),
-    readCssColor(style, "--vscode-terminal-ansiGreen", fallback.series[1]!),
-    readCssColor(style, "--vscode-terminal-ansiYellow", fallback.series[2]!),
-    readCssColor(style, "--vscode-terminal-ansiMagenta", fallback.series[3]!),
-    readCssColor(style, "--vscode-terminal-ansiCyan", fallback.series[4]!),
+    readTokenColor(style, "--rf-chart-1", "--vscode-terminal-ansiBlue", fallback.series[0]!),
+    readTokenColor(style, "--rf-chart-2", "--vscode-terminal-ansiGreen", fallback.series[1]!),
+    readTokenColor(style, "--rf-chart-3", "--vscode-terminal-ansiYellow", fallback.series[2]!),
+    readTokenColor(style, "--rf-chart-4", "--vscode-terminal-ansiMagenta", fallback.series[3]!),
+    readTokenColor(style, "--rf-chart-5", "--vscode-terminal-ansiCyan", fallback.series[4]!),
   ];
   return {
-    primary: readCssColor(style, "--vscode-button-background", fallback.primary),
-    text: readCssColor(style, "--vscode-foreground", fallback.text),
-    muted: readCssColor(style, "--vscode-descriptionForeground", fallback.muted),
-    success: readCssColor(style, "--vscode-testing-iconPassed", fallback.success),
-    warning: readCssColor(style, "--vscode-editorWarning-foreground", fallback.warning),
-    danger: readCssColor(style, "--vscode-errorForeground", fallback.danger),
+    primary: readTokenColor(style, "--rf-primary", "--vscode-button-background", fallback.primary),
+    text: readTokenColor(style, "--rf-text", "--vscode-foreground", fallback.text),
+    muted: readTokenColor(style, "--rf-text-muted", "--vscode-descriptionForeground", fallback.muted),
+    success: readTokenColor(style, "--rf-success", "--vscode-testing-iconPassed", fallback.success),
+    warning: readTokenColor(style, "--rf-warning", "--vscode-editorWarning-foreground", fallback.warning),
+    danger: readTokenColor(style, "--rf-danger", "--vscode-errorForeground", fallback.danger),
     series,
   };
 }

@@ -7,7 +7,7 @@
 /* XLSX 仅保留引擎公式栏（EditorToolbar.FormulaBar），压缩为 VS Code 风格输入框 */
 .office-formulabar {
   padding: 4px 8px;
-  border-bottom: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.3));
+  border-bottom: 1px solid var(--rf-border);
   background: var(--vscode-sideBar-background, rgba(128, 128, 128, 0.08));
   box-sizing: border-box;
 }
@@ -60,13 +60,13 @@
 
 .office-editor [data-testid="pptx-worker-editor"] > div > div:has(> aside[aria-label]) {
   background: var(--vscode-sideBar-background, rgb(238, 241, 245)) !important;
-  border-right-color: var(--vscode-panel-border, rgba(128, 128, 128, 0.3)) !important;
+  border-right-color: var(--rf-border) !important;
 }
 
 .office-editor label:has([data-testid="pptx-notes-textarea"]) {
   gap: 2px !important;
   padding: 4px 10px !important;
-  border-top: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.3)) !important;
+  border-top: 1px solid var(--rf-border) !important;
   background: var(--vscode-sideBar-background, rgba(128, 128, 128, 0.08)) !important;
 }
 

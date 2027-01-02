@@ -10,8 +10,8 @@ body {
   overflow: hidden;
   background: var(--vscode-editor-background);
   color: var(--vscode-foreground);
-  font-family: var(--vscode-font-family);
-  font-size: var(--vscode-font-size, 13px);
+  font-family: var(--rf-font-ui);
+  font-size: var(--rf-font-size);
 }
 
 * {
@@ -239,8 +239,8 @@ body {
 }
 
 .browser-badge.status-takeover {
-  color: var(--vscode-button-foreground, #ffffff);
-  background: var(--vscode-button-background, #0e639c);
+  color: var(--rf-accent-foreground);
+  background: var(--rf-accent);
   border-color: transparent;
   opacity: 1;
 }
@@ -291,7 +291,7 @@ body {
   border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.35));
   background: var(--vscode-input-background);
   color: var(--vscode-input-foreground);
-  font-family: var(--vscode-font-family);
+  font-family: var(--rf-font-ui);
   font-size: 12px;
   outline: none;
 }
@@ -316,7 +316,7 @@ body {
   border: 1px solid var(--vscode-widget-border, var(--vscode-input-border, rgba(128, 128, 128, 0.3)));
   background: transparent;
   color: var(--vscode-foreground);
-  font-family: var(--vscode-font-family);
+  font-family: var(--rf-font-ui);
   font-size: 11px;
   line-height: 1;
   cursor: pointer;
@@ -328,8 +328,8 @@ body {
 }
 
 .browser-takeover-btn.active {
-  background: var(--vscode-button-background, #0e639c);
-  color: var(--vscode-button-foreground, #ffffff);
+  background: var(--rf-accent);
+  color: var(--rf-accent-foreground);
   border-color: transparent;
 }
 
