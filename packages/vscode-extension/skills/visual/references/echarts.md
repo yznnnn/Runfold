@@ -12,6 +12,8 @@
 
 不要调用 `echarts.init(...)`；高度用头部注释 `// @height 380` 指定，默认 `360`。宿主已关闭首屏动画并注入透明背景与主题文字/坐标轴色，未显式指定颜色时默认使用主题 `PALETTE.series` 序列；需要精确控制时在 `itemStyle` / `lineStyle` 中使用 `PALETTE`。
 
+防重叠默认布局：笛卡尔图默认开启 `grid.containLabel: true` 并自动预留边距；`legend` 未指定 `top`/`bottom` 时宿主会自动放在顶部居中（有标题时放到标题下方），不要给 `legend` 随意写 `bottom: 0` 又配很小的 `grid.bottom`。
+
 ## 常用图表类型
 
 - 柱状图：`series: [{ type: 'bar', data: [...] }]`；折线图：`type: 'line', smooth: true`；
@@ -27,8 +29,8 @@
 chart.setOption({
   title: { text: '季度营收（万元）', left: 'center' },
   tooltip: { trigger: 'axis' },
-  legend: { bottom: 0, data: ['2025', '2026'] },
-  grid: { left: 48, right: 24, top: 56, bottom: 56 },
+  legend: { data: ['2025', '2026'] },
+  grid: { left: 16, right: 24, top: 52, bottom: 28, containLabel: true },
   xAxis: { type: 'category', data: ['Q1', 'Q2', 'Q3', 'Q4'] },
   yAxis: { type: 'value' },
   series: [
@@ -80,5 +82,5 @@ chart.setOption({
 
 - 数据点控制在 20 个以内，坐标轴标签可适当 `rotate` 防重叠；
 - 图表标题简洁明了，单位写在标题或坐标轴名称中；
-- 阶段保留足够边距（`grid`），避免底部图例遮挡横轴标签；
+- 图例优先不写 `bottom`（交给宿主放在顶部并自动预留 `grid.top`）；若确实放在底部（`bottom: 0`），`grid.bottom` 至少 56 且保持 `containLabel: true`，避免遮挡横轴标签；
 - 禁止 `fetch`、外部图片 URL 与无界 `while` 循环；需要循环生成数据时用有限次 `for`。

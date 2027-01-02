@@ -1,4 +1,5 @@
 import * as echarts from "echarts";
+import { normalizeChartOption } from "./echarts-option";
 import type { SandboxEngineAdapter, SandboxPalette } from "../sandbox-client";
 
 function buildTheme(
@@ -92,16 +93,10 @@ export const echartsEngine: SandboxEngineAdapter = {
       option: unknown,
       ...rest: unknown[]
     ) => {
-      let nextOption = option;
-      if (
-        typeof option === "object" &&
-        option !== null &&
-        !Array.isArray(option) &&
-        !("animation" in option)
-      ) {
-        nextOption = { ...(option as Record<string, unknown>), animation: false };
-      }
-      return (originalSetOption as (...args: unknown[]) => unknown)(nextOption, ...rest);
+      return (originalSetOption as (...args: unknown[]) => unknown)(
+        normalizeChartOption(option),
+        ...rest,
+      );
     };
     chart.on("finished", context.onChange);
     chart.on("legendselectchanged", context.onChange);

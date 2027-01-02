@@ -16,6 +16,7 @@ interface JxgBoard {
     dontSetCssWidthAndHeight?: boolean,
     dontSetBoundingBox?: boolean,
   ) => JxgBoard;
+  create: (type: unknown, parents: unknown, attributes?: unknown, ...rest: unknown[]) => unknown;
 }
 
 interface JxgGlobal {
@@ -139,6 +140,43 @@ export const jsxgraphEngine: SandboxEngineAdapter = {
       pan: { enabled: false },
       zoom: { enabled: false },
     });
+
+    // JSXGraph 适配收敛到宿主：
+    // 1) 没有 dashedline/dashedsegment 类型（模型常写错），映射为 line/segment 并默认补 dash: 2（显式 dash 优先）；
+    // 2) 1.14.x 的 functiongraph 内部 X 由 JessieCode snippet("x") 生成，闭包不接收位置参数恒返回 undefined，
+    //    导致曲线点列为空（只剩 "M 0 0" 空路径）；替换为纯 JS 恒等函数 X(t)=t 并立即重新采样曲线。
+    const dashedTypeMap: Record<string, string> = {
+      dashedline: "line",
+      dashedsegment: "segment",
+    };
+    const originalCreate = board.create.bind(board);
+    board.create = (type, parents, attributes, ...rest) => {
+      const lowerType = typeof type === "string" ? type.toLowerCase() : "";
+      const mappedType = dashedTypeMap[lowerType];
+      if (mappedType) {
+        const attrs = {
+          dash: 2,
+          ...(attributes && typeof attributes === "object" && !Array.isArray(attributes)
+            ? (attributes as Record<string, unknown>)
+            : {}),
+        };
+        return originalCreate(mappedType, parents, attrs, ...rest);
+      }
+      const created = originalCreate(type, parents, attributes, ...rest);
+      if (lowerType === "functiongraph" || lowerType === "plot") {
+        const curve = created as {
+          X?: (t: number) => number;
+          updateCurve?: () => void;
+        } | null;
+        if (curve && typeof curve === "object") {
+          const identityX = (t: number) => t;
+          (identityX as unknown as { deps: Record<string, unknown> }).deps = {};
+          curve.X = identityX;
+          curve.updateCurve?.();
+        }
+      }
+      return created;
+    };
 
     return {
       bindings: { board, JXG },

@@ -6,7 +6,7 @@
 | --- | --- |
 | `board` | 已创建好的二维坐标系画板，直接调用 `board.create(...)` |
 | `JXG` | JSXGraph 命名空间（一般不需要直接使用） |
-| `PALETTE` | 当前主题色板：`primary`、`text`、`muted`、`success`、`warning`、`danger`、`series`（5 色数组） |
+| `PALETTE` | 当前统一色板：`primary`、`text`、`muted`、`background`、`surface`、`line`、`nodeFill`、`nodeBorder`、`border`、`success`、`warning`、`danger`、`series`（8 色数组） |
 
 不要调用 `JXG.JSXGraph.initBoard`、不要创建新的全局 `board`，也不要写 `window`/`document`/`fetch`/`setInterval` 等宿主或网络操作。坐标轴已经由宿主默认创建，**不要再用 `board.create('axis', ...)` 重复创建**（若模型代码手动创建了 axis，宿主会自动关闭默认轴以避免双坐标轴，但直接使用宿主坐标轴更简洁）。
 
@@ -31,7 +31,7 @@
 | 直线 | `board.create('line', [A, B], { strokeColor: PALETTE.muted })` |
 | 圆 | `board.create('circle', [O, 2], { strokeColor: PALETTE.series[0], strokeWidth: 2, fillOpacity: 0 })` |
 | 多边形 | `board.create('polygon', [A, B, C], { fillColor: PALETTE.series[1], fillOpacity: 0.18, strokeColor: PALETTE.series[1] })` |
-| 函数曲线 | `board.create('functiongraph', [x => x * x - 1], { strokeColor: PALETTE.series[0], strokeWidth: 2 })` |
+| 函数曲线 | `board.create('functiongraph', [x => x * x - 1], { strokeColor: PALETTE.series[0], strokeWidth: 2 })`（第一个参数建议写 `x => ...` 的 JS 箭头函数，范围可选如 `[f, -4, 4]`） |
 | 参数滑块 | `const a = board.create('slider', [[-4, 3.2], [-1, 3.2], [0, 1, 3]], { name: 'a', snapWidth: 0.1 })` |
 | 文本 | `board.create('text', [-3.6, 3.2, '说明'], { fontSize: 14, strokeColor: PALETTE.text })` |
 | 中点 | `board.create('midpoint', [A, B], { name: 'M', size: 3 })` |
@@ -40,6 +40,8 @@
 | 角度 | `board.create('angle', [A, B, C], { radius: 0.6, fillColor: PALETTE.warning, fillOpacity: 0.25 })` |
 
 动态坐标使用函数式写法：`[() => a.Value() * 2, () => a.Value() * 1]`，滑块拖动时由 JSXGraph 自动重算，无需自己写事件监听或定时器。
+
+注意：**没有 `dashedline` 元素类型**，虚线/虚线段一律用 `'line'` / `'segment'` 并在属性里写 `{ dash: 2 }`（如 `board.create('line', [[1, 5.5], [1, -3.6]], { dash: 2, strokeColor: PALETTE.muted })`；宿主也会把 `dashedline` 自动兼容为带 `dash: 2` 的 `'line'`）。
 
 ## 示例一：静态函数与几何关系
 
