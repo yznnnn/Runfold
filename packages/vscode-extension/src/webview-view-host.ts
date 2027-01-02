@@ -71,6 +71,8 @@ export interface WebviewViewActions {
 
 export interface WebviewViewHostOptions {
   extensionUri: vscode.Uri;
+  /** 扩展版本号，通过根节点 data-version 提供给 Webview 展示 */
+  extensionVersion: string;
   output: vscode.OutputChannel;
   configStore: ConfigStore;
   mcpManager: McpManager;
@@ -150,7 +152,10 @@ export class WebviewViewHost {
 
   renderHtml(webview: vscode.Webview, kind: WebviewKind, sessionId?: string): string {
     return renderWebviewHtml(webview, this.options.extensionUri, kind, {
-      data: sessionId ? { "session-id": sessionId } : {},
+      data: {
+        ...(sessionId ? { "session-id": sessionId } : {}),
+        version: this.options.extensionVersion,
+      },
     });
   }
 

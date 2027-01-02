@@ -259,6 +259,7 @@ export class ExtensionCoordinator {
 
     this.webviewViewHost = new WebviewViewHost({
       extensionUri: context.extensionUri,
+      extensionVersion: String(context.extension.packageJSON.version ?? ""),
       output: this.output,
       configStore: this.configStore,
       mcpManager: this.mcpManager,
