@@ -94,7 +94,10 @@
       {
         "command": "runfold.newSession",
         "title": "新建会话",
-        "icon": "$(add)"
+        "icon": {
+          "light": "assets/runfold-light.svg",
+          "dark": "assets/runfold-dark.svg"
+        }
       },
       {
         "command": "runfold.openBrowser",
@@ -138,6 +141,12 @@
           "group": "navigation@3"
         }
       ],
+      "editor/title": [
+        {
+          "command": "runfold.newSession",
+          "group": "navigation@0"
+        }
+      ],
       "explorer/context": [
         {
           "command": "runfold.addFileContext",
@@ -161,6 +170,11 @@
       ]
     },
     "keybindings": [
+      {
+        "command": "runfold.newSession",
+        "key": "ctrl+alt+n",
+        "mac": "cmd+alt+n"
+      },
       {
         "command": "runfold.addSelectionContext",
         "key": "ctrl+alt+l",
