@@ -7,14 +7,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { Check, Copy, Download, FileCode, ImageDown, Maximize2, RefreshCw } from "lucide-react";
+import { Maximize2, RefreshCw } from "lucide-react";
 import { highlightVisualCode } from "../markdown/highlight";
-import {
-  downloadPngSnapshot,
-  downloadSvgSnapshot,
-  extractSvgMarkup,
-  hasSvgSnapshot,
-} from "./snapshot-actions";
 import { readVisualPalette, useVisualTheme } from "./theme";
 import type { MountResult, VisualRenderer } from "./types";
 import { VisualZoomModal } from "./VisualZoomModal";
@@ -24,28 +18,6 @@ export const VisualStreamingContext = createContext(false);
 
 type RenderStatus = "loading" | "ready" | "error";
 type ViewMode = "visual" | "code";
-type CopiedKind = "code" | "svg" | null;
-
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    const textarea = document.createElement("textarea");
-    textarea.value = text;
-    textarea.style.position = "fixed";
-    textarea.style.opacity = "0";
-    document.body.appendChild(textarea);
-    textarea.select();
-    try {
-      return document.execCommand("copy");
-    } catch {
-      return false;
-    } finally {
-      document.body.removeChild(textarea);
-    }
-  }
-}
 
 export function VisualBlock({
   renderer,
@@ -62,7 +34,6 @@ export function VisualBlock({
   const [snapshot, setSnapshot] = useState<string | null>(null);
   const [visible, setVisible] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
-  const [copiedKind, setCopiedKind] = useState<CopiedKind>(null);
   const [zoomOpen, setZoomOpen] = useState(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -70,7 +41,6 @@ export function VisualBlock({
   const abortRef = useRef<AbortController | null>(null);
   const mountedKeyRef = useRef<string | null>(null);
   const requestSeqRef = useRef(0);
-  const copyTimerRef = useRef<number | undefined>(undefined);
 
   const cleanupCurrent = useCallback(() => {
     abortRef.current?.abort();
@@ -87,11 +57,10 @@ export function VisualBlock({
       resultRef.current?.cleanup();
       resultRef.current = null;
       mountedKeyRef.current = null;
-      window.clearTimeout(copyTimerRef.current);
     };
   }, []);
 
-  // 折叠的 details 或代码视图下容器不可见/宽度为零时，不初始化引擎
+  // 折叠的 details 或不可见容器宽度为零时，不初始化引擎
   useEffect(() => {
     if (isStreaming) {
       setVisible(false);
@@ -179,7 +148,7 @@ export function VisualBlock({
     setError(null);
     setSnapshot(null);
     setZoomOpen(false);
-    const palette = readVisualPalette(theme);
+    const palette = readVisualPalette(theme, mountElement);
     void renderer
       .mount(mountElement, code, { theme, signal: controller.signal, palette })
       .then((result) => {
@@ -214,44 +183,6 @@ export function VisualBlock({
     () => highlightVisualCode(code, renderer.codeLanguage),
     [code, renderer.codeLanguage],
   );
-  const svgAvailable = useMemo(() => hasSvgSnapshot(snapshot), [snapshot]);
-  const baseName = renderer.language.replace(/^runfoldviz-/, "runfold-");
-
-  const markCopied = (kind: Exclude<CopiedKind, null>) => {
-    setCopiedKind(kind);
-    window.clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = window.setTimeout(() => setCopiedKind(null), 1500);
-  };
-
-  const handleCopy = async () => {
-    if (!code || !(await copyText(code))) {
-      return;
-    }
-    markCopied("code");
-  };
-
-  const handleCopySvg = async () => {
-    const svg = extractSvgMarkup(snapshot);
-    if (!svg || !(await copyText(svg))) {
-      return;
-    }
-    markCopied("svg");
-  };
-
-  const handleDownloadSvg = () => {
-    if (snapshot) {
-      downloadSvgSnapshot(snapshot, baseName);
-    }
-  };
-
-  const handleDownloadPng = () => {
-    if (!snapshot) {
-      return;
-    }
-    void downloadPngSnapshot(snapshot, baseName, theme === "dark" ? "#1e1e1e" : "#ffffff").catch(
-      () => undefined,
-    );
-  };
 
   const handleRetry = () => {
     setError(null);
@@ -260,103 +191,25 @@ export function VisualBlock({
   };
 
   const loading = status !== "ready" && status !== "error";
+  const showSource = !isStreaming && view === "code";
+  const isReady = !isStreaming && status === "ready";
 
   return (
     <div
-      className="visual-block"
+      className={isReady ? "visual-block is-ready" : "visual-block"}
       data-visual-language={renderer.language}
       data-visual-theme={theme}
     >
-      <div className="visual-header">
-        <span className="visual-lang">{renderer.label}</span>
-        {!isStreaming && (
-          <div className="visual-actions">
-            <div className="visual-view-toggle" role="group" aria-label="视图切换">
-              <button
-                type="button"
-                className={view === "visual" ? "is-active" : undefined}
-                aria-pressed={view === "visual"}
-                onClick={() => setView("visual")}
-              >
-                图形
-              </button>
-              <button
-                type="button"
-                className={view === "code" ? "is-active" : undefined}
-                aria-pressed={view === "code"}
-                onClick={() => setView("code")}
-              >
-                代码
-              </button>
-            </div>
-            <button
-              type="button"
-              className="visual-action"
-              onClick={handleCopy}
-              title={copiedKind === "code" ? "已复制" : "复制代码"}
-              aria-label={copiedKind === "code" ? "已复制" : "复制代码"}
-            >
-              {copiedKind === "code" ? (
-                <Check size={12} strokeWidth={2} aria-hidden="true" />
-              ) : (
-                <Copy size={12} strokeWidth={1.75} aria-hidden="true" />
-              )}
-            </button>
-            {snapshot && svgAvailable && (
-              <>
-                <button
-                  type="button"
-                  className="visual-action"
-                  onClick={handleCopySvg}
-                  title={copiedKind === "svg" ? "已复制 SVG" : "复制 SVG"}
-                  aria-label={copiedKind === "svg" ? "已复制 SVG" : "复制 SVG"}
-                >
-                  {copiedKind === "svg" ? (
-                    <Check size={12} strokeWidth={2} aria-hidden="true" />
-                  ) : (
-                    <FileCode size={12} strokeWidth={1.75} aria-hidden="true" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  className="visual-action"
-                  onClick={handleDownloadSvg}
-                  title="下载 SVG"
-                  aria-label="下载 SVG"
-                >
-                  <Download size={12} strokeWidth={1.75} aria-hidden="true" />
-                </button>
-              </>
-            )}
-            {snapshot && (
-              <button
-                type="button"
-                className="visual-action"
-                onClick={handleDownloadPng}
-                title="下载 PNG"
-                aria-label="下载 PNG"
-              >
-                <ImageDown size={12} strokeWidth={1.75} aria-hidden="true" />
-              </button>
-            )}
-            {snapshot && view === "visual" && (
-              <button
-                type="button"
-                className="visual-action"
-                onClick={() => setZoomOpen(true)}
-                title="全屏查看"
-                aria-label="全屏查看"
-              >
-                <Maximize2 size={12} strokeWidth={1.75} aria-hidden="true" />
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-
       {!isStreaming && error && (
         <div className="visual-error" role="alert">
           <span className="visual-error-text">{error}</span>
+          <button
+            type="button"
+            className="visual-retry"
+            onClick={() => setView((previous) => (previous === "code" ? "visual" : "code"))}
+          >
+            <span>{showSource ? "查看图形" : "查看代码"}</span>
+          </button>
           <button type="button" className="visual-retry" onClick={handleRetry}>
             <RefreshCw size={12} strokeWidth={1.75} aria-hidden="true" />
             <span>重试</span>
@@ -378,7 +231,7 @@ export function VisualBlock({
           <div
             ref={stageRef}
             className={loading ? "visual-stage is-loading" : "visual-stage"}
-            style={{ display: view === "visual" ? undefined : "none" }}
+            style={{ display: showSource ? "none" : undefined }}
           >
             <div ref={mountRef} className="visual-mount" />
             {loading && (
@@ -397,9 +250,23 @@ export function VisualBlock({
         </>
       )}
 
+      {isReady && (
+        <div className="visual-hover-tools">
+          <button
+            type="button"
+            className="visual-open-btn"
+            onClick={() => setZoomOpen(true)}
+            title={`查看大图（${renderer.label}）`}
+            aria-label={`查看大图：${renderer.label}`}
+          >
+            <Maximize2 size={15} strokeWidth={2} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       <pre
         className="visual-source"
-        style={{ display: !isStreaming && view === "code" ? "block" : "none" }}
+        style={{ display: showSource ? "block" : "none" }}
       >
         <code
           className="hljs"
@@ -407,7 +274,7 @@ export function VisualBlock({
         />
       </pre>
 
-      {zoomOpen && snapshot && (
+      {zoomOpen && status === "ready" && (
         <VisualZoomModal
           label={renderer.label}
           snapshotHtml={snapshot}

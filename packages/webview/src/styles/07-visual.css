@@ -1,98 +1,124 @@
-/* 会话内图形渲染卡片 */
+/* 会话内嵌图形：无卡片外壳，直接融入正文流 */
 .markdown-body .visual-block {
-  margin: 8px 0;
-  border: 1px solid color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 14%, transparent);
-  border-radius: 6px;
-  background: var(--vscode-editor-background, var(--vscode-sideBar-background, #ffffff));
-  overflow: hidden;
+  position: relative;
+  margin: 12px 0;
+  font-family: var(--rf-font-ui);
+  font-size: var(--rf-font-size);
 }
 
-.markdown-body .visual-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 28px;
-  padding: 3px 6px 3px 10px;
-  border-bottom: 1px solid color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 10%, transparent);
-  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.85));
-  font-family: var(--rf-font-mono);
-  font-size: 11px;
-  line-height: 1.5;
-  user-select: none;
-}
-
-.markdown-body .visual-lang {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.markdown-body .visual-actions {
+.markdown-body .visual-hover-tools {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: 4px;
-  flex: none;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
 }
 
-.markdown-body .visual-view-toggle {
+.markdown-body .visual-block:hover .visual-hover-tools,
+.markdown-body .visual-block:focus-within .visual-hover-tools {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .markdown-body .visual-hover-tools {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+.markdown-body .visual-open-btn {
   display: inline-flex;
-  padding: 1px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 8%, transparent);
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 16%, transparent);
+  border-radius: 6px;
+  background: color-mix(
+    in srgb,
+    var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #252526)) 92%,
+    transparent
+  );
+  color: var(--vscode-foreground, #c8c8c8);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  cursor: pointer;
 }
 
-.markdown-body .visual-view-toggle button {
-  padding: 1px 6px;
+.markdown-body .visual-open-btn:hover {
+  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.24));
+}
+
+.visual-view-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 9%, transparent);
+}
+
+.visual-view-toggle button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 2px 8px;
   border: none;
   border-radius: 3px;
   background: transparent;
-  color: inherit;
-  font: inherit;
+  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.9));
+  font-family: var(--rf-font-ui);
   font-size: 11px;
   line-height: 1.5;
   cursor: pointer;
 }
 
-.markdown-body .visual-view-toggle button:hover {
+.visual-view-toggle button:hover {
   color: var(--vscode-foreground, #c8c8c8);
 }
 
-.markdown-body .visual-view-toggle button.is-active {
+.visual-view-toggle button.is-active {
   background: var(--vscode-editor-background, var(--vscode-sideBar-background, #ffffff));
   color: var(--vscode-foreground, #c8c8c8);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 14%, transparent);
 }
 
-.markdown-body .visual-action {
+.visual-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: none;
-  border-radius: 3px;
+  border-radius: 4px;
   background: transparent;
-  color: inherit;
+  color: var(--vscode-foreground, #c8c8c8);
   cursor: pointer;
   opacity: 0.82;
 }
 
-.markdown-body .visual-action:hover {
+.visual-action:hover {
   opacity: 1;
-  color: var(--vscode-foreground, #c8c8c8);
   background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.18));
 }
 
 .markdown-body .visual-error {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 5px 10px;
-  border-bottom: 1px solid var(--vscode-inputValidation-errorBorder, rgba(199, 46, 46, 0.45));
+  margin-bottom: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--vscode-inputValidation-errorBorder, rgba(199, 46, 46, 0.45));
+  border-radius: 5px;
   background: var(--vscode-inputValidation-errorBackground, rgba(199, 46, 46, 0.08));
   color: var(--vscode-errorForeground, #c72e2e);
   font-size: 12px;
@@ -127,12 +153,26 @@
 .markdown-body .visual-stage {
   position: relative;
   min-height: 24px;
-  padding: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
   overflow-x: auto;
+  transition: background-color 0.15s ease;
+}
+
+/* 渲染完成后悬浮时给出极轻底色与查看按钮，不画边框线 */
+.markdown-body .visual-block.is-ready:hover .visual-stage,
+.markdown-body .visual-block.is-ready:focus-within .visual-stage {
+  background-color: color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 3%, transparent);
 }
 
 .markdown-body .visual-stage.is-loading {
   min-height: 150px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .markdown-body .visual-stage {
+    transition: none;
+  }
 }
 
 .markdown-body .visual-mount {
@@ -234,19 +274,19 @@
 }
 
 .markdown-body .visual-source {
-  margin: 0;
+  margin: 6px 0 0;
   padding: 9px 12px;
   max-height: 360px;
   overflow: auto;
-  border-radius: 0;
-  background: transparent;
+  border-radius: 5px;
+  background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.1));
   font-family: var(--rf-font-mono);
   font-size: 12px;
   line-height: 1.6;
   white-space: pre;
 }
 
-.markdown-body .visual-source code {
+.visual-source code {
   display: block;
   padding: 0;
   background: transparent;
@@ -285,22 +325,45 @@
 
 .visual-zoom-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   flex: none;
-  padding: 7px 10px 7px 12px;
+  padding: 7px 12px;
   border-bottom: 1px solid color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 12%, transparent);
   color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.85));
-  font-family: var(--rf-font-mono);
-  font-size: 11px;
+  font-family: var(--rf-font-ui);
+  font-size: 12px;
+}
+
+.visual-zoom-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.visual-zoom-title {
+  font-weight: 600;
+  color: var(--vscode-foreground, #c8c8c8);
+  white-space: nowrap;
+}
+
+.visual-zoom-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
 }
 
 .visual-zoom-close {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
+  margin-left: 4px;
   padding: 0;
   border: none;
   border-radius: 4px;
@@ -366,6 +429,31 @@
   max-width: 100%;
   max-height: calc(92vh - 110px);
   margin: 0 auto;
+}
+
+/* 静态矢量快照在弹窗内放大展示（覆盖 Mermaid 等内联的小尺寸 max-width 上限） */
+.visual-zoom-static .visual-mermaid svg,
+.visual-zoom-static svg {
+  width: 100% !important;
+  max-width: 100% !important;
+  height: auto !important;
+}
+
+.visual-zoom-code-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  background: var(--rf-bg);
+}
+
+.visual-zoom-code {
+  min-height: 100%;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 14px 18px !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  font-size: 12.5px !important;
 }
 
 /* 导出 HTML 中使用静态 SVG 快照替换交互卡片 */
