@@ -29,6 +29,7 @@
   --rf-font-ui: var(--vscode-font-family, "Segoe UI", "Microsoft YaHei", sans-serif);
   --rf-font-mono: var(--vscode-editor-font-family, monospace);
   --rf-font-size: var(--vscode-font-size, 13px);
+  --rf-font-size-ui: calc(var(--rf-font-size) - 1px);
 
   --rf-radius-sm: 4px;
   --rf-radius-md: 6px;

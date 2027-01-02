@@ -880,3 +880,127 @@ button.ask-user-option:hover {
   border-color: var(--vscode-focusBorder, #007fd4);
 }
 
+/* 执行过程内部统一 UI 字号，层级改由显式颜色、字重与等宽字体表达（斜体仅保留思考中提示） */
+.trace-block,
+.trace-block .fold-block,
+.trace-block .fold-summary,
+.trace-block .fold-duration,
+.trace-block .fold-status,
+.trace-block .reasoning-content,
+.trace-block .tool-section-label,
+.trace-block .tool-summary-name,
+.trace-block .tool-terminal,
+.trace-block .tool-action,
+.trace-block .source-link,
+.trace-block .tool-ai-badge,
+.trace-block .thinking,
+.trace-block .image-hover-hint-mark,
+.trace-block .message-image-index,
+.trace-block .attachment-index,
+.trace-block .markdown-body,
+.trace-block .markdown-body table,
+.trace-block .markdown-body pre code,
+.trace-block .markdown-body .code-block-header,
+.trace-block .markdown-body .code-block-fold,
+.trace-block .markdown-body .code-block-body pre,
+.trace-block .markdown-body h1,
+.trace-block .markdown-body h2,
+.trace-block .markdown-body h3,
+.trace-block .markdown-body h4,
+.trace-block .markdown-body h5,
+.trace-block .markdown-body h6,
+.trace-block .markdown-body .visual-block,
+.trace-block .visual-view-toggle button,
+.trace-block .markdown-body .visual-error,
+.trace-block .markdown-body .visual-retry,
+.trace-block .markdown-body .visual-loading,
+.trace-block .markdown-body .visual-placeholder,
+.trace-block .markdown-body .visual-source,
+.trace-block pre,
+.trace-block .ask-user-form,
+.trace-block .ask-user-question-index,
+.trace-block .ask-user-chip,
+.trace-block .ask-user-hint,
+.trace-block .ask-user-marker,
+.trace-block .ask-user-option-desc,
+.trace-block .ask-user-custom,
+.trace-block .ask-user-actions .btn,
+.trace-block .ask-user-result-note {
+  font-size: var(--rf-font-size-ui);
+}
+
+.trace-block .markdown-body code,
+.trace-block .file-ref {
+  font-size: inherit;
+}
+
+.trace-block .fold-summary,
+.trace-block .fold-duration,
+.trace-block .fold-status,
+.trace-block .fold-status.status-done,
+.trace-block .fold-status.status-error,
+.trace-block .fold-status.status-running,
+.trace-block .reasoning-content,
+.trace-block .thinking,
+.trace-block .ask-user-question-index,
+.trace-block .ask-user-chip,
+.trace-block .ask-user-hint,
+.trace-block .ask-user-marker,
+.trace-block .ask-user-option-desc,
+.trace-block .ask-user-result-note,
+.trace-block .ask-user-option.read-only:not(.selected),
+.trace-block .ask-user-actions .btn.secondary {
+  opacity: 1;
+}
+
+.trace-block .fold-summary,
+.trace-block .fold-duration,
+.trace-block .fold-status.status-running,
+.trace-block .tool-section-label,
+.trace-block .reasoning-content,
+.trace-block .thinking,
+.trace-block .tool-action,
+.trace-block .ask-user-question-index,
+.trace-block .ask-user-chip,
+.trace-block .ask-user-hint,
+.trace-block .ask-user-marker,
+.trace-block .ask-user-option-desc,
+.trace-block .ask-user-result-note,
+.trace-block .ask-user-option.read-only:not(.selected) {
+  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.85));
+}
+
+.trace-block .ask-user-actions .btn.secondary {
+  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.85));
+}
+
+.trace-block .ask-user-option.selected .ask-user-marker {
+  color: var(--vscode-foreground, #c8c8c8);
+}
+
+.trace-block .tool-summary-name {
+  color: var(--vscode-foreground, #c8c8c8);
+  font-weight: 600;
+}
+
+.trace-block .tool-action {
+  font-family: var(--rf-font-ui);
+}
+
+.trace-block .tool-action:hover {
+  color: var(--vscode-foreground, #c8c8c8);
+}
+
+.trace-block .reasoning-content {
+  font-style: normal;
+}
+
+.trace-block .tool-token-short,
+.trace-block .tool-term-more {
+  font-style: normal;
+}
+
+.trace-block .tool-ai-badge {
+  line-height: 18px;
+}
+

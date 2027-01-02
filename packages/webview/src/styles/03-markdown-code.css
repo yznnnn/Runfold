@@ -228,7 +228,7 @@
 
 .step-summary:hover .step-divider-label,
 .trace-summary:hover .trace-label {
-  opacity: 0.85;
+  color: var(--vscode-foreground, #c8c8c8);
 }
 
 .step-block[open] > .step-summary .fold-chevron,
@@ -239,15 +239,19 @@
 .step-divider-label,
 .trace-label {
   flex: 0 0 auto;
-  font-size: 11px;
-  opacity: 0.55;
+  font-size: var(--rf-font-size-ui);
   letter-spacing: 0.02em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
+.step-divider-label {
+  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.85));
+}
+
 .trace-label {
-  opacity: 0.6;
+  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.85));
+  font-weight: 400;
 }
 
 .trace-body {
