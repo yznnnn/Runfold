@@ -14,52 +14,21 @@ import {
   Undo2,
 } from "lucide-react";
 import type { OfficeFormat } from "@runfold/protocol";
-
-interface CommandStateLike {
-  enabled?: boolean;
-  active?: boolean | "mixed";
-  value?: unknown;
-  disabledReason?: { message?: string };
-}
-
-interface CommandStore {
-  getState(id: string, args?: unknown): CommandStateLike | undefined;
-  execute(id: string, args: unknown): Promise<unknown>;
-  subscribe(listener: () => void): () => void;
-}
-
-const FORMAT_COMMANDS: Record<OfficeFormat, readonly string[]> = {
-  docx: ["undo", "redo", "bold", "italic", "underline", "strikethrough", "zoom"],
-  xlsx: ["undo", "redo", "bold", "italic", "strikethrough", "zoom"],
-  pptx: ["undo", "redo", "bold", "italic", "underline", "insertSlide", "deleteSlide", "slideshow", "zoom"],
-};
-
-const ZOOM_MIN = 0.1;
-const ZOOM_MAX = 5;
-const ZOOM_STEP = 0.1;
-
-function clampZoom(value: number): number {
-  const rounded = Math.round(value * 10) / 10;
-  return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, rounded));
-}
-
-function readStates(
-  store: CommandStore,
-  ids: readonly string[],
-): Record<string, CommandStateLike | undefined> {
-  const states: Record<string, CommandStateLike | undefined> = {};
-  for (const id of ids) {
-    try {
-      states[id] = store.getState(id);
-    } catch {
-      states[id] = undefined;
-    }
-  }
-  return states;
-}
+import {
+  commandStoreOf,
+  readCommandStates,
+  runEngineCommand,
+  type CommandStateLike,
+} from "./office-engine/commands";
+import {
+  TOOLBAR_COMMAND_IDS,
+  ZOOM_MAX,
+  ZOOM_MIN,
+  describeZoom,
+} from "./office-engine/toolbar";
 
 function useCommandStates(api: unknown, ids: readonly string[]) {
-  const store = (api as { commands?: CommandStore } | null | undefined)?.commands;
+  const store = commandStoreOf(api);
   const key = ids.join("|");
   const [states, setStates] = useState<Record<string, CommandStateLike | undefined>>({});
 
@@ -69,23 +38,12 @@ function useCommandStates(api: unknown, ids: readonly string[]) {
       return;
     }
     const list = key.split("|");
-    const refresh = () => setStates(readStates(store, list));
+    const refresh = () => setStates(readCommandStates(store, list));
     refresh();
     return store.subscribe(refresh);
   }, [store, key]);
 
   return { store, states };
-}
-
-function errorMessage(result: unknown, error: unknown): string | null {
-  if (error) {
-    return error instanceof Error ? error.message : String(error);
-  }
-  if (result && typeof result === "object" && (result as { ok?: boolean }).ok === false) {
-    const failure = (result as { failure?: { message?: string } }).failure;
-    return failure?.message ?? null;
-  }
-  return null;
 }
 
 interface ToolButtonProps {
@@ -146,24 +104,13 @@ export function OfficeToolbar({
   api: unknown;
   onError?: (message: string) => void;
 }) {
-  const ids = FORMAT_COMMANDS[format];
+  const ids = TOOLBAR_COMMAND_IDS[format];
   const { store, states } = useCommandStates(api, ids);
 
   const run = async (id: string, args: unknown) => {
-    if (!store) {
-      return;
-    }
-    try {
-      const result = await store.execute(id, args);
-      const message = errorMessage(result, null);
-      if (message) {
-        onError?.(message);
-      }
-    } catch (error) {
-      const message = errorMessage(null, error);
-      if (message) {
-        onError?.(message);
-      }
+    const message = await runEngineCommand(store, id, args);
+    if (message) {
+      onError?.(message);
     }
   };
 
@@ -175,23 +122,7 @@ export function OfficeToolbar({
     return fallback;
   };
 
-  const zoomState = states.zoom;
-  const zoomEnabled = zoomState?.enabled === true;
-  const zoomValue = zoomState?.value;
-  const numericScale = typeof zoomValue === "number" ? zoomValue : null;
-  const pptxFit = format === "pptx" && zoomValue === "fit";
-  const zoomLabel =
-    pptxFit || (format === "pptx" && numericScale === null)
-      ? "适应"
-      : numericScale !== null
-        ? `${Math.round(numericScale * 100)}%`
-        : "100%";
-  const zoomOutScale =
-    numericScale !== null ? clampZoom(numericScale - ZOOM_STEP) : pptxFit ? 0.75 : 0.9;
-  const zoomInScale =
-    numericScale !== null ? clampZoom(numericScale + ZOOM_STEP) : pptxFit ? 1 : 1.1;
-  const resetZoom = () => void run("zoom", { scale: format === "pptx" ? "fit" : 1 });
-
+  const zoom = describeZoom(format, states.zoom);
   const toggles = TOGGLE_BUTTONS[format];
   const slideshowState = states.slideshow;
 
@@ -251,8 +182,8 @@ export function OfficeToolbar({
       <span className="office-zoom">
         <ToolButton
           title="缩小"
-          disabled={!zoomEnabled || zoomOutScale <= ZOOM_MIN}
-          onClick={() => void run("zoom", { scale: zoomOutScale })}
+          disabled={!zoom.canZoomOut}
+          onClick={() => void run("zoom", { scale: zoom.outScale })}
         >
           <Minus size={14} />
         </ToolButton>
@@ -260,16 +191,16 @@ export function OfficeToolbar({
           type="button"
           className="office-zoom-value"
           title={format === "pptx" ? "适应页面" : "重置为 100%"}
-          disabled={!zoomEnabled}
+          disabled={!zoom.enabled}
           onMouseDown={(event) => event.preventDefault()}
-          onClick={resetZoom}
+          onClick={() => void run("zoom", { scale: zoom.resetScale })}
         >
-          {zoomLabel}
+          {zoom.label}
         </button>
         <ToolButton
           title="放大"
-          disabled={!zoomEnabled || zoomInScale >= ZOOM_MAX}
-          onClick={() => void run("zoom", { scale: zoomInScale })}
+          disabled={!zoom.canZoomIn}
+          onClick={() => void run("zoom", { scale: zoom.inScale })}
         >
           <Plus size={14} />
         </ToolButton>
