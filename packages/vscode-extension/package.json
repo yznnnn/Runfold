@@ -3,7 +3,7 @@
   "displayName": "Runfold",
   "description": "面向 VS Code 与 code-server 的编程 Agent Harness（扩展 + Webview + 自研 Agent Core）",
   "publisher": "runfold",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "license": "MIT",
   "author": "Runfold",
   "repository": {
