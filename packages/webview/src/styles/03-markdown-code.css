@@ -271,7 +271,9 @@
 }
 
 .assistant-bubble {
-  line-height: 1.55;
+  font-family: var(--rf-font-reading);
+  font-size: var(--rf-font-size-reading);
+  line-height: 1.65;
   overflow-wrap: anywhere;
 }
 
@@ -318,6 +320,25 @@
 .markdown-body h6 {
   font-size: 13px;
   opacity: 0.9;
+}
+
+/* 楷体阅读正文字号略大于 12px UI；标题保持整数阶梯并映射到 Medium 字重 */
+.assistant-bubble .markdown-body h1 {
+  font-size: calc(var(--rf-font-size-reading) + 6px);
+}
+
+.assistant-bubble .markdown-body h2 {
+  font-size: calc(var(--rf-font-size-reading) + 4px);
+}
+
+.assistant-bubble .markdown-body h3 {
+  font-size: calc(var(--rf-font-size-reading) + 2px);
+}
+
+.assistant-bubble .markdown-body h4,
+.assistant-bubble .markdown-body h5,
+.assistant-bubble .markdown-body h6 {
+  font-size: var(--rf-font-size-reading);
 }
 
 .markdown-body ul,

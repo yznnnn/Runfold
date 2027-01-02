@@ -1,0 +1,29 @@
+/*
+ * LXGW Bright GB（作者官方合并字体：LXGW WenKai GB + Ysabeau Office）
+ * 来源、SHA-256 与未修改校验见同目录 PROVENANCE.json；许可证全文见同目录 OFL.txt。
+ * 文件原样自托管在扩展 dist 内，不访问任何外部字体服务。
+ */
+@font-face {
+  font-family: "LXGW Bright GB";
+  src: url("./LXGWBrightGB-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Medium 文件内部 usWeightClass=500；映射到 500~700 覆盖加粗与 strong，避免合成假粗体 */
+@font-face {
+  font-family: "LXGW Bright GB";
+  src: url("./LXGWBrightGB-Medium.woff2") format("woff2");
+  font-weight: 500 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "LXGW Bright GB";
+  src: url("./LXGWBrightGB-Italic.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}

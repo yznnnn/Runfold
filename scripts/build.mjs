@@ -1,5 +1,6 @@
 import * as esbuild from "esbuild";
 import fs from "node:fs";
+import crypto from "node:crypto";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,6 +45,23 @@ function copyKatexAssets() {
   fs.cpSync(path.join(katexDist, "fonts"), path.join(distDir, "fonts"), { recursive: true });
 }
 copyKatexAssets();
+
+/** 自包含 LXGW 阅读字体：复制前按来源清单校验 SHA-256，确保官方原文件未被改写，并连同完整 OFL.txt 入包 */
+function copyLxgwReadingFonts() {
+  const sourceDir = path.join(root, "packages", "webview", "assets", "fonts", "lxgw");
+  const provenance = JSON.parse(
+    fs.readFileSync(path.join(sourceDir, "PROVENANCE.json"), "utf8"),
+  );
+  for (const item of provenance.files) {
+    const bytes = fs.readFileSync(path.join(sourceDir, item.file));
+    const digest = crypto.createHash("sha256").update(bytes).digest("hex");
+    if (bytes.length !== item.bytes || digest !== item.sha256) {
+      throw new Error(`[fonts] LXGW 字体文件与官方未修改原文件不一致：${item.file}`);
+    }
+  }
+  fs.cpSync(sourceDir, path.join(distDir, "fonts", "lxgw"), { recursive: true });
+}
+copyLxgwReadingFonts();
 
 /**
  * playwright-core 在运行时会通过 __dirname 定位自身的 package.json / browsers.json，

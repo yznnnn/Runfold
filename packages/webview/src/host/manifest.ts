@@ -37,7 +37,7 @@ interface ViewDefinition {
 function mainViewDefinition(): ViewDefinition {
   return {
     title: "Runfold",
-    styles: ["katex.min.css", "webview.css"],
+    styles: ["katex.min.css", "fonts/lxgw/reading-fonts.css", "webview.css"],
     scripts: [{ file: WEBVIEW_BUNDLES.main }],
     csp: (cspSource) => ({
       "font-src": [cspSource],

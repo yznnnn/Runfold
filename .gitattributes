@@ -1,0 +1,2 @@
+# 自包含第三方字体及官方许可证保持上游原始字节，禁止 Git 换行符转换破坏哈希校验
+packages/webview/assets/fonts/** -text

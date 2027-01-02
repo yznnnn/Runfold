@@ -1,0 +1,40 @@
+{
+  "license": "SIL Open Font License 1.1",
+  "description": "LXGW Bright GB：作者官方合并的 LXGW WenKai GB（中文）与 Ysabeau Office（拉丁）字体；本目录二进制文件字节未做任何修改。",
+  "source": {
+    "repository": "https://github.com/lxgw/LxgwBright",
+    "commit": "af7e067ec757552474c29d5f412f5265f8bc62ef",
+    "ref": "main",
+    "verifiedAt": "2027-01-02T07:04:13.132Z"
+  },
+  "files": [
+    {
+      "file": "LXGWBrightGB-Regular.woff2",
+      "upstreamPath": "LXGWBrightGB/LXGWBrightGB-Regular.woff2",
+      "bytes": 5285092,
+      "gitBlobSha1": "4b5385d3685d1b9db495308c1d48c7cb6e4ee8eb",
+      "sha256": "dd6036ff4da028dd6580550c44bff69419b6c68c9f5435c883ee99a4015cd876"
+    },
+    {
+      "file": "LXGWBrightGB-Medium.woff2",
+      "upstreamPath": "LXGWBrightGB/LXGWBrightGB-Medium.woff2",
+      "bytes": 5815556,
+      "gitBlobSha1": "581fd3993fca5ba4ec98127739a7c53b258369ac",
+      "sha256": "38000374a4a9016dc53aff7792d69a8f83211b7e170ef1e489ea69a6cdd6f3e1"
+    },
+    {
+      "file": "LXGWBrightGB-Italic.woff2",
+      "upstreamPath": "LXGWBrightGB/LXGWBrightGB-Italic.woff2",
+      "bytes": 5569624,
+      "gitBlobSha1": "0ff4208a269a2fa6b2c2d659b947a3578ed8293d",
+      "sha256": "83a3490c7ed580a8f32401b619b81ca47c578506f0f05dd32e3481099e4576ab"
+    },
+    {
+      "file": "OFL.txt",
+      "upstreamPath": "OFL.txt",
+      "bytes": 6208,
+      "gitBlobSha1": "28dcc8b47c7814085b7364037d19b085e96405df",
+      "sha256": "f91c8205ce47281ce694bad7050cecef78b762c170762c594dbe7d1f04834e9c"
+    }
+  ]
+}

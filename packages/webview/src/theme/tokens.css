@@ -30,6 +30,10 @@
   --rf-font-mono: var(--vscode-editor-font-family, monospace);
   --rf-font-size: var(--vscode-font-size, 13px);
   --rf-font-size-ui: calc(var(--rf-font-size) - 1px);
+  --rf-font-reading:
+    "LXGW Bright GB", var(--vscode-font-family, "Segoe UI"), "PingFang SC", "Microsoft YaHei",
+    sans-serif;
+  --rf-font-size-reading: calc(var(--rf-font-size) + 1px);
 
   --rf-radius-sm: 4px;
   --rf-radius-md: 6px;
