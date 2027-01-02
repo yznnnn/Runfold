@@ -1,6 +1,6 @@
-import { createContext, useEffect } from "react";
-import { createPortal } from "react-dom";
+import { createContext } from "react";
 import { X, ZoomIn } from "lucide-react";
+import { Modal } from "../ui/Modal";
 
 export interface ImagePreviewRequest {
   dataUrl: string;
@@ -21,24 +21,12 @@ export function ImageLightbox({
   preview: ImagePreviewRequest;
   onClose: () => void;
 }) {
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
-  return createPortal(
-    <div
+  return (
+    <Modal
       className="image-lightbox"
-      role="dialog"
-      aria-modal="true"
-      aria-label={preview.title ? `图片预览：${preview.title}` : "图片预览"}
-      onClick={onClose}
+      ariaLabel={preview.title ? `图片预览：${preview.title}` : "图片预览"}
+      strictBackdropTarget={false}
+      onClose={onClose}
     >
       <button
         type="button"
@@ -56,8 +44,7 @@ export function ImageLightbox({
         onClick={(event) => event.stopPropagation()}
       />
       {preview.title && <div className="image-lightbox-caption">{preview.title}</div>}
-    </div>,
-    document.body,
+    </Modal>
   );
 }
 

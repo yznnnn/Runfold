@@ -1,6 +1,6 @@
-import { useEffect, useRef } from "react";
 import { Info, ScrollText, X } from "lucide-react";
 import type { SessionDetails } from "@runfold/protocol";
+import { Modal } from "../ui/Modal";
 import { FoldChevron } from "./FoldChevron";
 
 interface SessionDetailsModalProps {
@@ -11,35 +11,14 @@ interface SessionDetailsModalProps {
 
 /** 会话详情弹窗：展示会话 ID、存储地址与系统提示词，点击遮罩、关闭按钮或按 Esc 关闭 */
 export function SessionDetailsModal({ details, systemPrompt, onClose }: SessionDetailsModalProps) {
-  const overlayRef = useRef<HTMLDivElement | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
-  useEffect(() => {
-    overlayRef.current?.focus({ preventScroll: true });
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onCloseRef.current();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-
   return (
-    <div
-      ref={overlayRef}
+    <Modal
       className="details-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label="会话详情"
+      ariaLabel="会话详情"
+      portal={false}
       tabIndex={-1}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
+      focusOnMount
+      onClose={onClose}
     >
       <div className="details-modal">
         <div className="details-modal-header">
@@ -93,6 +72,6 @@ export function SessionDetailsModal({ details, systemPrompt, onClose }: SessionD
           )}
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

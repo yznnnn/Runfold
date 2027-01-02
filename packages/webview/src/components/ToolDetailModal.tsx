@@ -1,31 +1,17 @@
-import { useEffect } from "react";
-import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import type { UiToolCall } from "../state";
 import { formatToolArgsDetail } from "../tools";
+import { Modal } from "../ui/Modal";
 
 /** 工具执行详情弹层：完整展示原始参数 JSON 与未截断的结果 */
 export function ToolDetailModal({ tool, onClose }: { tool: UiToolCall; onClose: () => void }) {
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
-  return createPortal(
-    <div
+  return (
+    <Modal
       className="tool-detail-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`${tool.name} 执行详情`}
-      onClick={onClose}
+      ariaLabel={`${tool.name} 执行详情`}
+      onClose={onClose}
     >
-      <div className="tool-detail-modal" onClick={(event) => event.stopPropagation()}>
+      <div className="tool-detail-modal">
         <div className="tool-detail-head">
           <span className="tool-detail-title">{tool.name} · 执行详情</span>
           <button
@@ -49,7 +35,6 @@ export function ToolDetailModal({ tool, onClose }: { tool: UiToolCall; onClose: 
           </div>
         </div>
       </div>
-    </div>,
-    document.body,
+    </Modal>
   );
 }

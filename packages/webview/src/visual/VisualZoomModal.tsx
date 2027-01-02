@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { X } from "lucide-react";
+import { Modal } from "../ui/Modal";
 import { readVisualPalette } from "./theme";
 import type { MountResult, VisualRenderer, VisualTheme } from "./types";
 
@@ -25,16 +25,7 @@ export function VisualZoomModal({
   const [loading, setLoading] = useState(interactive);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+
 
   useEffect(() => {
     if (!interactive || !renderer || !code) {
@@ -84,15 +75,13 @@ export function VisualZoomModal({
     };
   }, [interactive, renderer, code, theme]);
 
-  return createPortal(
-    <div
+  return (
+    <Modal
       className="visual-zoom-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`${label} 图形放大查看`}
-      onClick={onClose}
+      ariaLabel={`${label} 图形放大查看`}
+      onClose={onClose}
     >
-      <div className="visual-zoom-dialog" onClick={(event) => event.stopPropagation()}>
+      <div className="visual-zoom-dialog">
         <div className="visual-zoom-header">
           <span className="visual-zoom-title">{label}</span>
           <button
@@ -131,7 +120,6 @@ export function VisualZoomModal({
           )}
         </div>
       </div>
-    </div>,
-    document.body,
+    </Modal>
   );
 }

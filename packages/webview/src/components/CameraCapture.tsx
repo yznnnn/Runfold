@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import type { ExtensionToWebviewMessage, MediaCaptureMode } from "@runfold/protocol";
-import { vscode } from "../vscodeApi";
+﻿import { useEffect, useRef, useState } from "react";
+import type { MediaCaptureMode } from "@runfold/protocol";
+import { mainChannel, vscode } from "../vscodeApi";
+import { Modal } from "../ui/Modal";
 
 const CAMERA_START_TIMEOUT_MS = 15000;
 const CAMERA_BRIDGE_TIMEOUT_MS = 25000;
@@ -148,9 +149,15 @@ export function CameraCapture({
         setError("等待摄像头就绪超时，请检查摄像头设备与系统权限后重试");
       }
     }, CAMERA_BRIDGE_TIMEOUT_MS);
-    const handler = (event: MessageEvent<ExtensionToWebviewMessage>) => {
-      const message = event.data;
-      if (message.type === "camera_capture_ready") {
+    const unsubscribe = mainChannel.onMessage(
+      [
+        "camera_capture_ready",
+        "camera_capture_frame",
+        "camera_capture_failed",
+        "camera_capture_photo_result",
+      ],
+      (message) => {
+        if (message.type === "camera_capture_ready") {
         window.clearTimeout(timer);
         return;
       }
@@ -174,18 +181,18 @@ export function CameraCapture({
         }
         pendingPhotoRef.current = null;
         window.clearTimeout(pending.timer);
-        pending.resolve({
-          ...(typeof message.dataUrl === "string" ? { dataUrl: message.dataUrl } : {}),
-          ...(typeof message.error === "string" ? { error: message.error } : {}),
-        });
-      }
-    };
-    window.addEventListener("message", handler);
+          pending.resolve({
+            ...(typeof message.dataUrl === "string" ? { dataUrl: message.dataUrl } : {}),
+            ...(typeof message.error === "string" ? { error: message.error } : {}),
+          });
+        }
+      },
+    );
     vscode.postMessage({ type: "camera_capture_start" });
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
-      window.removeEventListener("message", handler);
+      unsubscribe();
       const pending = pendingPhotoRef.current;
       if (pending) {
         pendingPhotoRef.current = null;
@@ -195,16 +202,7 @@ export function CameraCapture({
     };
   }, [bridge]);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+
 
   const capture = () => {
     if (bridge) {
@@ -268,7 +266,13 @@ export function CameraCapture({
   };
 
   return (
-    <div className="camera-overlay" role="dialog" aria-modal="true" aria-label="摄像头拍照">
+    <Modal
+      className="camera-overlay"
+      ariaLabel="摄像头拍照"
+      portal={false}
+      closeOnBackdrop={false}
+      onClose={onClose}
+    >
       <div className="camera-modal">
         <div className="camera-title">摄像头拍照</div>
         <div className="camera-preview">
@@ -303,6 +307,6 @@ export function CameraCapture({
           </button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

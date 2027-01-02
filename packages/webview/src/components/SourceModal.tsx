@@ -10,6 +10,7 @@ import type {
   SiwcStatusInfo,
 } from "@runfold/protocol";
 import { formatContextWindow, formatTokenCount } from "../format";
+import { Modal } from "../ui/Modal";
 import { ProviderIcon } from "./ProviderIcon";
 
 interface SourceDraft {
@@ -194,15 +195,14 @@ export function SourceModal({
   };
 
   return (
-    <div
+    <Modal
       className="source-modal-overlay"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
+      portal={false}
+      backdropEvent="mousedown"
+      ariaLabel={mode === "add" ? "添加模型配置" : "编辑模型配置"}
+      onClose={onClose}
     >
-      <div className="source-modal" role="dialog" aria-modal="true">
+      <div className="source-modal">
         <div className="source-modal-head">
           <span>{mode === "add" ? "添加模型配置" : "编辑模型配置"}</span>
           <button className="icon-button" title="关闭" onClick={onClose}>
@@ -430,6 +430,6 @@ export function SourceModal({
           </button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }
