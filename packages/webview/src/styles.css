@@ -3178,6 +3178,41 @@ button.ask-user-option:hover {
   background: var(--vscode-editor-background, var(--vscode-sideBar-background));
 }
 
+.settings-topbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 12%, transparent);
+  background: var(--vscode-editor-background, var(--vscode-sideBar-background));
+  user-select: none;
+}
+
+.settings-brand-logo {
+  flex: 0 0 auto;
+  display: block;
+}
+
+.settings-brand-name {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.settings-brand-version {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.9));
+  background: color-mix(in srgb, var(--vscode-foreground, #c8c8c8) 10%, transparent);
+}
+
 .settings-page-body {
   flex: 1 1 auto;
   min-height: 0;

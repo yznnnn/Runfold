@@ -31,8 +31,32 @@ const SETTINGS_SECTIONS: ReadonlyArray<{
   { id: "system", label: "系统", icon: Settings },
 ];
 
-/** 设置应用：编辑器区设置面板，左竖导航切换 模型 / 能力 / 系统 */
+/** Runfold 品牌标识：与扩展图标同源的矢量图形，颜色跟随主题前景色 */
+function RunfoldLogo({ size }: { size: number }) {
+  return (
+    <svg
+      className="settings-brand-logo"
+      viewBox="0 0 1254 1254"
+      width={size}
+      height={size}
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      <g transform="translate(10 0)">
+        <path
+          fillRule="evenodd"
+          d="M382 394C382 233 514 100 675 100C839 100 969 240 969 411C969 486 938 544 888 583C971 648 1014 725 1014 828C1014 1016 842 1154 615 1154C423 1154 252 1043 191 897C291 1018 599 1067 599 874C599 697 377 558 239 535C363 624 522 743 522 854C522 969 290 942 189 842Q143 798 134 698C119 558 135 425 180 425C215 425 245 498 410 517C390 473 382 441 382 394Z M968 579C1110 602 1170 740 1066 856C1076 741 1024 642 968 579Z M677 504C664 498 666 486 682 479C722 462 723 439 755 439C781 439 789 462 846 449C863 445 868 460 855 472C810 519 732 535 677 504Z M554 367a56 60 -10 1 0 112 0a56 60 -10 1 0 -112 0Z M810 321a49 55 -10 1 0 98 0a49 55 -10 1 0 -98 0Z"
+        />
+      </g>
+    </svg>
+  );
+}
+
+/** 设置应用：编辑器区设置面板，顶栏展示品牌信息，左竖导航切换 模型 / 能力 / 系统 */
 export function SettingsApp() {
+  const [version] = useState(
+    () => document.getElementById("root")?.dataset.version?.trim() ?? "",
+  );
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [providers, setProviders] = useState<readonly ProviderPresetInfo[]>([]);
   const [sources, setSources] = useState<readonly ModelSourceInfo[]>([]);
@@ -215,6 +239,11 @@ export function SettingsApp() {
 
   return (
     <div className="settings-page">
+      <header className="settings-topbar">
+        <RunfoldLogo size={18} />
+        <span className="settings-brand-name">Runfold</span>
+        {version && <span className="settings-brand-version">v{version}</span>}
+      </header>
       <NoticeBanner notice={notice} onClose={() => setNotice(null)} />
       <div className="settings-page-body">
         <nav className="settings-nav" role="tablist" aria-label="设置分类">
