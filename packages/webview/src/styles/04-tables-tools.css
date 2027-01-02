@@ -346,56 +346,67 @@
 
 .message-meta {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 2px 16px;
-  font-size: 11px;
-  opacity: 0.6;
-  overflow-wrap: anywhere;
-}
-
-.message-meta-usage,
-.message-meta-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.message-meta-info {
-  align-items: flex-end;
-  flex: 0 0 auto;
-  margin-left: auto;
-}
-
-.usage-tip {
-  border-bottom: 1px dotted currentColor;
+  gap: 4px 24px;
+  margin-top: 10px;
+  font-size: var(--rf-font-size-ui);
+  line-height: 1.4;
+  color: var(--vscode-descriptionForeground, var(--vscode-foreground));
   cursor: default;
 }
 
-.usage-tooltip {
+.message-meta-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.message-meta-group-end {
+  flex: 0 0 auto;
+}
+
+.message-meta-sep {
+  flex: 0 0 auto;
+  opacity: 0.45;
+}
+
+.message-meta-item {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.message-meta-tooltip {
   position: fixed;
   z-index: 1000;
-  transform: translate(-50%, -100%);
-  padding: 4px 8px;
+  transform: translateY(-100%);
+  max-width: calc(100vw - 24px);
+  padding: 6px 10px;
   border: 1px solid var(--vscode-editorHoverWidget-border, rgba(128, 128, 128, 0.35));
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--vscode-editorHoverWidget-background, #252526);
   color: var(--vscode-editorHoverWidget-foreground, #cccccc);
-  font-size: 11px;
-  line-height: 1.45;
-  white-space: nowrap;
+  font-size: var(--rf-font-size-ui);
+  line-height: 1.5;
+  white-space: pre-line;
+  font-variant-numeric: tabular-nums;
   pointer-events: none;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
 }
 
 .message-meta-model {
-  font-variant-numeric: normal;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+  font-variant-numeric: normal;
 }
 
 .message-meta-time {
+  flex: 0 0 auto;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { formatDuration, formatTimestamp } from "../format";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { formatDuration, formatTimestamp, formatTokenCount } from "../format";
 import {
   accumulateUsageBreakdown,
   emptyUsageBreakdown,
@@ -8,7 +9,6 @@ import {
 import type { UiAssistantMessage } from "../state";
 import { AssistantStepView } from "./AssistantStepView";
 import { FoldChevron } from "./FoldChevron";
-import { UsageTip } from "./UsageTip";
 
 export function AssistantMessageView({ message }: { message: UiAssistantMessage }) {
   // 流式输出时展开执行过程，输出完毕后默认收缩
@@ -20,6 +20,23 @@ export function AssistantMessageView({ message }: { message: UiAssistantMessage 
     }
     wasStreamingRef.current = message.streaming;
   }, [message.streaming]);
+  const [metaTipPos, setMetaTipPos] = useState<{ left: number; top: number } | null>(null);
+  const metaRef = useRef<HTMLDivElement | null>(null);
+  const metaTipRef = useRef<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    if (!metaTipPos || !metaTipRef.current) {
+      return;
+    }
+    const rect = metaTipRef.current.getBoundingClientRect();
+    const overflowRight = rect.right - (window.innerWidth - 12);
+    if (overflowRight > 0) {
+      setMetaTipPos((pos) =>
+        pos ? { ...pos, left: Math.max(12, pos.left - overflowRight) } : pos,
+      );
+    }
+  }, [metaTipPos]);
+
   const lastStepIndex = message.steps.length - 1;
   // 流式进行中最后一个 Step 仍在执行，按普通步骤留在执行过程内；
   // 本轮结束后最后一个 Step 才作为最终输出放在执行过程之外，不随「执行过程」一起折叠
@@ -33,6 +50,32 @@ export function AssistantMessageView({ message }: { message: UiAssistantMessage 
   const turnBreakdown = emptyUsageBreakdown();
   const hasTurnUsage = accumulateUsageBreakdown(turnBreakdown, message.steps);
   const turnUsageLines = hasTurnUsage ? formatUsageBreakdown(turnBreakdown) : undefined;
+
+  const meta = message.meta;
+  const showMeta = Boolean(meta || turnUsageLines);
+  const metaTooltipLines: string[] = [];
+  if (meta) {
+    if (meta.model) {
+      metaTooltipLines.push(`模型：${meta.model}`);
+    }
+    metaTooltipLines.push(`耗时：${formatDuration(meta.elapsedMs)}`);
+  }
+  if (turnUsageLines) {
+    metaTooltipLines.push(
+      turnUsageLines.total,
+      `${turnUsageLines.input}（${turnUsageLines.inputTip}）`,
+      `${turnUsageLines.output}（${turnUsageLines.outputTip}）`,
+    );
+  }
+
+  const showMetaTooltip = () => {
+    const rect = metaRef.current?.getBoundingClientRect();
+    if (rect) {
+      setMetaTipPos({ left: rect.left, top: rect.top - 6 });
+    }
+  };
+
+  const sep = <span className="message-meta-sep" aria-hidden="true">·</span>;
 
   return (
     <div className="message assistant-message">
@@ -73,22 +116,47 @@ export function AssistantMessageView({ message }: { message: UiAssistantMessage 
         />
       )}
       {message.error && <div className="error-box">{message.error}</div>}
-      {message.meta && (
-        <div className="message-meta">
-          {turnUsageLines && (
-            <div className="message-meta-usage">
-              <span>{turnUsageLines.total}</span>
-              <UsageTip text={turnUsageLines.input} tip={turnUsageLines.inputTip} />
-              <UsageTip text={turnUsageLines.output} tip={turnUsageLines.outputTip} />
+      {showMeta && (
+        <div
+          ref={metaRef}
+          className="message-meta"
+          onMouseEnter={showMetaTooltip}
+          onMouseLeave={() => setMetaTipPos(null)}
+        >
+          <div className="message-meta-group">
+            {meta?.model && (
+              <span className="message-meta-model">{meta.model}</span>
+            )}
+            {turnUsageLines && (
+              <>
+                {meta?.model && sep}
+                <span className="message-meta-item">{formatTokenCount(turnBreakdown.total)} tokens</span>
+              </>
+            )}
+          </div>
+          {meta && (
+            <div className="message-meta-group message-meta-group-end">
+              <span className="message-meta-item">耗时 {formatDuration(meta.elapsedMs)}</span>
+              {meta.timestamp !== undefined && (
+                <>
+                  {sep}
+                  <span className="message-meta-time">{formatTimestamp(meta.timestamp)}</span>
+                </>
+              )}
             </div>
           )}
-          <div className="message-meta-info">
-            {message.meta.timestamp !== undefined && (
-              <span className="message-meta-time">{formatTimestamp(message.meta.timestamp)}</span>
+          {metaTipPos &&
+            createPortal(
+              <div
+                ref={metaTipRef}
+                className="message-meta-tooltip"
+                style={{ left: metaTipPos.left, top: metaTipPos.top }}
+                role="tooltip"
+              >
+                {metaTooltipLines.join("\n")}
+              </div>,
+              document.body,
             )}
-            <span>耗时 {formatDuration(message.meta.elapsedMs)}</span>
-            <span className="message-meta-model">{message.meta.model}</span>
-          </div>
         </div>
       )}
     </div>

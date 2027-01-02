@@ -602,7 +602,7 @@
 .user-message {
   flex-direction: column;
   align-items: flex-end;
-  gap: 2px;
+  gap: 4px;
 }
 
 .user-message .bubble {
@@ -617,9 +617,9 @@
 }
 
 .user-message-time {
-  padding-right: 2px;
-  font-size: 11px;
-  opacity: 0.6;
+  font-size: var(--rf-font-size-ui);
+  line-height: 1.4;
+  color: var(--vscode-descriptionForeground, var(--vscode-foreground));
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
