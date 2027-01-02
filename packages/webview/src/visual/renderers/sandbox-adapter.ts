@@ -9,7 +9,8 @@ const templateLoaders = new Map<string, Promise<string>>();
 type SandboxMessage =
   | { type: "ready" }
   | { type: "result"; snapshot: string; height: number }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string }
+  | { type: "wheel"; deltaX: number; deltaY: number; deltaMode: number };
 
 export interface SandboxRendererConfig {
   language: string;
@@ -42,7 +43,44 @@ function parseSandboxMessage(data: unknown): SandboxMessage | null {
   if (data.type === "error" && typeof data.message === "string") {
     return { type: "error", message: data.message };
   }
+  if (
+    data.type === "wheel" &&
+    typeof data.deltaX === "number" &&
+    Number.isFinite(data.deltaX) &&
+    typeof data.deltaY === "number" &&
+    Number.isFinite(data.deltaY)
+  ) {
+    return {
+      type: "wheel",
+      deltaX: data.deltaX,
+      deltaY: data.deltaY,
+      deltaMode: typeof data.deltaMode === "number" ? data.deltaMode : 0,
+    };
+  }
   return null;
+}
+
+/** 查找包裹 iframe 的最近可滚动容器（会话消息流 .messages 或弹窗滚动区） */
+function findScrollContainer(start: HTMLElement): HTMLElement | null {
+  let current: HTMLElement | null = start.parentElement;
+  while (current && current !== document.body) {
+    const overflowY = window.getComputedStyle(current).overflowY;
+    if (
+      (overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay") &&
+      current.scrollHeight > current.clientHeight + 1
+    ) {
+      return current;
+    }
+    current = current.parentElement;
+  }
+  return document.querySelector<HTMLElement>(".messages");
+}
+
+function applyForwardedWheel(scrollEl: HTMLElement, deltaX: number, deltaY: number, deltaMode: number): void {
+  // deltaMode: 0=像素 1=行 2=页，统一换算成像素避免滚轮步长过小
+  const unit = deltaMode === 1 ? 32 : deltaMode === 2 ? Math.max(1, scrollEl.clientHeight) : 1;
+  scrollEl.scrollLeft += deltaX * unit;
+  scrollEl.scrollTop += deltaY * unit;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -164,6 +202,7 @@ export function createSandboxRenderer(config: SandboxRendererConfig): VisualRend
           palette: ctx.palette,
           fontSize: typography.fontSize,
           fontFamily: typography.fontFamily,
+          forwardWheel: !container.closest(".visual-zoom-overlay"),
           width,
           height: meta.height,
           bbox: meta.bbox,
@@ -199,6 +238,13 @@ export function createSandboxRenderer(config: SandboxRendererConfig): VisualRend
           }
           ready = true;
           sendRender();
+          return;
+        }
+        if (message.type === "wheel") {
+          const scrollEl = findScrollContainer(container);
+          if (scrollEl) {
+            applyForwardedWheel(scrollEl, message.deltaX, message.deltaY, message.deltaMode);
+          }
           return;
         }
         if (!ready) {

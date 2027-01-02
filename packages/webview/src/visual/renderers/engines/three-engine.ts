@@ -46,6 +46,30 @@ export const threeEngine: SandboxEngineAdapter = {
     controls.target.set(0, 0, 0);
     controls.update();
 
+    // 会话内嵌三维画布位于 iframe 内，OrbitControls 默认吞掉 wheel 事件（preventDefault 缩放），
+    // 导致鼠标悬停在三维图上时会话无法滚轮下滚。默认将非修饰键滚轮转交父页面滚动会话；
+    // 按住 Ctrl / ⌘（含触控板捏合手势）时放行给 OrbitControls 缩放；放大弹窗内保留原生滚轮缩放。
+    const forwardWheel = Boolean(context.forwardWheel);
+    const onWheel = (event: WheelEvent): void => {
+      if (event.ctrlKey || event.metaKey) {
+        return;
+      }
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      window.parent.postMessage(
+        {
+          type: "wheel",
+          deltaX: event.deltaX,
+          deltaY: event.deltaY,
+          deltaMode: event.deltaMode,
+        },
+        "*",
+      );
+    };
+    if (forwardWheel) {
+      window.addEventListener("wheel", onWheel, { capture: true, passive: false });
+    }
+
     const ambient = new THREE.AmbientLight(0xffffff, 0.65);
     const hemisphere = new THREE.HemisphereLight(0xffffff, 0x334155, 0.9);
     const directional = new THREE.DirectionalLight(0xffffff, 1.6);
@@ -96,6 +120,9 @@ export const threeEngine: SandboxEngineAdapter = {
       dispose() {
         disposed = true;
         cancelAnimationFrame(frameId);
+        if (forwardWheel) {
+          window.removeEventListener("wheel", onWheel, true);
+        }
         controls.removeEventListener("change", context.onChange);
         controls.dispose();
         disposeObject(scene);

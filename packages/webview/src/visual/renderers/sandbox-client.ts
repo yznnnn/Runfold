@@ -13,6 +13,8 @@ export interface SandboxEngineContext {
   palette: SandboxPalette;
   fontSize: number;
   fontFamily: string;
+  /** 是否将画布上的普通滚轮转交父页面滚动（内嵌会话为 true，放大弹窗内为 false） */
+  forwardWheel: boolean;
   code: string;
   onChange: () => void;
 }
@@ -409,6 +411,7 @@ export function startSandboxEngine(adapter: SandboxEngineAdapter): void {
         palette,
         fontSize,
         fontFamily,
+        forwardWheel: data.forwardWheel !== false,
         code,
         onChange: () => {
           if (instanceRef) {

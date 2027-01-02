@@ -10,8 +10,8 @@
 | `scene` | 已创建好的 `THREE.Scene`，直接 `scene.add(...)` |
 | `camera` | 透视相机，默认位于 `(5, 4, 7)`，看向原点 |
 | `renderer` | 已初始化并挂载的 `WebGLRenderer`（透明背景，保留绘图缓冲） |
-| `controls` | 已绑定画布的 `OrbitControls`，支持拖拽旋转/滚轮缩放 |
-| `PALETTE` | 当前主题色板：`primary`、`text`、`muted`、`success`、`warning`、`danger`、`series` |
+| `controls` | 已绑定画布的 `OrbitControls`，支持拖拽旋转；会话内嵌画布普通滚轮用于滚动会话，按住 Ctrl/⌘ + 滚轮（或触控板捏合）缩放三维（放大弹窗内可直接滚轮缩放） |
+| `PALETTE` | 当前统一色板：`primary`、`text`、`muted`、`background`、`surface`、`line`、`nodeFill`、`nodeBorder`、`border`、`success`、`warning`、`danger`、`series`（8 色数组） |
 
 不要新建 `WebGLRenderer`、`Scene` 或 `OrbitControls`；宿主已添加环境光、半球光与方向光，可以自行追加灯光调整氛围。高度用头部注释 `// @height 400` 指定，默认 `360`。
 
